@@ -39,6 +39,10 @@ COMMANDS = {
         "model-adapters": ("agents.utils.model_adapters", "rewrite the chat template of the served model before serving"),
     },
     "experiments": {
+        "run-declared-episodes": ("experiments.episode_runners.run_declared_episodes",
+                                  "run a registered QA or scripted dataset through the declared agent"),
+        "summarize-declared-run": ("experiments.episode_runners.declared_summary",
+                                   "export aggregate counts and measured scores of a declared episode run"),
         "run-episodes": ("experiments.episode_runners.run_episodes",
                          "play episodes with an agent or a reference policy and verify each one"),
         "run-reference-policies": ("experiments.episode_runners.run_reference_policies",

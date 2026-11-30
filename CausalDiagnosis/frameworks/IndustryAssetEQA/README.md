@@ -1,3 +1,14 @@
+# IndustryAssetEQA integration
+
+The declared adapter in `episode_port.py` registers PdM on the shared driver.
+Its descriptor and prepared inputs live under
+`CausalDiagnosis/datasets/industryasseteqa/`. It reuses the versioned descriptive
+QA implementation without replacing the standalone baseline below. See
+`CausalDiagnosis/docs/declared-episodes.md` and
+`CausalDiagnosis/docs/dataset-pilot.md` for the shared runner and pilot steps.
+
+The following standalone commands, input locations and baseline keep their
+existing interfaces. Their separate development format is unchanged.
 # Maintenance QA adapter
 
 This adapter reads the descriptive questions of IndustryAssetEQA and their episode

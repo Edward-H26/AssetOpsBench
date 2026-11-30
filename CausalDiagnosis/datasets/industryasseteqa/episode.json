@@ -1,0 +1,10 @@
+{
+  "id": "industryasseteqa_pdm",
+  "kind": "maintenance_qa",
+  "adapter": "CausalDiagnosis.frameworks.IndustryAssetEQA.episode_port:load",
+  "inputs": [
+    "facts",
+    "qa",
+    "split"
+  ]
+}
