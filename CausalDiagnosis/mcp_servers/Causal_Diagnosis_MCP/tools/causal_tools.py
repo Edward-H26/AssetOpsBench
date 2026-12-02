@@ -99,6 +99,9 @@ class CausalTools:
         # on every row, so that each keeps the default above
         self.e10_margin, self.batch_cap, self.reserve_plans = e10_margin, batch_cap, reserve_plans
         self._belief_key, self._belief_backend, self._pad_seconds = None, None, None
+        # the filters of the latest replays, which the next call on the same fits carries on (EffectDiagnostics.replay); kept
+        # here and not on the model, so that the fits of the belief change in no way after their padded build
+        self._replays = []
         self._last_read = None  # the released evidence as the last call read it, whose view the shorter levels name groups by
 
     # ----- the episode and the belief -----
@@ -165,7 +168,7 @@ class CausalTools:
         episode = released.episode
         if without:
             episode = episode._replace(readings=[r for r in episode.readings if r.n not in without])
-        flt = self._belief_model(released).replay(released.view, episode)
+        flt = self._belief_model(released).replay(released.view, episode, kept=self._replays)
         post = flt.posterior()
         if self.ranking_model == "discriminant_urn":
             masses = urn_probabilities(self.models.urn, self.models.space, episode.readings, episode.closures)

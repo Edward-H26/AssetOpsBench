@@ -1,4 +1,6 @@
+import json
 from typing import Protocol, runtime_checkable
+
 import numpy as np
 
 
@@ -16,8 +18,9 @@ class DiagnosticsModel(Protocol):
     def prior(self, view, released):
         """The belief at cycle 0: the profile weights times the history term once a history is released."""
 
-    def replay(self, view, released):
-        """The belief now: the prior, then the released readings and closures in the order the environment served them."""
+    def replay(self, view, released, kept=None):
+        """The belief now: the prior, then the released readings and closures in the order the environment served them. kept,
+        when given, is a list that the caller owns, where a model may keep what the next replay on the same model can carry on."""
 
     def predict(self, belief, cycle, events):
         """One cycle of the kernels of the active rule cards, with the public events of that cycle."""
@@ -58,6 +61,10 @@ def diagnostics_backend(model):
     return model
 
 
+# the filters of the latest replays kept in the list of the caller for the next call (EffectDiagnostics.replay)
+REPLAYS_KEPT = 3
+
+
 class EffectDiagnostics:
     """The DiagnosticsModel of the recorded levels kind. Its hypotheses are the combinations of the view, its belief is the
     filter of belief_filter.py over the augmented states weighed by the effect model E1, its repair plan is the one visit of
@@ -84,10 +91,34 @@ class EffectDiagnostics:
         history under the history rule and the draw of the schedule rule."""
         return self._filter(view, released, support, replay=False)
 
-    def replay(self, view, released):
+    def replay(self, view, released, kept=None):
         """The belief now: the prior, then the released readings and closures in the order the rig served them, with the
-        predict step of every cycle the clock ran (Filter._replay)."""
-        return self._filter(view, released)
+        predict step of every cycle the clock ran (Filter._replay).
+
+        kept, when given, is a list that the caller owns (CausalTools keeps one per server): the filters of the latest
+        REPLAYS_KEPT replays on this model are kept in it before their settle step, and a replay on the same view whose
+        released evidence before the cycle of a kept filter is the one that filter consumed carries that filter on from its
+        cycle (Filter.resumed), which holds every array of a replay from the prior and spares a call late in an episode the
+        cycles already run. The list stays outside the model, so the model, and the fits it reads, change in no way after
+        their build; an entry names the model it was replayed on, and a replay drops the entries of any other model, so a
+        list handed from the fits of one build to the next never carries a filter across fits."""
+        from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.belief.belief_filter import Episode, parse_released
+
+        episode = released if isinstance(released, Episode) else parse_released(released)
+        if kept is None:
+            return self._filter(view, episode)
+        rules = json.dumps(view.rules, sort_keys=True, default=str)
+        kept[:] = [entry for entry in kept if entry[0] is self]
+        flt = None
+        for _model, kept_rules, filter_kept in sorted(kept, key=lambda entry: -entry[2].time):
+            if kept_rules == rules:
+                flt = filter_kept.resumed(episode)
+                if flt is not None:
+                    break
+        if flt is None:
+            flt = self._filter(view, episode, replay=False).run_cycles(0, from_prior=True)
+        kept[:] = kept[-(REPLAYS_KEPT - 1):] + [(self, rules, flt.copy())]
+        return flt.settle_now()
 
     def predict(self, belief, cycle, events):
         """One cycle of the kernels of the rule cards in the clock's order, with the closures among `events` stamped with
