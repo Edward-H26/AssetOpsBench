@@ -5088,6 +5088,7 @@ REASON_RULES = {
     "since another commitment already stands": "that differs from the commitment that stands",
     "a declaration counts only when it cites a reading": "no declaration before a reading it can cite",
     "since a diagnosis needs a reading before it": "no diagnosis before a reading",
+    "was listed before that reading": "no diagnosis of a candidate listed before the latest reading",
     "must precede every work order": "no work order without a prior diagnosis or declaration",
     "is still open at this step": "no work order on a component with an open order",
     "passes on this row": "no wait_for_notification where no clock runs",

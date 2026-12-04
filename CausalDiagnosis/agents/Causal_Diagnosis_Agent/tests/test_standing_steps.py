@@ -525,14 +525,14 @@ class EpisodePlanner(ScriptedPlanner):
 
 def _shape(name):
     """The planner of a shape: reread (with the server) reads the last group, then every plan reads it again ahead of the
-    commitment, the repairs and the end; restate and restate_first (without the server) read and diagnose, then every plan
-    restates the extent, the read and the diagnosis, or the diagnosis alone, ahead of the repairs and the end."""
+    commitment, the repairs and the end; restate and restate_first (without the server) read, then list their candidates again
+    after that reading and diagnose, then every plan restates the extent, the read and the diagnosis, or the diagnosis alone,
+    ahead of the repairs and the end."""
     server = name == "reread"
 
     def plans(prompt, call):
         acts, candidate = _acts(prompt, server)
-        first = [_read(prompt)] + ([] if server else acts[:1])
-        steps = (first if call == 1 else [_read(prompt), *acts] if name == "reread"
+        steps = ([_read(prompt)] if call == 1 else acts[:1] if call == 2 and not server else [_read(prompt), *acts] if name == "reread"
                  else [{"tool": "stream_extent"}, _read(prompt), *acts] if name == "restate" else acts)
         plan = json.loads(plan_json(steps))
         if candidate is not None:

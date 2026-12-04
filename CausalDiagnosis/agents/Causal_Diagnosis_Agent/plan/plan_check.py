@@ -226,7 +226,9 @@ def step_problems(plan, board):
             if len(problems) > given or standing(step, board, walked=walked) is None:
                 if not read_before:
                     problems.append(f"{name}: {READING_FIRST}")
-                elif not server and listed_before_reading(board, planned_candidate(step, candidates), bool(own_candidates), read_ahead):
+                elif (not server and standing_commitment(board, walked) is None
+                      and listed_before_reading(board, planned_candidate(step, candidates), bool(own_candidates), read_ahead)):
+                    # a diagnosis held against a commitment that stands gets the reason of that commitment alone
                     problems.append(f"{name}: {DIAGNOSIS_LISTED_BEFORE}")
                 _commit(step, board, walked, committed, planned_candidate(step, candidates), problems, name)
                 committed = True
