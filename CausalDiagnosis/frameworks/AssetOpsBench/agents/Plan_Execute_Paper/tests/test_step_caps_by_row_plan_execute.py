@@ -1,11 +1,11 @@
 """The step limit of the step agents of Plan-Execute on a row with the CausalDiagnosis MCP and on its twin without it: every step
-agent that both rows register keeps AgentHive's limit of the rows without the MCP (runner.STEP_AGENT_STEPS), an agent that only
-the row with the MCP registers has none of its own, and each of its steps without a counted call takes a no_call step. The stand-in model of the Agent-As-Tool tests answers every request from its prompt: a
+agent keeps AgentHive's limit of the rows without the MCP (runner.STEP_AGENT_STEPS), an agent that only the row with the MCP
+registers included, and each step of such an agent without a counted call takes a no_call step. The stand-in model of the Agent-As-Tool tests answers every request from its prompt: a
 step agent never writes Finish before a few steps past its limit, so a run that ignores the limit runs on and one that keeps it
 hands back at the limit, and the next step of the plan starts."""
 import pytest
 
-from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import sub_agent_registry, supervisor_runner
+from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import sub_agent_registry
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.tests import stub_servers
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.tests.scripted_endpoint import REVIEW_OK
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.tests.test_step_caps_by_row import (ADDED, PAST_THE_LIMIT, TWINS, asked, kind_of,
@@ -66,26 +66,25 @@ def test_a_step_agent_hands_back_at_agenthives_step_limit_on_the_row_with_the_mc
 
 
 @pytest.mark.parametrize("agent", ADDED)
-def test_a_step_agent_only_the_row_with_the_mcp_registers_has_no_step_limit_of_its_own(tmp_path, agent):
+def test_a_step_agent_only_the_row_with_the_mcp_registers_hands_back_at_agenthives_step_limit(tmp_path, agent):
     """An agent that only the row with the MCP registers calls a tool of its server at every step, no counted call, so every step
-    takes a no_call step. As the step agent of the first step it writes Finish a few steps past AgentHive's limit and
-    gets there, then the second step and the summary follow: it has no limit of its own, and only the limits of the episode, which
-    this stand-in run leaves open, would end it earlier. A guard: the rule before the fix ran it so too."""
-    finish_at = runner_module.STEP_AGENT_STEPS + PAST_THE_LIMIT
-    record = play(ROWS["with the MCP"], spec_of(agent), tmp_path, finish_at)
-    assert record["end"] == "finish" and len(record["server_calls"]) == finish_at  # finish_at - 1 calls, then the one of the second
-    assert record["limits"] == [sub_agent_registry.NO_STEP_CAP] * 2
-    assert [n for n, _ in record["history"]] == [1, 2, 3] and record["entries"] >= finish_at - 1
+    takes a no_call step. As the step agent of the first step it would write Finish a few steps past AgentHive's limit, and it hands
+    back at that limit as every other step agent does: without one, a single step of it read the evidence until the step cap of the
+    episode ended the run before the plan reached its diagnosis. The second step and the summary follow."""
+    limit = runner_module.STEP_AGENT_STEPS
+    record = play(ROWS["with the MCP"], spec_of(agent), tmp_path)
+    assert record["end"] == "finish" and record["error"] is None
+    assert record["limits"] == [limit, limit] and record["steps"][0] == limit + 1  # ReActXen halts at the step past its limit
+    assert len(record["server_calls"]) == limit + 1  # the limit of the first step, then the one call of the second
+    assert [n for n, _ in record["history"]] == [1, 2, 3] and record["entries"] >= limit
 
 
 @pytest.mark.parametrize("servers", ROWS.values(), ids=ROWS.keys())
-def test_the_settings_of_both_rows_record_agenthives_step_limit(servers):
-    """run.json of both rows records AgentHive's limit, and the row with the MCP records the limit of every step agent: AgentHive's,
-    and null for one without a limit of its own, the agents whose limit Agent-As-Tool records as null on the same servers."""
+def test_the_settings_of_both_rows_record_agenthives_step_limit_for_every_step_agent(servers):
+    """run.json of both rows records AgentHive's limit, which every step agent keeps, the one that only the row with the MCP
+    registers included, so neither row records a limit by agent."""
     settings = runner_module.run_settings(servers)
     assert settings["step_agent_max_steps"] == runner_module.STEP_AGENT_STEPS == runner_module.STEP_AGENT_OPTIONS["max_steps"]
-    limits = supervisor_runner.run_settings(servers)["sub_agent_max_steps"]
-    expected = {runner_module.plan_agent(s)[0]: None if limits[s.name] is None else runner_module.STEP_AGENT_STEPS
-                for s in sub_agent_registry.registration(servers, "rig") if s.kind == "react"}
-    unlimited = None in expected.values()
-    assert settings.get("step_agent_max_steps_by_agent") == (expected if unlimited else None) and unlimited == sub_agent_registry.with_mcp(servers)
+    assert "step_agent_max_steps_by_agent" not in settings
+    assert all(runner_module.step_agent_options(s)["max_steps"] == runner_module.STEP_AGENT_STEPS
+               for s in sub_agent_registry.registration(servers, "rig") if s.kind == "react")

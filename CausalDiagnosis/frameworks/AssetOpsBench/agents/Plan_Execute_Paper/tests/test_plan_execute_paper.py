@@ -480,7 +480,7 @@ def test_the_pass_of_the_step_agents_without_a_counted_call_takes_one_step(monke
     runtime = runner_module.Runtime(Route(), None, {}, None, None, on_idle=lambda: entries.append(1) or (over and len(entries) == 2))
 
     class Flow:
-        def __init__(self, question, agents, model, route, round_ended=None):
+        def __init__(self, question, agents, model, route, round_ended=None, before=None):
             self.round_ended, self.steps, self.plan, self.reached, self.history, self.plans = round_ended, [], "", 0, [], []
 
         def make_plan(self):

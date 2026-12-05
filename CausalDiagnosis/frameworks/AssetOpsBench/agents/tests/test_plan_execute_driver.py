@@ -44,6 +44,15 @@ from CausalDiagnosis.frameworks.AssetOpsBench.agents import handback_check
 from CausalDiagnosis.utils.paths import preset_path
 from CausalDiagnosis.experiments.episode_runners.run_configuration import load_config
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.metering_receipts import split_receipt
+from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import sub_agent_runtime
+
+
+@pytest.fixture(autouse=True)
+def _scripted_plays_without_the_handoff(monkeypatch):
+    """The scripted runs of this file play the requests and the plans of the model as they are: the ranking that a request of the
+    TaskAgent carries and the diagnosis step that Plan-Execute adds on a row with the MCP call the MCP and the model beyond these
+    scripts, and test_ranking_handoff covers them, and the base row of test_agent_as_tool_driver plays the handoff through the driver."""
+    monkeypatch.setattr(sub_agent_runtime, "HANDOFF", False)
 
 MODEL = "granite-stand-in"
 END_TASK = react_tool_adapter.agent_name("finish")  # the name under which the agents see the task tool finish
@@ -278,6 +287,12 @@ def test_each_port_plays_an_order_through_a_visit_on_the_repair_rules_row(tmp_pa
     assert all(row[column] != "" for column in ("pass", "recovered", "faulty_set_right", "cost")), row
 
 
+def _no_agent_without_a_limit(run_dir):
+    """What the hand-back check prints of a Plan-Execute run folder: every step agent there keeps AgentHive's limit, the
+    CausalDiagnosisAgent included (runner.step_agent_options), so run.json names no agent without a step limit of its own."""
+    return [f"HANDBACK_NONE no run folder of {run_dir.parent} records an agent without a step limit of its own"]
+
+
 @pytest.mark.parametrize("agent", PORTS)
 def test_the_handback_check_reads_the_run_folder_of_each_port_on_the_repair_rules_row(tmp_path, monkeypatch, capsys, agent):
     """The hand-back check of the smoke run on the folder that the driver writes: run.json names the agents without a step
@@ -288,6 +303,9 @@ def test_the_handback_check_reads_the_run_folder_of_each_port_on_the_repair_rule
     assert rows[0]["error"] == "" and rows[0]["end_reason"] == "finish", rows[0]
     unlimited = sorted(s.name for s in sub_agent_registry.SURFACES["rig"] if s.max_steps == sub_agent_registry.NO_STEP_CAP)
     capsys.readouterr()
+    if agent == "plan_execute":
+        assert handback_check.main([str(run_dir.parent)]) == 1 and capsys.readouterr().out.splitlines() == _no_agent_without_a_limit(run_dir)
+        return
     assert handback_check.main([str(run_dir.parent)]) == 0
     assert capsys.readouterr().out.splitlines() == [f"HANDBACK {run_dir.name}: {', '.join(unlimited)} handed back in 1 episodes, "
                                                     "ended inside in 0, not exercised in 0"]
@@ -309,6 +327,9 @@ def test_the_handback_check_fails_the_run_folder_of_a_port_whose_agent_without_a
     assert rows[0]["error"] == "" and rows[0]["end_reason"] == "max_steps", rows[0]
     capsys.readouterr()
     assert handback_check.main([str(run_dir.parent)]) == 1
+    if agent == "plan_execute":
+        assert capsys.readouterr().out.splitlines() == _no_agent_without_a_limit(run_dir)
+        return
     assert capsys.readouterr().out.splitlines() == [
         f"HANDBACK {run_dir.name}: {spec.name} handed back in 0 episodes, ended inside in 1, not exercised in 0",
         f"HANDBACK_ENDED_INSIDE {run_dir.name}/seed000000: the episode ended inside the run of {spec.name}"]
@@ -339,6 +360,9 @@ def test_the_handback_check_reads_an_error_inside_the_run_of_the_agent_without_a
     answered = FAILURE_MESSAGE in json.dumps(read_json(ep_dir / "react_trajectory.json", {}))
     assert answered is not inside
     capsys.readouterr()
+    if agent == "plan_execute":
+        assert handback_check.main([str(run_dir.parent)]) == 1 and capsys.readouterr().out.splitlines() == _no_agent_without_a_limit(run_dir)
+        return
     assert handback_check.main([str(run_dir.parent)]) == int(inside)
     assert capsys.readouterr().out.splitlines() == [
         f"HANDBACK {run_dir.name}: {spec.name} handed back in {int(not inside)} episodes, ended inside in {int(inside)}, not exercised in 0",

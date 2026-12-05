@@ -25,7 +25,7 @@ from CausalDiagnosis.frameworks.AssetOpsBench.agents import agent_runs
 
 PORT_TESTS = PACKAGE / "frameworks" / "AssetOpsBench" / "agents" / "Agent_As_Tool_Paper" / "tests"
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.tests.scripted_endpoint import REVIEW_OK, ScriptedEndpoint, finish, step  # noqa: E402
-from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import in_context_examples, react_tool_adapter, sub_agent_registry  # noqa: E402
+from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import in_context_examples, react_tool_adapter, sub_agent_registry, sub_agent_runtime  # noqa: E402
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.text_completion_route import KINDS  # noqa: E402
 
 END_TASK = react_tool_adapter.agent_name("finish")  # the name under which the agents see the task tool finish
@@ -107,12 +107,16 @@ def test_the_port_plays_the_base_row_and_is_recorded_with_the_columns_the_tables
     assert "react_steps" in COLUMNS and len(rows) == 1 and rows[0]["error"] == "", rows[0]
     row = rows[0]
     assert row["agent"] == f"agent_as_tool_{MODEL}" and row["end_reason"] == "finish" and row["react_steps"] == "4"
-    assert row["tool_calls"] == "3" and row["causal_calls"] == "0" and row["plan_steps"] == ""
+    # each request of the TaskAgent carries the ranking of the MCP, one call of rank_root_causes each (sub_agent_runtime.with_ranking)
+    assert row["tool_calls"] == "3" and row["causal_calls"] == "2" and row["plan_steps"] == ""
     assert row["llm_calls"] == str(len(script)) == str(len(ep.completions()))
     ep_dir = run_dir / "seed000000"
     trajectory = read_json(ep_dir / "trajectory.json")
     assert [(t["agent"], t["server"], t["tool"], t["turn"]) for t in trajectory] == [
-        ("TaskAgent", "task", "get_asset_profile", 1), ("IoTAgent", "iot", "sites", 2), ("TaskAgent", "task", "finish", 3)]
+        ("ranking_handoff", "causal_diagnosis", "rank_root_causes", 1), ("TaskAgent", "task", "get_asset_profile", 1),
+        ("IoTAgent", "iot", "sites", 2), ("ranking_handoff", "causal_diagnosis", "rank_root_causes", 3), ("TaskAgent", "task", "finish", 3)]
+    requests = [c["prompt"] for c in read_json(ep_dir / "llm_calls.json") if c.get("agent") == "TaskAgent"]
+    assert any(sub_agent_runtime.RANKING_INTRO in prompt for prompt in requests)
     calls = read_json(ep_dir / "llm_calls.json")
     assert [c["prompt"] for c in calls] == [b["prompt"] for b in ep.completions()] and all("reply" in c for c in calls)
     assert read_json(ep_dir / "react_trajectory.json")["task"] == (ep_dir / "question.txt").read_text(encoding="utf-8")

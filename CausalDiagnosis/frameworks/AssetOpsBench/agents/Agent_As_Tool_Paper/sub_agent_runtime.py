@@ -41,6 +41,43 @@ def request_settings(temperature=None, servers=()):
 
 
 _NO_ROW = object()  # the McpRow of a Runtime before mcp_row first builds it
+# On a run whose servers list the CausalDiagnosis MCP every request to the TaskAgent, the agent that records the diagnosis, carries the
+# ranking of the MCP at that moment (Runtime.with_ranking): without it the supervisor of Agent-As-Tool never asked the CausalDiagnosisAgent
+# for the ranking before a diagnosis, and the step agents of Plan-Execute read only their step, so every diagnosis copied the levels of an
+# example and cited evidence that no reading held. The call is one of the MCP, so it is no counted call (Runtime.answered).
+TASK_AGENT = "TaskAgent"
+# whether a run with the MCP hands the ranking to the TaskAgent and, under Plan-Execute, adds the diagnosis step; off, both ports play
+# the requests and the plans of the model as they are
+HANDOFF = True
+RANKING_TOOL = "rank_root_causes"
+RANKING_TOP_K = 3
+RANKING_CALLER = "ranking_handoff"  # the agent that the trajectory records for the call, apart from the CausalDiagnosisAgent's own calls
+RANKING_REQUEST = "the ranking that a request of the TaskAgent carries"
+RANKING_INTRO = ("The CausalDiagnosis MCP ranks the candidate root causes of the readings released so far (rank_root_causes). A diagnosis "
+                 "names the levels of a candidate of this ranking and cites the evidence_ids of that candidate.")
+DIAGNOSIS_TOOLS = ("submit_diagnosis", "declare_insufficient_evidence")  # the task tools that record a diagnosis or a declaration
+RANKING_TEXT_MAX = 2000  # the characters of an answer that is not the JSON of a ranking, kept as it is
+
+
+def ranking_text(answer):
+    """The part of an answer of rank_root_causes that a request of the TaskAgent carries: the message of the ranking and, for each
+    candidate, its rank, its combination, its probability and its evidence_ids, one line each. An answer that holds no such JSON,
+    such as an error, is kept as it is, cut at RANKING_TEXT_MAX characters."""
+    start = answer.find("{")
+    try:
+        result = json.loads(answer[start:]) if start >= 0 else None
+    except ValueError:
+        result = None
+    if isinstance(result, dict) and isinstance(result.get("result"), dict):
+        result = result["result"]
+    if not isinstance(result, dict) or not isinstance(result.get("candidates"), list):
+        return answer.strip()[:RANKING_TEXT_MAX]
+    lines = [str(result["message"])] if result.get("message") else []
+    for candidate in result["candidates"]:
+        levels = ", ".join(f"{component} {level}" for component, level in (candidate.get("combination") or {}).items())
+        lines.append(f"rank {candidate.get('rank')}: {levels}, probability {float(candidate.get('probability') or 0):.3f}, "
+                     f"evidence_ids {json.dumps(candidate.get('evidence_ids') or [])}")
+    return "\n".join(lines)
 
 
 class Runtime:
@@ -221,8 +258,28 @@ class Runtime:
 
     _request = None
 
+    def with_ranking(self, request):
+        """The request with the ranking of the CausalDiagnosis MCP after it (RANKING_INTRO, ranking_text) on a run whose servers list
+        the MCP, else the request as it is. The call is recorded in the trajectory under RANKING_CALLER."""
+        if not HANDOFF or sub_agent_registry.CAUSAL_SERVER not in self.servers:
+            return request
+        outer, self._request = self._request, RANKING_REQUEST
+        try:
+            answer = self.call_tool(RANKING_CALLER, sub_agent_registry.CAUSAL_SERVER, RANKING_TOOL, {"top_k": RANKING_TOP_K})
+        finally:
+            self._request = outer
+        return f"{request.rstrip()}\n\n{RANKING_INTRO}\n{ranking_text(answer)}\n"
+
+    def diagnosed(self):
+        """Whether the run has recorded a diagnosis or a declaration that the environment accepted."""
+        return any(record["tool"] in DIAGNOSIS_TOOLS and record["response"] is not None and record["error"] is None
+                   for record in self.trajectory)
+
     def run_sub_agent(self, spec, request, parent_agent, parent_model_id):
-        """The paper's wrapper (IoTWrapper.request and its siblings): the agent on the request, then the JSON reply."""
+        """The paper's wrapper (IoTWrapper.request and its siblings): the agent on the request, then the JSON reply. A request to the
+        TaskAgent carries the ranking of the CausalDiagnosis MCP on a run with it (with_ranking)."""
+        if spec.name == TASK_AGENT:
+            request = self.with_ranking(request)
         tools = self.tools_of(spec)
         outer, self._request = self._request, request
         try:

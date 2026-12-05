@@ -157,10 +157,13 @@ class Workflow:
     """One run: the plans and reviews, the steps and the history, filled as the run goes so that a run that stops early
     leaves them. ``reached`` counts the plan steps the run started, the step in which it ends included: its step count."""
 
-    def __init__(self, question, agents, model, route, round_ended=None):
+    def __init__(self, question, agents, model, route, round_ended=None, before=None):
         self.question, self.agents, self.model, self.route = question, list(agents), model, route
         # called after each planning round, which calls no tool of the rig: the driver's no_call entry
         self.round_ended = round_ended
+        # called before each step with the step and before the summarization with None; it runs a step the runner adds, if any, and
+        # returns (description, agent name, response) of that step, which the history records as an added step, or None
+        self.before = before
         self.plans: list[dict] = []
         self.plan = ""
         self.steps: list[Step] = []
@@ -195,14 +198,28 @@ class Workflow:
         self.steps = plan_steps(self.plan, self.agents)
         return self.steps
 
-    def _record(self, number, description, agent_name, response):
-        self.history.append({"task_number": number, "task_description": description, "agent_name": agent_name, "response": response})
+    def _record(self, number, description, agent_name, response, added=False):
+        self.history.append({"task_number": number, "task_description": description, "agent_name": agent_name, "response": response,
+                             **({"added": True} if added else {})})
+
+    def _added(self, number, step):
+        """The step the runner adds before step (before, None for the summarization), recorded under number and kept among the
+        outputs that the summarization reads; a step of the plan does not read it."""
+        added = self.before(step) if self.before is not None else None
+        if added is not None:
+            description, agent_name, response = added
+            response = response.split("Final Answer:")[0].strip()
+            self._record(number, description, agent_name, response, added=True)
+            return [response]
+        return []
 
     def execute(self):
-        """SequentialWorkflow.run with ContextType.SELECTED, then the summarization step over every step's output."""
-        outputs = []
+        """SequentialWorkflow.run with ContextType.SELECTED, then the summarization step over every step's output. A step the
+        runner adds (before) runs before the step of the plan and its output goes to the summarization only."""
+        outputs, extra = [], []
         for number, step in enumerate(self.steps, start=1):
             self.reached = number
+            extra += self._added(number, step)
             if step.context:
                 context = "".join(outputs[index] + "\n" for index in step.context)
                 user_input = f"{step.description}\n\nContext:\n{context}"
@@ -211,8 +228,9 @@ class Workflow:
             response = step.agent.execute(user_input).split("Final Answer:")[0].strip()
             outputs.append(response)
             self._record(number, step.description, step.agent.name, response)
-        if outputs:
-            user_input = f"{self.question}\n\nContext:\n" + "".join(o + "\n" for o in outputs)
+        extra += self._added(len(self.steps) + 1, None)
+        if outputs or extra:
+            user_input = f"{self.question}\n\nContext:\n" + "".join(o + "\n" for o in outputs + extra)
         else:
             user_input = f"{self.question}\n"
         with self.route.agent(SUMMARIZER):

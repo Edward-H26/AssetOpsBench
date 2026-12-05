@@ -52,9 +52,11 @@ def played(port, servers, agent, act, tmp_path, finish_at=FINISH_AT):
 @pytest.mark.parametrize("act", ACTS.values(), ids=ACTS.keys())
 @pytest.mark.parametrize("agent", aat.TWINS)
 @pytest.mark.parametrize("port", PORTS)
-def test_an_agent_with_a_step_limit_takes_the_same_no_call_steps_on_both_rows(tmp_path, port, agent, act):
+def test_an_agent_with_a_step_limit_takes_the_same_no_call_steps_on_both_rows(tmp_path, port, agent, act, monkeypatch):
     """Whether its steps call a tool of the environment or make no counted call, the agent and the run around it play the same
-    calls and take the same no_call steps on the row with the MCP as on its twin."""
+    calls and take the same no_call steps on the row with the MCP as on its twin. The diagnosis step that Plan-Execute adds on the row
+    with the MCP when its plan records none (runner.PlanExecutePaperRunner.diagnosis_step, test_ranking_handoff) is left out here."""
+    monkeypatch.setattr(runner_module.PlanExecutePaperRunner, "diagnosis_step", lambda self, runtime, agents: None)
     rows = aat.twin_rows(agent)
     with_mcp, without = (played(port, rows[row], agent, act, tmp_path / str(index)) for index, row in enumerate(("with the MCP", "control: without it")))
     assert with_mcp["end"] == "finish" and with_mcp["error"] is None and with_mcp["entries"] >= 1
@@ -74,7 +76,7 @@ def test_every_react_step_without_a_counted_call_of_an_agent_without_a_step_limi
 
 
 @pytest.mark.parametrize("agent", aat.ADDED)
-@pytest.mark.parametrize("port", PORTS)
+@pytest.mark.parametrize("port", PORTS[:1])  # a step agent of Plan-Execute keeps AgentHive's limit (test_step_caps_by_row_plan_execute)
 def test_the_step_cap_of_the_episode_ends_an_agent_without_a_step_limit_that_never_writes_finish(tmp_path, port, agent):
     """The agent calls a tool of its server at every step and never writes Finish, and the driver ends the episode at a no_call
     step past the largest step limit of the supervisor and of every agent of the surface: the agent stops at the step whose

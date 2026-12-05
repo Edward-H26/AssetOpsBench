@@ -17,7 +17,7 @@ if not Path(default_facts_path()).exists():
 if importlib.util.find_spec("mcp") is None:
     pytest.skip("needs the mcp package", allow_module_level=True)
 
-from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import sub_agent_registry
+from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import sub_agent_registry, sub_agent_runtime
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.tests.scripted_endpoint import REVIEW_OK, finish, step
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.text_completion_route import KINDS, PAPER_DECODING
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Plan_Execute_Paper import workflow
@@ -25,6 +25,15 @@ from CausalDiagnosis.frameworks.AssetOpsBench.agents.Plan_Execute_Paper.runner i
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Plan_Execute_Paper.tests.test_plan_execute_paper import VALID, plan
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.tests import test_agent_as_tool_driver as agent_as_tool
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.tests import test_plan_execute_driver as plan_execute
+
+
+
+@pytest.fixture(autouse=True)
+def _scripted_plays_without_the_handoff(monkeypatch):
+    """The scripts of this file play the plans of the model as they are, without the diagnosis step that Plan-Execute adds on a row
+    with the MCP (test_ranking_handoff)."""
+    monkeypatch.setattr(sub_agent_runtime, "HANDOFF", False)
+
 
 OTHER = "other"  # the kind of a call that the route cannot name
 # the two kinds that the stop list alone does not name, written here from the names and the stop list of Plan-Execute's workflow

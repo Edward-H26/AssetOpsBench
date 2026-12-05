@@ -13,8 +13,10 @@ description (tests/multi_agent/run.py and tools/*.py of the archive), and by the
 examples, the Question lines of its few-shots, as ReactReflectAgent derives them. Each step runs ReactReflectAgent with
 the keywords of AgentHive's wrapper (STEP_AGENT_OPTIONS).
 
-On a run whose servers list the CausalDiagnosis MCP every step agent of both designs keeps the step limit it has on every other
-run, and the CausalDiagnosisAgent, which the port adds, has none of its own (sub_agent_registry.NO_STEP_CAP). Every request
+On a run whose servers list the CausalDiagnosis MCP every step agent keeps the step limit it has on every other run, and the
+CausalDiagnosisAgent, which the port adds and which has no step limit of its own under Agent-As-Tool (sub_agent_registry.NO_STEP_CAP),
+takes AgentHive's limit of a step agent here (step_agent_options). A request of the TaskAgent carries the ranking of the MCP, and a
+plan that reaches a work order step or its end without a diagnosis gets one diagnosis step first (diagnosis_step). Every request
 keeps the paper's 500 and every step agent with a step limit takes its no_call steps as on every other run. One rule is added:
 every ReAct step without a counted call of a step agent without a step limit of its own takes a no_call step
 (sub_agent_runtime.ReactStepCharge). Every other run keeps the paper's limits.
@@ -50,7 +52,7 @@ from pathlib import Path
 from observability import persist_trajectory
 
 from CausalDiagnosis.agents.utils.mcp_sessions import open_sessions
-from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import sub_agent_registry
+from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import sub_agent_registry, sub_agent_runtime
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.text_completion_route import CompletionRoute, RunStopped, activated
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.sub_agent_runtime import Runtime
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Plan_Execute_Paper import workflow
@@ -64,6 +66,14 @@ RUNNER_NAME = "plan-execute-paper"
 RECORD_SPAN = re.compile(r"When the episode starts, the telemetry of \S+ holds the \d+ rows recorded before it, from \S+ to \S+, one "
                          r"row per cycle\.")
 IOT_AGENT = "IoTAgent"
+WO_AGENT = "WOAgent"
+# On a run whose servers list the CausalDiagnosis MCP a plan that reaches a step of the WOAgent, or its end, before any diagnosis or
+# declaration was accepted gets one step of the TaskAgent first (diagnosis_step), whose request carries the ranking of the MCP
+# (sub_agent_runtime.Runtime.with_ranking). The plans of such runs placed the work orders before the diagnosis, which the environment
+# refused, or ended without a step that records one.
+DIAGNOSIS_STEP = ("Record the diagnosis of the asset now: call submit_diagnosis with the levels of the first candidate of the ranking "
+                  "below and its evidence_ids, or, where the ranking advises a reading first and declare_insufficient_evidence is held, "
+                  "declare that the evidence is insufficient. Do not call finish.")
 STEP_AGENT_STEPS = 6  # AgentHive ReactReflectAgent.execute_task max_steps=6, WorderOrderAgent the same
 # One reflection round for every step agent. AgentHive's runner asks for it, passing reflect_step=1 to every agent
 # (tests/multi_agent/run.py), but its ReactReflectAgent takes no such argument and fixes num_reflect_iteration=5
@@ -127,9 +137,11 @@ def with_record_span(request, question):
 
 
 def step_agent_options(spec):
-    """The keywords of the step agent of this spec: AgentHive's, without its step limit for an agent that has none of its own
-    (sub_agent_registry.NO_STEP_CAP, the CausalDiagnosisAgent)."""
-    return {**STEP_AGENT_OPTIONS, "max_steps": spec.max_steps} if spec.max_steps == sub_agent_registry.NO_STEP_CAP else STEP_AGENT_OPTIONS
+    """The keywords of the step agent of this spec: AgentHive's, its step limit included, for every agent. The CausalDiagnosisAgent,
+    which has no step limit of its own (sub_agent_registry.NO_STEP_CAP), takes the step limit of every other step agent here: without
+    one a single step of it read the evidence until the step cap of the episode ended the run, before the plan reached its diagnosis.
+    Its ReAct steps without a counted call still take no_call steps (sub_agent_runtime.ReactStepCharge)."""
+    return STEP_AGENT_OPTIONS
 
 
 def run_settings(server_names, surface="rig", temperature=None, limits=None):
@@ -223,6 +235,8 @@ class PlanExecutePaperRunner:
             def execute(user_input):
                 if spec.name == IOT_AGENT:
                     user_input = with_record_span(user_input, question)
+                if spec.name == sub_agent_runtime.TASK_AGENT:
+                    user_input = runtime.with_ranking(user_input)
                 tools = runtime.tools_of(spec)
                 outer, runtime._request = runtime._request, user_input
                 try:
@@ -247,11 +261,30 @@ class PlanExecutePaperRunner:
             agents.append(workflow.PlanAgent(name, description, workflow.task_examples(few_shots), executor(spec)))
         return agents
 
+    def diagnosis_step(self, runtime, agents):
+        """Workflow.before of a run with the CausalDiagnosis MCP: before a step of the WOAgent and before the summarization (step None),
+        while the run has no accepted diagnosis or declaration, the TaskAgent runs DIAGNOSIS_STEP once. None on every other run, and
+        for every other step."""
+        if not sub_agent_runtime.HANDOFF or not sub_agent_registry.with_mcp(runtime.servers):
+            return None
+        task = next((agent for agent in agents if agent.name == sub_agent_runtime.TASK_AGENT), None)
+        orders = {plan_agent(spec)[0] for spec in self.specs if spec.name == WO_AGENT}  # the name the planner knows the WOAgent by
+        tried = []
+
+        def before(step):
+            if task is None or tried or runtime.episode_ended() or runtime.diagnosed() or (step is not None and step.agent.name not in orders):
+                return None
+            tried.append(True)
+            return DIAGNOSIS_STEP, task.name, task.execute(f"{DIAGNOSIS_STEP}\n")
+        return before
+
     def _play(self, question, runtime):
         step_agents, error = self.step_agents, None
         with activated(self.route):
-            flow = self.flow = workflow.Workflow(question, self._agents(runtime, step_agents, question), self._model, self.route,
-                                                 round_ended=lambda: runtime.iteration_end(False))
+            agents = self._agents(runtime, step_agents, question)
+            flow = self.flow = workflow.Workflow(question, agents, self._model, self.route,
+                                                 round_ended=lambda: runtime.iteration_end(False),
+                                                 before=self.diagnosis_step(runtime, agents))
             try:
                 flow.make_plan()
                 planned = runtime.mark()
