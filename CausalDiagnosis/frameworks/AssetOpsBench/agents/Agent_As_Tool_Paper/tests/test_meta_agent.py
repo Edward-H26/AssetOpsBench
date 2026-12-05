@@ -120,7 +120,7 @@ def test_the_causal_diagnosis_sub_agent_is_registered_only_with_its_server():
     served = sub_agent_registry.registration(("iot", "fmsr", "wo", "task", "causal_diagnosis"), "rig")
     assert [s.name for s in bare] == ["IoTAgent", "TaskAgent", "FMSRAgent", "WOAgent"]
     assert [s.name for s in served] == ["IoTAgent", "TaskAgent", "FMSRAgent", "WOAgent", "CausalDiagnosisAgent"]
-    assert questions(sub_agent_registry.merged_examples(bare)) == 23 and questions(sub_agent_registry.merged_examples(served)) == 28
+    assert questions(sub_agent_registry.merged_examples(bare)) == 23 and questions(sub_agent_registry.merged_examples(served)) == 29
 
 
 def test_a_registered_surface_is_served_and_the_built_in_ones_keep_their_specs():
@@ -631,14 +631,14 @@ def test_a_long_exception_of_the_call_reaches_the_agent_on_one_line_so_the_overf
     assert "\nObservation 1: [truncated excerpt]\nThought 2:" in agent.scratchpad and agent.answer == "No history"
 
 
-def test_one_supervisor_example_written_for_the_port_chains_two_delegations_and_the_counts_stay():
+def test_two_supervisor_examples_written_for_the_port_chain_two_delegations_and_the_counts_stay():
     import re
 
     from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import in_context_examples as examples
 
     bare = sub_agent_registry.registration(("iot", "fmsr", "wo", "task"), "rig")
     served = sub_agent_registry.registration(("iot", "fmsr", "wo", "task", "causal_diagnosis"), "rig")
-    assert questions(sub_agent_registry.merged_examples(bare)) == 23 and questions(sub_agent_registry.merged_examples(served)) == 28
+    assert questions(sub_agent_registry.merged_examples(bare)) == 23 and questions(sub_agent_registry.merged_examples(served)) == 29
     agents = {s.name for s in served}
     chained = []
     for text in (examples.TASK_SUPERVISOR, examples.CAUSAL_SUPERVISOR):
@@ -646,14 +646,35 @@ def test_one_supervisor_example_written_for_the_port_chains_two_delegations_and_
             actions = re.findall(r"^Action (\d+): (.+)$", example, re.M)
             if len([a for _, a in actions if a in agents]) >= 2:
                 chained.append(example)
-    assert len(chained) == 1
-    example = chained[0]
-    assert "Finish" not in example and example.rstrip().splitlines()[-1].startswith("Observation 2:")
-    question = re.search(r"^Question: (.*)$", example, re.M).group(1)
-    first = json.loads(re.search(r"^Observation 1: (.*)$", example, re.M).group(1))
-    second_request = re.search(r"^Action Input 2: (.*)$", example, re.M).group(1)
+    assert len(chained) == 2 and all("Finish" not in e and e.rstrip().splitlines()[-1].startswith("Observation 2:") for e in chained)
+    sites, ranked = chained
+    # the sites of the registry passed on to the summary that ends the task
+    question = re.search(r"^Question: (.*)$", sites, re.M).group(1)
+    first = json.loads(re.search(r"^Observation 1: (.*)$", sites, re.M).group(1))
+    second_request = re.search(r"^Action Input 2: (.*)$", sites, re.M).group(1)
     passed = [site for site in first["sites"] if site in second_request and site not in question]
     assert passed, (second_request, question)
+    # the first candidate of the ranking passed on to the diagnosis, which the TaskAgent records after CausalDiagnosisAgent ranked
+    assert re.findall(r"^Action \d+: (.+)$", ranked, re.M) == ["CausalDiagnosisAgent", "TaskAgent"]
+    top = re.search(r"by rank: (.+?) with probability", ranked).group(1)
+    second_request = re.search(r"^Action Input 2: (.*)$", ranked, re.M).group(1)
+    assert f"submit the diagnosis {top} with the evidence" in second_request and top not in re.search(r"^Question: (.*)$", ranked, re.M).group(1)
+
+
+def test_the_supervisor_reads_that_the_ranking_comes_before_a_diagnosis_only_where_the_mcp_is_served():
+    """On a run with the CausalDiagnosis MCP the CausalDiagnosisAgent's description says to ask it for the ranking after each reading
+    and before the TaskAgent records a diagnosis, and one supervisor example shows that order. The control: a run without the MCP
+    registers neither, and the TaskAgent's description is the same on both runs."""
+    import re
+
+    bare = {s.name: s for s in sub_agent_registry.registration(("iot", "fmsr", "wo", "task"), "rig")}
+    served = {s.name: s for s in sub_agent_registry.registration(("iot", "fmsr", "wo", "task", "causal_diagnosis"), "rig")}
+    rule = "before the TaskAgent records a diagnosis"
+    assert rule in served["CausalDiagnosisAgent"].description and "CausalDiagnosisAgent" not in bare
+    assert served["TaskAgent"].description == bare["TaskAgent"].description and rule not in served["TaskAgent"].description
+    order = re.compile(r"Action 1: CausalDiagnosisAgent\n.*\n.*\n.*\nAction 2: TaskAgent\nAction Input 2: request=submit the diagnosis")
+    assert order.search(sub_agent_registry.merged_examples(list(served.values())))
+    assert not order.search(sub_agent_registry.merged_examples(list(bare.values())))
 
 
 def test_a_run_stops_before_its_first_model_call_when_the_example_start_does_not_fit_the_tool_contract(tmp_path):

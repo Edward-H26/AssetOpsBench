@@ -473,7 +473,17 @@ Question: How likely is each candidate root cause of CHL-A100 after the last rea
 Thought 1: I need a new ranking of the candidate root causes from CausalDiagnosisAgent.
 Action 1: CausalDiagnosisAgent
 Action Input 1: request=rank the candidate root causes
-Observation 1: The candidate root causes are, by rank: compressor 2, condenser 0, evaporator 0, fan 0 with probability 0.91, then compressor 1, condenser 0, evaporator 0, fan 0 with probability 0.06."""
+Observation 1: The candidate root causes are, by rank: compressor 2, condenser 0, evaporator 0, fan 0 with probability 0.91, then compressor 1, condenser 0, evaporator 0, fan 0 with probability 0.06.
+
+Question: Diagnose CHL-A100 from the readings released so far.
+Thought 1: I need the ranking of the candidate root causes from CausalDiagnosisAgent before TaskAgent records a diagnosis.
+Action 1: CausalDiagnosisAgent
+Action Input 1: request=rank the three most likely root causes
+Observation 1: The three most likely root causes are, by rank: compressor 2, condenser 0, evaporator 0, fan 0 with probability 0.62, then compressor 1, condenser 0, evaporator 0, fan 0 with probability 0.21, then compressor 2, condenser 0, evaporator 0, fan 3 with probability 0.09. The ranking does not say read first.
+Thought 2: The ranking does not say read first, so I record its first candidate with the reading behind it.
+Action 2: TaskAgent
+Action Input 2: request=submit the diagnosis compressor 2, condenser 0, evaporator 0, fan 0 with the evidence obs/2025-04-02T00:15:00/Supply Temperature
+Observation 2: The diagnosis compressor 2, condenser 0, evaporator 0, fan 0 is submitted with the evidence obs/2025-04-02T00:15:00/Supply Temperature."""
 
 FMSR_RIG = [
     """Question: List all failure modes of asset CHL-A100.

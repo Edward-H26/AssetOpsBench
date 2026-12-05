@@ -205,7 +205,9 @@ CausalDiagnosis_DESCRIPTIONS = {
     "CausalDiagnosisAgent": ("The CausalDiagnosisAgent uses the diagnostics server. It lists the evidence released so far with "
                              "get_episode_evidence, ranks the candidate root causes of the readings with rank_root_causes, estimates "
                              "the effect of an intervention with estimate_intervention_effect and verifies the outcome of a repair "
-                             "against its prediction with verify_outcome.", "A request for the advice of the CausalDiagnosis MCP."),
+                             "against its prediction with verify_outcome. Ask it for the ranking after each reading and before the TaskAgent "
+                             "records a diagnosis, which names a candidate of that ranking.",
+                             "A request for the advice of the CausalDiagnosis MCP."),
 }
 DECLARATION_TOOL, CLOCK_TOOLS, MANUAL_TOOL = "declare_insufficient_evidence", ("get_current_time", "wait_for_notification"), "lookup_fix"
 
