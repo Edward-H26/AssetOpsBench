@@ -260,6 +260,10 @@ def test_the_six_rows_play_the_made_up_ports_or_stop_by_reason(mounted, tmp_path
     call of the row records the cached prompt tokens that its endpoint reports, and the trace of the episode holds its model calls
     and plans as llm_calls.json and plans.json do."""
     agent, mcp, _label = row
+    # the scripted model of this file plays the plans as they are, without the diagnosis step that Plan-Execute adds on a row with
+    # the MCP (frameworks/AssetOpsBench/agents/Agent_As_Tool_Paper/tests/test_ranking_handoff.py)
+    from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import sub_agent_runtime
+    monkeypatch.setattr(sub_agent_runtime, "HANDOFF", False)
     out = tmp_path / "runs"
     args = ["--config", "base", "--asset", asset_id, "--agent", agent, "--seeds", "1", "--store", "memory", "--out", str(out),
             *([] if mcp else ["--no-diagnostics"])]
