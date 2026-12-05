@@ -332,6 +332,24 @@ async def test_every_iot_tool_that_takes_a_site_states_the_site_and_the_asset_of
     assert "unknown site" in (await meter.call("iot", "asset_ids", {"site_name": "HYD"})).text
 
 
+async def test_every_wo_tool_that_takes_a_site_states_the_site_of_the_episode(base):
+    """Each wo tool with a site_id argument ends its description with the site of the episode, since the work order examples name
+    other sites; a wo tool without a site_id argument keeps AssetOpsBench's description (the control), and the iot tools carry no
+    site_id note."""
+    import servers.wo.main as wo_server
+    from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.metering_layer import site_id_note
+    meter = base[0]
+    own = {t.name: t for t in await wo_server.mcp.list_tools()}
+    listed = {t.name: t.description for t in await meter.listed_tools("wo")}
+    takes_site = [n for n in listed if "site_id" in (own[n].inputSchema.get("properties") or {})]
+    keeps = [n for n in listed if n not in takes_site]
+    assert "generate_work_order" in takes_site and keeps
+    assert site_id_note(meter.config) == "In this episode site_id is MAIN."
+    assert all(listed[n].endswith(site_id_note(meter.config)) for n in takes_site)
+    assert all(listed[n] == own[n].description for n in keeps)
+    assert not any(site_id_note(meter.config) in t.description for t in await meter.listed_tools("iot"))
+
+
 
 async def test_an_order_on_an_asset_the_episode_does_not_have_names_every_child_asset_and_a_named_one_is_accepted(base):
     """An order at the episode's site on an asset_num that is no child asset is refused with the child assets an order can name, and

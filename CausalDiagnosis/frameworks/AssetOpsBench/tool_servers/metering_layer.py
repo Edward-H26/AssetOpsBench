@@ -187,12 +187,15 @@ class Meter:
     async def listed_tools(self, server):
         """The tool definitions of a server, names and schemas unchanged, hidden ones out: AssetOpsBench's own, and for the task
         server those of the rig's action server, whose task tools it serves with their signatures. Every description is unchanged but
-        the history tool's, which states where the rows recorded before the episode end (record_span_note), and those of the iot tools
-        that take a site, which state the site and the asset of the episode (site_note)."""
+        the history tool's, which states where the rows recorded before the episode end (record_span_note), those of the iot tools
+        that take a site, which state the site and the asset of the episode (site_note), and those of the wo tools that take a site,
+        which state the site of the episode (site_id_note)."""
         app = (build_rig_server(DEFINITIONS_ONLY, self.config.asset_id, record=False, config=self.config.episode) if server == TASK_SERVER
                else SERVERS[server].mcp)
         listed = [_with_levels(t) if server == TASK_SERVER and t.name == PROFILE_TOOL else t for t in await app.list_tools() if t.name in self.tools_of(server)]
-        return [_with_site(_with_record_span(t, self.config), self.config) for t in listed] if server == "iot" else listed
+        if server == "iot":
+            return [_with_site(_with_record_span(t, self.config), self.config) for t in listed]
+        return [_with_site_id(t, self.config) for t in listed] if server == "wo" else listed
 
     async def call(self, server, tool, arguments=None):
         """One call through the engine. The entry of the service is read after the lock is held, in the thread that serves
@@ -486,6 +489,20 @@ def _with_site(tool, config):
         return tool
     note = site_note(config, "asset_id" in properties)
     return tool.model_copy(update={"description": f"{(tool.description or '').rstrip()}\n\n    {note}"})
+
+
+def site_id_note(config):
+    """The sentence that a wo tool taking a site adds to its description: the site of the episode, since the examples of the work
+    order agent name other sites and a call on another site is refused."""
+    return f"In this episode site_id is {config.site}."
+
+
+def _with_site_id(tool, config):
+    """A wo tool that takes site_id with the site of the episode appended to its description (site_id_note), every other tool as it is."""
+    properties = (tool.inputSchema or {}).get("properties") or {}
+    if "site_id" not in properties:
+        return tool
+    return tool.model_copy(update={"description": f"{(tool.description or '').rstrip()}\n\n    {site_id_note(config)}"})
 
 
 def _with_levels(tool):
