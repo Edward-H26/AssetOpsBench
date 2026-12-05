@@ -43,6 +43,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -56,6 +57,13 @@ from CausalDiagnosis.frameworks.AssetOpsBench.agents.Plan_Execute_Paper import w
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.ReActXen.agents.react.agents import ReactReflectAgent
 
 RUNNER_NAME = "plan-execute-paper"
+# the sentence of the question that states the rows recorded before the episode, their count and the timestamps of the first and
+# the last of them (aob_briefing._record_span). A step agent reads only its step and the outputs of the steps it depends on, never
+# the question, so the IoT agent's step gets this sentence (with_record_span): without it the agent took the dates of its own
+# examples, outside the recorded rows, and every history read of those dates failed or came back empty.
+RECORD_SPAN = re.compile(r"When the episode starts, the telemetry of \S+ holds the \d+ rows recorded before it, from \S+ to \S+, one "
+                         r"row per cycle\.")
+IOT_AGENT = "IoTAgent"
 STEP_AGENT_STEPS = 6  # AgentHive ReactReflectAgent.execute_task max_steps=6, WorderOrderAgent the same
 # One reflection round for every step agent. AgentHive's runner asks for it, passing reflect_step=1 to every agent
 # (tests/multi_agent/run.py), but its ReactReflectAgent takes no such argument and fixes num_reflect_iteration=5
@@ -107,6 +115,15 @@ def plan_agent(spec, tools=None):
     if spec.name in AGENT_HIVE and spec.description == sub_agent_registry.PAPER[spec.name][0]:
         return AGENT_HIVE[spec.name]
     return spec.name, spec.description if tools is None else spec.description_for(tools)
+
+
+def with_record_span(request, question):
+    """The request of an IoT step with the question's sentence on the recorded rows (RECORD_SPAN) after it, where the question
+    has one and the request does not already hold it; else the request as it is."""
+    found = RECORD_SPAN.search(question)
+    if found is None or found.group(0) in request:
+        return request
+    return f"{request.rstrip()}\n{found.group(0)}\n"
 
 
 def step_agent_options(spec):
@@ -201,9 +218,11 @@ class PlanExecutePaperRunner:
         finally:
             self.route.close()
 
-    def _agents(self, runtime, step_agents):
+    def _agents(self, runtime, step_agents, question=""):
         def executor(spec):
             def execute(user_input):
+                if spec.name == IOT_AGENT:
+                    user_input = with_record_span(user_input, question)
                 tools = runtime.tools_of(spec)
                 outer, runtime._request = runtime._request, user_input
                 try:
@@ -231,7 +250,7 @@ class PlanExecutePaperRunner:
     def _play(self, question, runtime):
         step_agents, error = self.step_agents, None
         with activated(self.route):
-            flow = self.flow = workflow.Workflow(question, self._agents(runtime, step_agents), self._model, self.route,
+            flow = self.flow = workflow.Workflow(question, self._agents(runtime, step_agents, question), self._model, self.route,
                                                  round_ended=lambda: runtime.iteration_end(False))
             try:
                 flow.make_plan()

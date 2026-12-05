@@ -495,7 +495,7 @@ def test_the_pass_of_the_step_agents_without_a_counted_call_takes_one_step(monke
     monkeypatch.setattr(runner_module.workflow, "Workflow", Flow)
     runner = object.__new__(runner_module.PlanExecutePaperRunner)
     runner.step_agents, runner._model, runner.route = [], "granite-stand-in", runtime.route
-    runner._agents = lambda runtime, step_agents: []
+    runner._agents = lambda runtime, step_agents, question="": []
     result = runner._play("Which sites?", runtime)
     assert len(entries) == entries_made
     assert result.end == ("episode_over" if over else "finish") and runtime.route.stop_reason == ("episode_over" if over else None)
@@ -549,3 +549,40 @@ def test_an_agent_line_without_its_step_number_keeps_its_step_and_a_numbered_pla
     assert "#Agent:" in unnumbered and "#Agent2:" not in unnumbered
     read = [[(s.description, s.agent.name) for s in workflow.plan_steps(text, agents)] for text in (numbered, unnumbered)]
     assert read[0] == read[1] == [("Read the history.", "IoTAgent"), ("Diagnose.", "TaskAgent"), ("Order.", "WOAgent")]
+
+
+# ----- the recorded rows in the request of an IoT step -----
+SPAN = ("When the episode starts, the telemetry of CHL-A100 holds the 40 rows recorded before it, from 2025-01-01T00:00:00 to "
+        "2025-01-01T00:39:00, one row per cycle.")
+
+
+@pytest.mark.parametrize("stated", [True, False], ids=["stated", "control"])
+def test_an_iot_step_reads_the_span_of_the_recorded_rows_that_the_question_states(tmp_path, stated):
+    """A step agent reads its step and never the question, so the IoT agent's step gets the question's sentence on the rows recorded
+    before the episode, and the step of another agent does not. The control: a question without that sentence leaves the IoT
+    step's request as the planner wrote it."""
+    launchers = stub_servers.write_launchers(tmp_path / "servers", ("iot", "task"))
+    question = "What IoT sites are available?" + (f" {SPAN}" if stated else "")
+    two = plan(("List the sites.", "IoT Data Download", "None"), ("Read the asset profile.", "TaskAgent", "None"))
+    script = [two, VALID, *agent_step("I need the sites.", "sites", "{}", "MAIN"),
+              *agent_step("I need the profile.", react_tool_adapter.agent_name("get_asset_profile"), "{}", "CHL-A100"), "MAIN"]
+    runner, _result, _ep = run(launchers, script, tmp_path, question)
+    requests = {a["agent"]: a["request"] for a in runner.record()["step_agents"]}
+    assert requests["IoTAgent"].startswith("List the sites.") and (SPAN in requests["IoTAgent"]) == stated
+    assert SPAN not in requests["TaskAgent"] and requests["TaskAgent"].startswith("Read the asset profile.")
+
+
+def test_the_span_sentence_of_the_rule_is_the_one_the_question_writes(monkeypatch):
+    """RECORD_SPAN matches the sentence that the question of the AssetOpsBench rows writes (aob_briefing._record_span), whole, and
+    with_record_span adds it once: a request that already holds it stays as it is. The control: a sentence with another wording
+    is not matched."""
+    from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import aob_briefing
+    timeline = types.SimpleNamespace(timestamp=lambda cycle: f"2025-01-01T00:{40 + cycle:02d}:00")
+    from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import server
+    monkeypatch.setattr(server, "episode_timeline", lambda config: timeline)
+    written = aob_briefing._record_span({"asset_id": "CHL-A100"}, None, (0, 40))[0]
+    assert written == SPAN and runner_module.RECORD_SPAN.fullmatch(written)
+    once = runner_module.with_record_span("List the sites.", f"Question. {written} More.")
+    assert once == f"List the sites.\n{written}\n" and runner_module.with_record_span(once, f"Question. {written}") == once
+    assert runner_module.with_record_span("List the sites.", written.replace("holds the", "keeps the")) == "List the sites."
+
