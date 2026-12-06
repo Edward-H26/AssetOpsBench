@@ -38,12 +38,13 @@ made-up chiller's, as the diagnosis example does. The TaskAgent's clock example 
 that configuration, its declaration example the sensor group of the evidence example's reading, its lookup_fix example the asset's
 repair manual of that component, the FMSR agent's example the failure modes that fmsr files under the asset's own class, or, where
 it files none there, under the first class with codes among those of that component and the other components, and the examples of
-the CausalDiagnosis MCP and CAUSAL_SUPERVISOR the asset, its components, its served fields, its start's and healthy levels, the
-development starts nearest the start, which the ranking ranks after it, and the MCP's price and duration of the replacement, with
-illustrative readings, normal range, candidate probabilities, predicted recovery and recovery posterior, and the fault probability
-of each component that the listed candidates give as the MCP sums its belief, which the estimate example states for its component
-as the probability that the replacement addresses a fault, and the count of the fields that a reading of the sensor group releases
-beside the one listed, as the MCP counts them (ROW_EXAMPLES). Their dates are those of the made-up world, which no episode's clock
+the CausalDiagnosis MCP and CAUSAL_SUPERVISOR, except their rankings, the asset, its components, its served fields and the MCP's
+price and duration of the replacement, with illustrative readings, normal range, predicted recovery and recovery posterior, the
+probability that the replacement addresses a fault, which the estimate example states as the fault probability of its component
+that illustrative probabilities of the example start and of the development starts nearest it give as the MCP sums its belief, and
+the count of the fields that a reading of the sensor group releases beside the one listed, as the MCP counts them (ROW_EXAMPLES).
+The ranking example and the two rankings of CAUSAL_SUPERVISOR stay the made-up chiller's, so that no example names a combination
+of the asset. The dates of these examples are those of the made-up world, which no episode's clock
 reaches, so an identifier copied from them is never released evidence. The examples of AssetOpsBench and those adapted from them
 are never written for an asset.
 
@@ -53,10 +54,8 @@ parameters that the diagnosis tool of a registered asset refuses, and a run whos
 chiller stops before its first model call (sub_agent_runtime.refuse_copyable_diagnosis). No fixed text names a level, a channel, a
 reading or an evidence identifier of a registered asset, and none says when to read, diagnose, declare, order or finish. On the rows
 with the CausalDiagnosis MCP the examples written for this port also name the site, one field and, in the profile examples, the
-profile of the asset of the run, written at run time from its profile, while the ranking and the repair manual also state the healthy
-levels, which every profile answer states, and the
-ranking names after the example start the development starts nearest it (McpRow.ranked), so that every combination an example
-names is a development start and none a start of the test set. Each question asks for one action
+profile of the asset of the run, written at run time from its profile, while the repair manual also states the healthy levels,
+which every profile answer states, and no example names a combination of the asset. Each question asks for one action
 and the example takes it, as the paper's examples do, and one supervisor example written for this port passes the answer of one
 sub-agent on to another. An example written for this port cites evidence in the forms that the surface gives.
 """
@@ -743,9 +742,9 @@ class McpRow:
     levels: tuple  # (component, level)
     healthy: tuple  # (component, healthy level), which every profile answer states
     # the development starts nearest the example start, each ((component, level), ...) in the order of the components, which the
-    # ranking example ranks after it (development_split.nearest_development_starts)
+    # candidates of the estimate example hold after it (development_split.nearest_development_starts, _candidates)
     ranked: tuple
-    second_field: str  # the field of the second channel of the first sensor group, the second reading of the ranking example
+    second_field: str  # the field of the second channel of the first sensor group
     # the served statistics, the plain one first: a reading serves each for every channel of its group, and the CausalDiagnosis MCP
     # names a served value <field>_<statistic>
     statistics: tuple
@@ -801,13 +800,12 @@ def profile_summary(row):
 # The examples of the CausalDiagnosis MCP, the TaskAgent's lookup_fix and the FMSR agent's, written for the asset of a run with the
 # CausalDiagnosis MCP. Names, fields, levels, the repair manual and the failure modes are the asset's; the readings and their normal
 # range, the probabilities of the candidates, the predicted recovery and the recovery posterior are illustrative values, the
-# made-up examples' own, since no example can show what the model of an episode will answer; the current fault probabilities
-# follow from the listed candidates and the predicted addressing of the replacement from them (_current_fault), and the count of
+# made-up examples' own, since no example can show what the model of an episode will answer; the predicted addressing of the
+# replacement follows from the candidates (_current_fault), and the count of
 # the fields that the evidence example does not list from the sensor group of its reading (_not_listed).
 ILLUSTRATIVE_READING = ("7.9", 5.5, 7.5)  # the value of the reading and the normal range of its field
-ILLUSTRATIVE_RANKING = (0.62, 0.21, 0.09)  # the probabilities of the three candidates of the ranking
-RANKED_AFTER_START = len(ILLUSTRATIVE_RANKING) - 1  # the development starts that the ranking ranks after the example start (McpRow.ranked)
-ILLUSTRATIVE_RERANKING = (0.91, 0.06)  # the probabilities of the two candidates of the ranking after the last reading
+ILLUSTRATIVE_RANKING = (0.62, 0.21, 0.09)  # the probabilities of the three candidates (_candidates)
+RANKED_AFTER_START = len(ILLUSTRATIVE_RANKING) - 1  # the development starts that the candidates hold after the example start (McpRow.ranked)
 ILLUSTRATIVE_EFFECT = (0.81, 0.97)  # the recovery of the prediction and the recovery posterior of its verification
 
 
@@ -820,13 +818,9 @@ def _number(value):
 
 
 def _candidates(row):
-    """The candidates of the ranking example: the example start, then the development starts nearest it (McpRow.ranked), so that
-    every combination it names is a development start and none a start of the test set."""
+    """The candidates from which the addressing of the estimate example follows (_current_fault): the example start, then the
+    development starts nearest it (McpRow.ranked). No example shows them."""
     return [dict(row.levels), *map(dict, row.ranked)]
-
-
-def _named(combination, row):
-    return ", ".join(f"{c} {combination[c]}" for c in row.components)
 
 
 def _readings(row):
@@ -854,11 +848,6 @@ def evidence_summary(row):
             f"normal range of {low} to {high}{rest}.")
 
 
-def ranking_summary(row, probabilities, words):
-    shown = [f"{_named(c, row)} with probability {p}" for c, p in zip(_candidates(row), probabilities)]
-    return f"The {words} are, by rank: " + ", then ".join(shown) + "."
-
-
 def _repair_cycles(row):
     """The cycles of the standard fix in the row's repair manual, its lead time and its repair downtime."""
     standard = json.loads(row.manual)["standard"]
@@ -873,7 +862,7 @@ def _effect(row):
 
 
 def _current_fault(row):
-    """E5 of the MCP (belief_at_one_cycle.current_marginals) over the candidates of the ranking example: a component's fault
+    """E5 of the MCP (belief_at_one_cycle.current_marginals) over the candidates (_candidates): a component's fault
     probability is the summed probability of the candidates that hold it off its healthy level, in decimals, so the sum keeps the
     places of its terms. The estimate example states that of its component as the probability that the replacement addresses a
     fault, as the MCP sets addresses_fault (E13, the mass of the combinations in which the component is faulty now)."""
@@ -909,23 +898,6 @@ Action 2: Finish
 Action Input 2: {evidence_summary(row)}"""
 
 
-def ranking_example(row):
-    _group, first, second = _readings(row)
-    candidates = _candidates(row)
-    answer = {"evidence_ids": [f"obs/1/{first}", f"obs/1/{second}"],
-              "candidates": [{"rank": i + 1, "combination": c, "probability": p} for i, (c, p) in enumerate(zip(candidates, ILLUSTRATIVE_RANKING))],
-              "current_fault_probability": _current_fault(row), "read_first": False}
-    words = f"{'three' if len(candidates) == 3 else len(candidates)} most likely root causes"
-    return f"""Question: rank the {words}
-Thought 1: I need the ranking of the {words}.
-Action 1: rank_root_causes
-Action Input 1: top_k={len(candidates)}
-Observation 1: {json.dumps(answer)}
-Thought 2: I now have the ranking.
-Action 2: Finish
-Action Input 2: {ranking_summary(row, ILLUSTRATIVE_RANKING, words)} The ranking does not say read first."""
-
-
 def estimate_example(row):
     action, price, duration = _effect(row)
     recovery, _posterior = ILLUSTRATIVE_EFFECT
@@ -955,18 +927,16 @@ Action Input 2: {verify_summary(row)}"""
 
 
 def causal_supervisor(row):
-    words = f"{'three' if len(_candidates(row)) == 3 else len(_candidates(row))} most likely root causes"
+    """CAUSAL_SUPERVISOR written for the asset of the run, except its two rankings, which stay the made-up chiller's, so that no
+    example names a combination of the asset."""
+    _evidence, ranking, _estimate, _verify, reranking = CAUSAL_SUPERVISOR.split("\n\n")
     return f"""Question: Which evidence about {row.asset} has been released so far?
 Thought 1: I need the released evidence of every sensor group from CausalDiagnosisAgent.
 Action 1: CausalDiagnosisAgent
 Action Input 1: request=list the released evidence of every sensor group
 Observation 1: {evidence_summary(row)}
 
-Question: Rank the candidate root causes of the readings of {row.asset}.
-Thought 1: I need the ranking of the candidate root causes from CausalDiagnosisAgent.
-Action 1: CausalDiagnosisAgent
-Action Input 1: request=rank the {words}
-Observation 1: {ranking_summary(row, ILLUSTRATIVE_RANKING, words)} The ranking does not say read first.
+{ranking}
 
 Question: Estimate the effect of replacing the {row.component} of {row.asset}.
 Thought 1: I need the predicted effect of the replacement from CausalDiagnosisAgent.
@@ -980,11 +950,7 @@ Action 1: CausalDiagnosisAgent
 Action Input 1: request=verify the outcome of prediction pred/1
 Observation 1: {verify_summary(row)}
 
-Question: How likely is each candidate root cause of {row.asset} after the last reading?
-Thought 1: I need a new ranking of the candidate root causes from CausalDiagnosisAgent.
-Action 1: CausalDiagnosisAgent
-Action Input 1: request=rank the candidate root causes
-Observation 1: {ranking_summary(row, ILLUSTRATIVE_RERANKING, "candidate root causes")}"""
+{reranking}"""
 
 
 def clock_example(row):
@@ -1056,7 +1022,7 @@ Action Input 2: The failure modes of the {row.asset_class} class of {row.asset} 
 ROW_EXAMPLES = ((TASK_TOOLS["lookup_fix"], lookup_fix_example), (TASK_TOOLS["get_current_time"], clock_example),
                 (TASK_TOOLS["declare_insufficient_evidence"], declare_example),
                 (CAUSAL_TOOLS["get_episode_evidence"], evidence_example),
-                (CAUSAL_TOOLS["rank_root_causes"], ranking_example), (CAUSAL_TOOLS["estimate_intervention_effect"], estimate_example),
+                (CAUSAL_TOOLS["estimate_intervention_effect"], estimate_example),
                 (CAUSAL_TOOLS["verify_outcome"], verify_example), (CAUSAL_SUPERVISOR, causal_supervisor), (FMSR_RIG[0], fmsr_example))
 
 
