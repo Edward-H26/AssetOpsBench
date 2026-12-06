@@ -36,6 +36,7 @@ import servers.iot.main as iot_server
 import servers.wo.main as wo_server
 from CausalDiagnosis.mcp_servers.utils import profile_levels, response_levels, transcript
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import aob_tool_contract as layer_contract, episode_start_and_replay as rows
+from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.aob_briefing import data_span_sentences
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.aob_tool_contract import AOB_SERVERS, TASK_SERVER, WORK_TYPE_MODES, history_order_id
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.in_memory_couchdb import SOURCE_AGENTS, SOURCE_TRIGGERS
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import EpisodeConfig
@@ -51,6 +52,7 @@ SERVERS = {"iot": iot_server, "fmsr": fmsr_server, "wo": wo_server}
 TOOLS = {server: layer_contract.tools_of(server) for server in AOB_SERVERS}
 READS = ("history", "latest_reading")
 PROFILE_TOOL = "get_asset_profile"  # the task tool whose answer the layer writes at a level of response_format (mcp_servers/utils/profile_levels.py)
+SPAN_TOOL = ("iot", "history")  # the server and the tool whose description states the span of the telemetry at the start (aob_briefing)
 ASSET_ARGUMENTS = ("asset_id", "asset_num")  # the arguments of the AssetOpsBench tools that name an asset
 DEFINITIONS_ONLY = Path(os.devnull)  # the rig's action server is built for its tool definitions alone, so no call reaches it
 
@@ -178,12 +180,17 @@ class Meter:
             return self.config.task_tools
         return TOOLS.get(server, ())
 
-    async def listed_tools(self, server):
-        """The tool definitions of a server, names, descriptions and schemas unchanged, hidden ones out: AssetOpsBench's
-        own, and for the task server those of the rig's action server, whose task tools it serves with their signatures."""
+    async def listed_tools(self, server, loop=None):
+        """The tool definitions of a server, names, descriptions and schemas unchanged but for one paragraph, hidden ones out:
+        AssetOpsBench's own, and for the task server those of the rig's action server, whose task tools it serves with their
+        signatures. With loop, the loop of the readings of the episode (aob_briefing.span_loop), the description of the tool
+        of SPAN_TOOL gains the sentence on the span of the telemetry at the start of the episode as a paragraph of its own."""
         app = (build_rig_server(DEFINITIONS_ONLY, self.config.asset_id, record=False, config=self.config.episode) if server == TASK_SERVER
                else SERVERS[server].mcp)
-        return [_with_levels(t) if server == TASK_SERVER and t.name == PROFILE_TOOL else t for t in await app.list_tools() if t.name in self.tools_of(server)]
+        listed = [_with_levels(t) if server == TASK_SERVER and t.name == PROFILE_TOOL else t
+                  for t in await app.list_tools() if t.name in self.tools_of(server)]
+        span = data_span_sentences(self.config.asset_id, self.config.site, self.config.timeline, loop)
+        return [_with_span(t, span) if span and (server, t.name) == SPAN_TOOL else t for t in listed]
 
     async def call(self, server, tool, arguments=None):
         """One call through the engine. The entry of the service is read after the lock is held, in the thread that serves
@@ -452,6 +459,14 @@ def _with_levels(tool):
     properties = {**schema.get("properties", {}), "response_format": {"type": "string", "default": response_levels.DEFAULT_LEVEL}}
     return tool.model_copy(update={"inputSchema": {**schema, "properties": properties},
                                    "description": (tool.description or "") + profile_levels.LEVELS_LINE})
+
+
+def _with_span(tool, sentences):
+    """A definition whose description gains the sentences as a paragraph of their own after its first paragraph, indented as
+    the paragraph that follows it, or as the second paragraph of a description of one."""
+    first, _blank, rest = (tool.description or "").partition("\n\n")
+    indent = rest[:len(rest) - len(rest.lstrip(" "))]
+    return tool.model_copy(update={"description": "\n\n".join([first, indent + " ".join(sentences), *([rest] if rest else [])])})
 
 
 def rewrite_evidence(identifiers, observations, config):
