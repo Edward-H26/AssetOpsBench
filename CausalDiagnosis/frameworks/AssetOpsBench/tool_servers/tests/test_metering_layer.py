@@ -311,3 +311,20 @@ async def test_an_order_on_an_asset_the_episode_does_not_have_names_every_child_
         named = meter.config.child_asset(meter.config.components[0])
         reply = await meter.call("wo", "generate_work_order", {"description": "repair", "asset_num": named, "site_id": "MAIN"})
         assert "error" not in json.loads(reply.text) and len(store.all_docs(NAMES.workorder)) == 1
+
+
+@pytest.mark.parametrize("row", ["base", "priced"])
+async def test_an_order_on_an_asset_the_episode_does_not_have_is_refused_in_the_words_of_the_template(world, row):
+    """The whole refusal of an order at the episode's site on an asset_num that is no child asset, through the layer on the engine of
+    the rows, against the text it is specified to read, filled from the configuration. The control of the site test and the order test
+    above take the expected text from asset_refusal itself, so a change of its words passes them."""
+    template = "unknown component {asset_num}: the asset_num of an order on {asset} is one of {children}"
+    meter, engine, store, sessions = harness.memory_engine_episode(world, row)
+    config = meter.config
+    asset_num = f"{config.asset_id}_not_a_component"
+    with bound(store, harness.NAMES):
+        sessions.step({"type": "submit_diagnosis", "diagnosis": dict(zip(config.components, engine.initial)), "evidence_ids": []})
+        reply = await meter.call("wo", "generate_work_order", {"description": "repair", "asset_num": asset_num, "site_id": config.site})
+    children = ", ".join(config.child_asset(component) for component in config.components)
+    expected = template.format(asset_num=asset_num, asset=config.asset_alias or config.asset_id, children=children)
+    assert harness.answer(reply, row) == {"error": expected}
