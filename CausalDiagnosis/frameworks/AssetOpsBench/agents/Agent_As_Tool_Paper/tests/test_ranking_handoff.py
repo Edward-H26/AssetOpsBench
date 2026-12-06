@@ -126,3 +126,55 @@ def test_the_workflow_records_the_added_step_and_the_summary_reads_it(monkeypatc
     assert [(h["task_number"], h["agent_name"], h.get("added", False)) for h in flow.history] == [
         (1, "A", False), (2, "TaskAgent", True), (2, workflow.SUMMARY_AGENT, False)]
     assert seen == ["Q?\n\nContext:\nstep output\ndiagnosed\n"]
+
+
+# ----- the orders that a request of the WOAgent carries -----
+
+from CausalDiagnosis.datasets.dataset_loader.profile_registry import get_profile  # noqa: E402
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import DEFAULT_ASSET  # noqa: E402
+from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.aob_tool_contract import child_asset  # noqa: E402
+
+
+def order_runtime(servers=("wo", "task", sub_agent_registry.CAUSAL_SERVER)):
+    runtime, _ = runtime_on(servers)
+    runtime.example_asset = DEFAULT_ASSET
+    return runtime, get_profile(DEFAULT_ASSET)
+
+
+def diagnose(runtime, levels, accepted=True):
+    runtime.trajectory.append({"tool": "submit_diagnosis", "tool_args": {**levels, "evidence_ids": "obs/1/x"},
+                               "response": "{}", "error": None if accepted else "{}"})
+
+
+def test_a_request_of_the_wo_agent_carries_the_orders_of_the_recorded_diagnosis_and_no_other():
+    runtime, profile = order_runtime()
+    faulty, *healthy = profile.components
+    off = next(level for level in (0, 1, 2, 3) if level != profile.healthy[faulty])
+    diagnose(runtime, {faulty: off, **{c: profile.healthy[c] for c in healthy}})
+    request = runtime.handed_off(sub_agent_runtime.WO_AGENT, "Order the repairs.")
+    assert request.startswith("Order the repairs.\n\n") and "1 faulty component(s)" in request
+    assert f"the {faulty} at level {off}: asset_num {child_asset(DEFAULT_ASSET, faulty)}" in request
+    assert all(child_asset(DEFAULT_ASSET, c) not in request for c in healthy)
+    assert f"site_id {profile.text['fallback']['site']}, work_type CM" in request and "wo, human" in request
+
+
+def test_a_diagnosis_at_the_healthy_levels_asks_for_no_order():
+    runtime, profile = order_runtime()
+    diagnose(runtime, dict(profile.healthy))
+    assert "no work order is needed" in runtime.handed_off(sub_agent_runtime.WO_AGENT, "Order the repairs.")
+
+
+def test_before_an_accepted_diagnosis_the_request_says_to_record_one_first():
+    runtime, profile = order_runtime()
+    diagnose(runtime, dict(profile.healthy), accepted=False)
+    assert "No diagnosis is recorded in this episode yet" in runtime.handed_off(sub_agent_runtime.WO_AGENT, "Order the repairs.")
+
+
+def test_a_request_of_the_wo_agent_is_left_as_it_is_without_the_mcp_or_with_the_handoff_off(monkeypatch):
+    runtime, profile = order_runtime(("wo", "task"))
+    diagnose(runtime, dict(profile.healthy))
+    assert runtime.handed_off(sub_agent_runtime.WO_AGENT, "Order the repairs.") == "Order the repairs."
+    runtime, _ = order_runtime()
+    monkeypatch.setattr(sub_agent_runtime, "HANDOFF", False)
+    assert runtime.handed_off(sub_agent_runtime.WO_AGENT, "Order the repairs.") == "Order the repairs."
+    assert runtime.handed_off("IoTAgent", "Read.") == "Read."

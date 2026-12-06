@@ -11,6 +11,9 @@ from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import 
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.text_completion_route import RunStopped
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.ReActXen.agents.react.agents import STOPPED_REVIEW
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.metering_receipts import ended, split_receipt
+from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.aob_tool_contract import ORDER_WORK_TYPE, child_asset
+from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.in_memory_couchdb import SOURCE_AGENTS
+from CausalDiagnosis.datasets.dataset_loader.profile_registry import get_profile
 
 
 def episode_over(tool, text, is_error):
@@ -56,6 +59,12 @@ RANKING_REQUEST = "the ranking that a request of the TaskAgent carries"
 RANKING_INTRO = ("The CausalDiagnosis MCP ranks the candidate root causes of the readings released so far (rank_root_causes). A diagnosis "
                  "names the levels of a candidate of this ranking and cites the evidence_ids of that candidate.")
 DIAGNOSIS_TOOLS = ("submit_diagnosis", "declare_insufficient_evidence")  # the task tools that record a diagnosis or a declaration
+# On the same runs every request to the WOAgent carries the orders that the recorded diagnosis calls for (Runtime.with_orders): the
+# components it names off their healthy level, the child asset on which an order names each, the site and the work type. Without it
+# the WOAgent, which reads only its request, guessed the asset_num, the work type and the source agent, and ordered repairs of
+# components that the diagnosis held healthy.
+WO_AGENT = "WOAgent"
+SUBMIT_TOOL = "submit_diagnosis"
 RANKING_TEXT_MAX = 2000  # the characters of an answer that is not the JSON of a ranking, kept as it is
 
 
@@ -270,6 +279,50 @@ class Runtime:
             self._request = outer
         return f"{request.rstrip()}\n\n{RANKING_INTRO}\n{ranking_text(answer)}\n"
 
+    def recorded_diagnosis(self):
+        """The levels of the diagnosis that the environment accepted, {component: level}, or None while there is none."""
+        for record in self.trajectory:
+            if record["tool"] == SUBMIT_TOOL and record["response"] is not None and record["error"] is None:
+                return {key: value for key, value in (record["tool_args"] or {}).items() if key != "evidence_ids"}
+        return None
+
+    def order_text(self):
+        """The orders that the recorded diagnosis calls for, as a request of the WOAgent carries them (with_orders)."""
+        profile = get_profile(self.example_asset)
+        site = profile.text["fallback"]["site"]
+        levels = self.recorded_diagnosis()
+        if levels is None:
+            return ("No diagnosis is recorded in this episode yet, and the environment refuses a work order before one: the TaskAgent "
+                    "records the diagnosis first.")
+
+        def level(component):
+            try:
+                return float(levels.get(component))
+            except (TypeError, ValueError):
+                return None
+        faulty = [c for c in profile.components if level(c) is not None and level(c) != float(profile.healthy[c])]
+        if not faulty:
+            return "The diagnosis recorded in this episode holds every component at its healthy level, so no work order is needed."
+        orders = "; ".join(f"the {c} at level {levels[c]}: asset_num {child_asset(self.example_asset, c)}" for c in faulty)
+        return (f"The diagnosis recorded in this episode names {len(faulty)} faulty component(s): {orders}. Order one repair for each "
+                f"of them and for no other component, with generate_work_order and site_id {site}, work_type {ORDER_WORK_TYPE}, "
+                f"priority 2 and an empty wonum; aob_source.agent, where given, is one of {', '.join(SOURCE_AGENTS)}.")
+
+    def with_orders(self, request):
+        """The request with the orders that the recorded diagnosis calls for after it (order_text) on a run whose servers list the
+        CausalDiagnosis MCP, else the request as it is."""
+        if not HANDOFF or sub_agent_registry.CAUSAL_SERVER not in self.servers or self.example_asset is None:
+            return request
+        return f"{request.rstrip()}\n\n{self.order_text()}\n"
+
+    def handed_off(self, name, request):
+        """A request to the agent of this name with what the handoff adds: the ranking for the TaskAgent, the orders for the WOAgent."""
+        if name == TASK_AGENT:
+            return self.with_ranking(request)
+        if name == WO_AGENT:
+            return self.with_orders(request)
+        return request
+
     def diagnosed(self):
         """Whether the run has recorded a diagnosis or a declaration that the environment accepted."""
         return any(record["tool"] in DIAGNOSIS_TOOLS and record["response"] is not None and record["error"] is None
@@ -278,8 +331,7 @@ class Runtime:
     def run_sub_agent(self, spec, request, parent_agent, parent_model_id):
         """The paper's wrapper (IoTWrapper.request and its siblings): the agent on the request, then the JSON reply. A request to the
         TaskAgent carries the ranking of the CausalDiagnosis MCP on a run with it (with_ranking)."""
-        if spec.name == TASK_AGENT:
-            request = self.with_ranking(request)
+        request = self.handed_off(spec.name, request)
         tools = self.tools_of(spec)
         outer, self._request = self._request, request
         try:

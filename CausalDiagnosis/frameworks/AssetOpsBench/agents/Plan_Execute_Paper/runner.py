@@ -235,8 +235,7 @@ class PlanExecutePaperRunner:
             def execute(user_input):
                 if spec.name == IOT_AGENT:
                     user_input = with_record_span(user_input, question)
-                if spec.name == sub_agent_runtime.TASK_AGENT:
-                    user_input = runtime.with_ranking(user_input)
+                user_input = runtime.handed_off(spec.name, user_input)
                 tools = runtime.tools_of(spec)
                 outer, runtime._request = runtime._request, user_input
                 try:
