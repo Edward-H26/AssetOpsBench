@@ -56,7 +56,7 @@ def test_the_rig_briefing_states_the_loop_once_at_every_guidance_level(world, le
 @pytest.mark.parametrize("level", LEVELS)
 def test_every_aob_row_briefing_states_the_loop_once_at_every_guidance_level(world, row, level):
     """Where a cycle of the episode can run, the sentence carries the clause on the cycles recorded before the episode,
-    with their number. On a row where none runs it carries no such clause, and the next sentence says that none runs."""
+    with their number. On a row where none runs it carries no such clause, and a later sentence says that none runs."""
     cycles, blocks = world
     config = dataclasses.replace(preset_config(row), guidance_level=level)
     env = RecordedRigEnv(cycles, blocks, config)
