@@ -206,12 +206,14 @@ class Workflow:
         """The step the runner adds before step (before, None for the summarization), recorded under number and kept among the
         outputs that the summarization reads; a step of the plan does not read it."""
         added = self.before(step) if self.before is not None else None
-        if added is not None:
-            description, agent_name, response = added
+        if added is None:
+            return []
+        responses = []
+        for description, agent_name, response in (added if isinstance(added, list) else [added]):
             response = response.split("Final Answer:")[0].strip()
             self._record(number, description, agent_name, response, added=True)
-            return [response]
-        return []
+            responses.append(response)
+        return responses
 
     def execute(self):
         """SequentialWorkflow.run with ContextType.SELECTED, then the summarization step over every step's output. A step the

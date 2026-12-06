@@ -121,6 +121,14 @@ class MetaAgentRunner:
         finally:
             self.route.close()
 
+    def order_step(self, runtime, supervisor):
+        """The WOAgent's order step of the runtime once the supervisor has stopped (sub_agent_runtime.Runtime.order_step), as a
+        delegation of the supervisor, so that a run that ends after a right diagnosis orders every repair that it calls for."""
+        spec = next((spec for spec in self.specs if spec.name == sub_agent_runtime.WO_AGENT), None)
+        if spec is None:
+            return None
+        return runtime.order_step(lambda request: runtime.run_sub_agent(spec, request, supervisor, self._model))
+
     def _play(self, question, runtime):
         error, metric = None, None
         with activated(self.route):
@@ -128,6 +136,7 @@ class MetaAgentRunner:
             runtime.supervisor = supervisor
             try:
                 supervisor.run(reflect_strategy=ReflexionStrategy.REFLEXION)
+                self.order_step(runtime, supervisor)
                 metric = supervisor.metric
                 react_steps = supervisor.per_round_info[-1]["step"]
                 looped = bool(supervisor.json_log) and supervisor.json_log[-1].get("is_loop_detected") == "early_loop"

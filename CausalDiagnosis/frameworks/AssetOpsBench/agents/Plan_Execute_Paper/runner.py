@@ -262,19 +262,28 @@ class PlanExecutePaperRunner:
 
     def diagnosis_step(self, runtime, agents):
         """Workflow.before of a run with the CausalDiagnosis MCP: before a step of the WOAgent and before the summarization (step None),
-        while the run has no accepted diagnosis or declaration, the TaskAgent runs DIAGNOSIS_STEP once. None on every other run, and
-        for every other step."""
+        while the run has no accepted diagnosis or declaration, the TaskAgent runs DIAGNOSIS_STEP once; before the summarization the
+        WOAgent then runs the order step of the runtime once, while a component that the diagnosis names faulty has no accepted order
+        (sub_agent_runtime.Runtime.order_step). None on every other run, and for every other step."""
         if not sub_agent_runtime.HANDOFF or not sub_agent_registry.with_mcp(runtime.servers):
             return None
         task = next((agent for agent in agents if agent.name == sub_agent_runtime.TASK_AGENT), None)
         orders = {plan_agent(spec)[0] for spec in self.specs if spec.name == WO_AGENT}  # the name the planner knows the WOAgent by
-        tried = []
+        wo = next((agent for agent in agents if agent.name in orders), None)
+        tried, ordered = [], []
 
         def before(step):
-            if task is None or tried or runtime.episode_ended() or runtime.diagnosed() or (step is not None and step.agent.name not in orders):
-                return None
-            tried.append(True)
-            return DIAGNOSIS_STEP, task.name, task.execute(f"{DIAGNOSIS_STEP}\n")
+            added = []
+            if not (task is None or tried or runtime.episode_ended() or runtime.diagnosed()
+                    or (step is not None and step.agent.name not in orders)):
+                tried.append(True)
+                added.append((DIAGNOSIS_STEP, task.name, task.execute(f"{DIAGNOSIS_STEP}\n")))
+            if step is None and wo is not None and not ordered:
+                ordered.append(True)
+                answer = runtime.order_step(wo.execute)
+                if answer is not None:
+                    added.append((sub_agent_runtime.ORDER_STEP, wo.name, answer))
+            return added[0] if len(added) == 1 else added or None  # one added step as Workflow.before gives it alone
         return before
 
     def _play(self, question, runtime):

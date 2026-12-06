@@ -178,3 +178,131 @@ def test_a_request_of_the_wo_agent_is_left_as_it_is_without_the_mcp_or_with_the_
     monkeypatch.setattr(sub_agent_runtime, "HANDOFF", False)
     assert runtime.handed_off(sub_agent_runtime.WO_AGENT, "Order the repairs.") == "Order the repairs."
     assert runtime.handed_off("IoTAgent", "Read.") == "Read."
+
+
+# ----- the orders that the runtime answers itself, and its order step at the end of a run -----
+
+def two_faulty(runtime, profile):
+    """A recorded diagnosis with the first two components off their healthy level: (faulty, healthy)."""
+    faulty, healthy = profile.components[:2], profile.components[2:]
+    diagnose(runtime, {**{c: next(level for level in (0, 1, 2, 3) if level != profile.healthy[c]) for c in faulty},
+                       **{c: profile.healthy[c] for c in healthy}})
+    return faulty, healthy
+
+
+def accepted_order(runtime, component):
+    runtime.trajectory.append({"tool": "generate_work_order", "tool_args": {"asset_num": child_asset(DEFAULT_ASSET, component)},
+                               "response": json.dumps({"work_order": {"wonum": "WO-1"}}), "error": None, "server": "wo"})
+
+
+def guarded_call(runtime, component):
+    """The runtime's own call_tool on an order of the component, with a server call that the test records."""
+    sent = []
+    runtime.route.check = lambda: None
+    runtime.sessions = type("Sessions", (), {"call": lambda self, *a: sent.append(a)})()
+    try:
+        text = sub_agent_runtime.Runtime.call_tool(runtime, "WOAgent", "wo", "generate_work_order",
+                                                   {"asset_num": child_asset(DEFAULT_ASSET, component)})
+    except Exception:  # the stand-in has no loop, so an order that the guard lets pass fails at the server call
+        text = None
+    return text, sent
+
+
+def test_an_order_on_a_component_that_the_diagnosis_holds_healthy_is_answered_by_the_runtime_without_a_call():
+    runtime, profile = order_runtime()
+    faulty, healthy = two_faulty(runtime, profile)
+    text, sent = guarded_call(runtime, healthy[0])
+    assert sent == [] and "holds the" in json.loads(text)["error"] and ", ".join(faulty) in json.loads(text)["error"]
+    record = runtime.trajectory[-1]
+    assert record["guard"] == sub_agent_runtime.ORDER_GUARD and record["response"] is None and record["error"] == text
+    assert not any(r.get("server") == "wo" and r["response"] is not None for r in runtime.trajectory)  # no counted call
+
+
+def test_a_second_order_on_a_component_is_answered_by_the_runtime_and_a_first_one_goes_to_the_server():
+    runtime, profile = order_runtime()
+    faulty, _ = two_faulty(runtime, profile)
+    accepted_order(runtime, faulty[0])
+    assert runtime.missing_orders() == [faulty[1]]
+    text, _ = guarded_call(runtime, faulty[0])
+    assert "has an accepted work order already" in json.loads(text)["error"] and faulty[1] in json.loads(text)["error"]
+    assert runtime.order_refusal({"asset_num": child_asset(DEFAULT_ASSET, faulty[1])}) is None
+    assert runtime.order_refusal(json.dumps({"asset_num": child_asset(DEFAULT_ASSET, faulty[1]).lower()})) is None
+    request = runtime.handed_off(sub_agent_runtime.WO_AGENT, "Order.")
+    assert "1 of them still need(s) an order" in request and child_asset(DEFAULT_ASSET, faulty[0]) not in request
+
+
+def test_the_runtime_answers_no_order_before_a_diagnosis_without_the_mcp_or_on_an_asset_it_does_not_know(monkeypatch):
+    runtime, profile = order_runtime()
+    assert runtime.order_refusal({"asset_num": child_asset(DEFAULT_ASSET, profile.components[0])}) is None
+    two_faulty(runtime, profile)
+    assert runtime.order_refusal({"asset_num": "NOT-AN-ASSET"}) is None
+    monkeypatch.setattr(sub_agent_runtime, "HANDOFF", False)
+    assert runtime.order_refusal({"asset_num": child_asset(DEFAULT_ASSET, profile.components[-1])}) is None
+
+
+def test_the_order_step_runs_once_a_component_lacks_an_order_and_never_when_every_one_has_one():
+    runtime, profile = order_runtime()
+    asked = []
+    assert runtime.order_step(lambda request: asked.append(request) or "done") is None  # no diagnosis yet
+    faulty, _ = two_faulty(runtime, profile)
+    assert runtime.order_step(lambda request: asked.append(request) or "done") == "done"
+    assert asked == [sub_agent_runtime.ORDER_STEP + "\n"]
+    for component in faulty:
+        accepted_order(runtime, component)
+    assert runtime.order_step(lambda request: asked.append(request) or "done") is None and len(asked) == 1
+    assert "each has an accepted work order already" in runtime.handed_off(sub_agent_runtime.WO_AGENT, "Order.")
+
+
+def test_plan_execute_adds_the_order_step_before_the_summary_while_an_order_is_missing():
+    before, requests, runtime, agents = added_step(("iot", "task", "wo", sub_agent_registry.CAUSAL_SERVER))
+    runtime.example_asset = DEFAULT_ASSET
+    two_faulty(runtime, get_profile(DEFAULT_ASSET))
+    added = before(None)
+    wo = runner_module.plan_agent(next(s for s in sub_agent_registry.SURFACES["rig"] if s.name == "WOAgent"))[0]
+    assert added == (sub_agent_runtime.ORDER_STEP, wo, "") and requests == []
+    assert before(None) is None  # once a run
+
+
+def test_plan_execute_adds_both_steps_before_the_summary_when_the_plan_recorded_no_diagnosis():
+    before, requests, runtime, agents = added_step(("iot", "task", "wo", sub_agent_registry.CAUSAL_SERVER))
+    runtime.example_asset = DEFAULT_ASSET
+    task = next(a for a in agents if a.name == sub_agent_runtime.TASK_AGENT)
+    task.execute = lambda request: two_faulty(runtime, get_profile(DEFAULT_ASSET)) and "recorded" or "recorded"
+    added = before(None)
+    assert [step[0] for step in added] == [runner_module.DIAGNOSIS_STEP, sub_agent_runtime.ORDER_STEP]
+
+
+def test_the_workflow_records_every_step_that_the_runner_adds(monkeypatch):
+    monkeypatch.setattr(workflow, "summarize", lambda user_input, model: "answer")
+
+    class Route:
+        def agent(self, name):
+            import contextlib
+            return contextlib.nullcontext()
+    agent = workflow.PlanAgent("A", "", [], lambda request: "step output")
+    flow = workflow.Workflow("Q?", [agent], "m", Route(),
+                             before=lambda step: None if step is not None else [("d", "TaskAgent", "x"), ("o", "WOAgent", "y")])
+    flow.steps = [workflow.Step("one", "", agent)]
+    flow.execute()
+    assert [(h["task_number"], h["agent_name"], h.get("added", False)) for h in flow.history] == [
+        (1, "A", False), (2, "TaskAgent", True), (2, "WOAgent", True), (2, workflow.SUMMARY_AGENT, False)]
+
+
+def test_the_first_finish_while_an_order_is_missing_is_held_and_names_it_and_a_later_one_passes():
+    runtime, profile = order_runtime()
+    assert runtime.finish_refusal() is None  # no diagnosis yet
+    faulty, _ = two_faulty(runtime, profile)
+    accepted_order(runtime, faulty[0])
+    held = runtime.finish_refusal()
+    assert child_asset(DEFAULT_ASSET, faulty[1]) in held and child_asset(DEFAULT_ASSET, faulty[0]) not in held
+    assert runtime.finish_refusal() is None  # once a run, so that the run can end
+
+
+def test_finish_is_not_held_once_every_order_is_placed_or_without_the_mcp():
+    runtime, profile = order_runtime()
+    for component in two_faulty(runtime, profile)[0]:
+        accepted_order(runtime, component)
+    assert runtime.finish_refusal() is None
+    runtime, profile = order_runtime(("wo", "task"))
+    two_faulty(runtime, profile)
+    assert runtime.finish_refusal() is None
