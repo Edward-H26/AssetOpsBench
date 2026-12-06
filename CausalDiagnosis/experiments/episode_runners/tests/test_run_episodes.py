@@ -187,6 +187,51 @@ def test_a_recorded_episode_past_the_compaction_trigger_compacts_and_without_the
     assert compactions(tmp_path / "hidden") == 0
 
 
+def test_without_the_server_a_diagnosis_of_a_plan_written_before_a_reading_runs_in_the_next_plan(tmp_path, monkeypatch):
+    """The driver path of the row of the CausalDiagnosis agent without the server in the main table, on AssetOpsBench's servers with
+    the memory store, at the start of the first seed, as test_scripted_plan_runs_the_base_row_through_the_assetopsbench_servers
+    plays the row. While no commitment stands, the scripted model lists a candidate of its own, reads one cycle of the cheapest
+    group and diagnoses by rank in one plan. Its first such plan, written before any reading, runs the read and not the diagnosis:
+    the plan record names the cut at the diagnosis with its reason, which the next planning turn carries beside the heading of the
+    list that says a reading is newer than it. The next plan of the same shape, written after that reading, runs both, and the log
+    holds one diagnosis, after the read of each plan."""
+    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tests.test_causal_diagnosis_agent import (
+        ScriptedPlanner, _planner_endpoint, kind_of, read_of_the_cheapest_group)
+    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import plan_check
+
+    prompts = []
+
+    def plans(prompt, call):
+        prompts.append(prompt)
+        if "Commitment: none" not in prompt:
+            return json.dumps({"follow": None, "why": "scripted", "steps": [{"tool": "finish"}]})
+        diagnose = {"tool": "submit_diagnosis", "args": {"candidate": 1}, "expect": {}, "evidence": []}
+        return json.dumps({"follow": 1, "why": "scripted", "candidates": [{"cites": []}], "steps": [read_of_the_cheapest_group(prompt), diagnose]})
+
+    server, _requests = _planner_endpoint(ScriptedPlanner(plans))
+    monkeypatch.setenv("API_KEY", "stand-in-key")
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
+    try:
+        run_dir, rows, _meta = _run(["--config", "base", "--servers", "aob", "--store", "memory", "--agent", "causal", "--no-diagnostics",
+                                     "--model", "vendor/stand-in-1.0", "--base-url", f"http://127.0.0.1:{server.server_address[1]}/v1/",
+                                     "--seeds", "1", "--no-grade"], tmp_path / "run")
+    finally:
+        server.shutdown()
+    assert len(rows) == 1 and rows[0]["error"] == "", rows
+    ep_dir = run_dir / "seed000000"
+    # a plan record lists the steps that ran, and its cut names the steps after the cut
+    diagnosing = [p for p in read_json(ep_dir / "plans.json")["plans"]
+                  if any(kind_of(s) == "diagnose" for s in [*p["plan"]["steps"], *({"tool": t} for t in (p["cut"] or {}).get("steps", []))])]
+    first = diagnosing[0]
+    assert first["cut"] is not None and first["cut"]["step"] == 2, f"the diagnosis of the plan written before any reading ran: {first['cut']}"
+    assert len(first["cut"]["reasons"]) == 1 and first["cut"]["reasons"][0] in prompts[1], first["cut"]
+    assert plan_check.PLANNED_BEFORE_READING in first["cut"]["reasons"][0], first["cut"]
+    assert "a reading is newer than this list" in prompts[1], "the board after the cut does not say that a reading is newer than the list"
+    assert len(diagnosing) == 2 and diagnosing[1]["cut"] is None and not diagnosing[1]["check_problems"], diagnosing[1:]
+    events = [e["event"] for e in read_json(ep_dir / HIDDEN / "log.json") if e.get("step") is not None]
+    assert events.count("submit_diagnosis") == 1 and events[:events.index("submit_diagnosis")].count("read") == 2, events
+
+
 def _rows(run_dir):
     with open(run_dir / "scores.csv", newline="", encoding="utf-8") as f:
         return list(csv.DictReader(f))
