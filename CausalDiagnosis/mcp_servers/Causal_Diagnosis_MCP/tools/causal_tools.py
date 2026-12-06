@@ -30,9 +30,6 @@ ABSTENTION_RULES = ("decision", "fixed_cut")  # E10, or the v1 posterior cut kep
 # the candidates a ranking returns when the caller names no number; a caller may ask for more, with no maximum
 DEFAULT_TOP_K = 5
 DEFAULT_ABSTENTION_CUT = 0.95  # the v1 cut, used only under abstention_rule fixed_cut and named in the result
-# the share above the reference build that the budget of a build of the belief's fits adds, so that a rebuild, which leaves out
-# at least the blocks of the reference and builds less, stays inside it through the spread of machine load between builds
-PAD_MARGIN = 0.5
 
 
 def verifying_read_price(view, components, events):
@@ -98,9 +95,9 @@ class CausalTools:
         # the server fields of a decision threshold card: launch options that launcher.py casts from key=value arguments, absent
         # on every row, so that each keeps the default above
         self.e10_margin, self.batch_cap, self.reserve_plans = e10_margin, batch_cap, reserve_plans
-        self._belief_key, self._belief_backend, self._pad_seconds = None, None, None
+        self._belief_backends, self._belief_backend = {}, None
         # the filters of the latest replays, which the next call on the same fits carries on (EffectDiagnostics.replay); kept
-        # here and not on the model, so that the fits of the belief change in no way after their padded build
+        # here and not on the model, so that the fits of the belief change in no way after their build
         self._replays = []
         self._last_read = None  # the released evidence as the last call read it, whose view the shorter levels name groups by
 
@@ -133,27 +130,24 @@ class CausalTools:
     def _belief_model(self, released):
         """The model the filter reads: the fits without the start's block and without the blocks that the released readings come
         from (Models.served_blocks), so that no fit that weighs a reading has read the block it came from. Every number about a
-        named combination stays on the fits without the start's block alone (self.model). The fits are built again whenever the
-        released readings differ from those of the last build, whether or not a block was added, and every build is padded to one
-        budget: the time of a reference build on the same path that leaves out the start's block alone, the fewest blocks and so
-        the most work, times one plus PAD_MARGIN, raised to any slower build of the process, so that the time of a call follows the
-        released evidence and not the blocks."""
-        numbers = tuple(int(o["n"]) for o in released.raw.get("observations", []))
+        named combination stays on the fits without the start's block alone (self.model). The fits are a function of the ordered
+        sequence of served blocks and of nothing else, the order included, since Models.without_longest reads it; the server keeps
+        one model per sequence and builds a sequence only the first time the process meets it, so a new reading from blocks
+        already served builds nothing, nor does a verification made again on earlier evidence whose sequence the process has
+        met. Every call uses the model its own lookup returned."""
         source = getattr(self.models, "source", None)
         if source is None:  # fits handed in without their models file, as the synthetic models of the tests
             return self.model
-        if self._belief_key != numbers:
-            if self._pad_seconds is None:
-                self._pad_seconds = self._timed_build(source, [self.models.start])[1] * (1 + PAD_MARGIN)
-            backend, elapsed = self._timed_build(source, source.served_blocks(released.raw.get("observations", [])))
-            self._pad_seconds = max(self._pad_seconds, elapsed)
-            time.sleep(self._pad_seconds - elapsed)
-            self._belief_backend, self._belief_key = backend, numbers
+        blocks = tuple(source.served_blocks(released.raw.get("observations", [])))
+        if blocks not in self._belief_backends:
+            self._belief_backends[blocks] = self._timed_build(source, blocks)[0]
+        self._belief_backend = self._belief_backends[blocks]
         return self._belief_backend
 
     def _timed_build(self, source, blocks):
         """(the model of the belief without the start's block and the given blocks, the seconds its build took). The resampled
-        tables of E6 are drawn inside the build, since their cost follows the number of blocks the fits keep."""
+        tables of E6 are drawn inside the build, so that no state of the fits is built after it and the model kept for a sequence
+        serves every later call alike."""
         started = time.perf_counter()
         fits = source.without_longest(self.models.start, blocks)
         backend = diagnostics_backend(EffectDiagnostics(fits, block=self.ranking_model != "joint"))

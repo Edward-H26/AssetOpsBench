@@ -1518,3 +1518,164 @@ def test_no_state_of_the_belief_fits_is_built_after_their_build_during_an_estima
     assert all(found[key][0] and found[key][1] for key in planted), (("the planted lazy E6 draw was not caught at every size, so the "
                                                                      "clean verdict is inconclusive"), {key: found[key][0] for key in planted})
     assert all(found[key] == (0, []) for key in found if key[0] == "server"), {key: found[key] for key in found if key[0] == "server"}
+
+
+# ----- one build of the belief's fits per sequence of served blocks -----
+
+def test_one_server_per_episode_builds_the_belief_fits_once_per_sequence_of_served_blocks(tmp_path, models, versions):
+    """Through open_sessions, one process over the four released versions: a call builds the belief's fits when the sequence of
+    blocks that its readings come from is new to the process, once, and not at all otherwise."""
+    records, _ = session_records(tmp_path / "server", versions, "none")
+    sequences = [tuple(models.served_blocks(released_of(r)["observations"])) for r in records]
+    assert len(records) == len(versions) and len({r["pid"] for r in records}) == 1
+    assert 1 < len(set(sequences)) < len(sequences), sequences  # a new sequence and a repeated one, so that both cases are met
+    assert [r["builds"] for r in records] == [int(s not in sequences[:i]) for i, s in enumerate(sequences)], [r["builds"] for r in records]
+
+
+def recorded_builds(monkeypatch):
+    """The blocks of every build of the belief's fits in this process, in order, through CausalTools._timed_build."""
+    built, timed_build = [], CausalTools._timed_build
+
+    def recorded_build(self, source, blocks):
+        built.append(tuple(blocks))
+        return timed_build(self, source, blocks)
+    monkeypatch.setattr(CausalTools, "_timed_build", recorded_build)
+    return built
+
+
+def processes_of(episode):
+    """{server process: [record]} of the calls of an episode, each list in the order of its calls."""
+    out = {}
+    for record in episode.records:
+        out.setdefault(record["pid"], []).append(record)
+    return out
+
+
+def recorded_lookups(monkeypatch):
+    """The sequence of served blocks of every lookup of the belief's fits in this process, in order, through
+    CausalTools._belief_model, for fits read from their models file."""
+    looked, belief_model = [], CausalTools._belief_model
+
+    def recorded_lookup(self, released):
+        source = getattr(self.models, "source", None)
+        if source is not None:
+            looked.append(tuple(source.served_blocks(released.raw.get("observations", []))))
+        return belief_model(self, released)
+    monkeypatch.setattr(CausalTools, "_belief_model", recorded_lookup)
+    return looked
+
+
+@pytest.mark.parametrize("row", sorted(ROWS))
+def test_each_server_process_of_the_driver_rows_builds_once_per_sequence_of_served_blocks(episodes, models, tmp_path, monkeypatch, row):
+    """Every server process of the row's episode, its calls made again in their order by one CausalTools on the files each call
+    read: each call builds as often as the process recorded, the process builds exactly the sequences of served blocks that its
+    lookups of the belief's fits meet, each once and in the order first met, and the sequence of every ranking and estimate is
+    among them."""
+    built, looked, episode = recorded_builds(monkeypatch), recorded_lookups(monkeypatch), episodes(row)
+    for pid, records in processes_of(episode).items():
+        folder = tmp_path / str(pid)
+        folder.mkdir()
+        built[:], looked[:] = [], []
+        tools = CausalTools(start_only(models, episode.start), folder / "released.json")
+        for record in records:
+            (folder / "released.json").write_text(record["released"], encoding="utf-8")
+            predictions = folder / "predictions.json"
+            if record["predictions_before"] is None:
+                predictions.unlink(missing_ok=True)
+            else:
+                predictions.write_text(record["predictions_before"], encoding="utf-8")
+            before = len(built)
+            result = getattr(tools, record["tool"])(*record["args"], **record["kwargs"])
+            assert len(built) - before == record["builds"], (pid, record["tool"], built[before:], record["builds"])
+            if record["tool"] in ("rank_root_causes", "estimate_intervention_effect") and type(result).__name__ != "ErrorResult":
+                assert tuple(models.served_blocks(released_of(record)["observations"])) in built, (pid, record["tool"], built)
+        assert built == list(dict.fromkeys(looked)), (pid, built, looked)
+
+
+def test_one_server_over_several_released_readings_never_sleeps(tmp_path, models, versions, monkeypatch):
+    """One CausalTools ranks at each of the four released versions with the module time of causal_tools replaced by a recorder:
+    it builds the belief's fits and never sleeps."""
+    built, slept = recorded_builds(monkeypatch), []
+    monkeypatch.setattr(causal_tools_module, "time", SimpleNamespace(perf_counter=time.perf_counter, sleep=slept.append))
+    folder = tmp_path / "episode"
+    folder.mkdir()
+    tools = CausalTools(start_only(models, DEV_START), folder / "released.json")
+    for version in versions:
+        (folder / "released.json").write_text(version, encoding="utf-8")
+        tools.rank_root_causes(200, "summary")
+    assert built and slept == [], slept
+
+
+class SortedKey(CausalTools):
+    """The planted key that forgets the order of the served blocks: one model per sorted tuple, built for the order met first."""
+
+    def _belief_model(self, released):
+        blocks = tuple(self.models.source.served_blocks(released.raw.get("observations", [])))
+        planted = self.__dict__.setdefault("_planted", {})
+        if tuple(sorted(blocks)) not in planted:
+            planted[tuple(sorted(blocks))] = self._timed_build(self.models.source, blocks)[0]
+        return planted[tuple(sorted(blocks))]
+
+
+def one_level_of_the_first_component(models, start):
+    """Every recorded block of the lowest level of the first component other than the start's, in the order of the models file:
+    a set that the model cannot spare whole, so that the fits keep out a prefix of it, which follows the order."""
+    level = min(h[0] for h in models.recorded.combos if h[0] != start[0])
+    return tuple(h for h in models.recorded.combos if h[0] == level)
+
+
+def keyed(tools, key, released_version):
+    """(digest of the belief's fits, raw answer of a ranking) of tools with Models.served_blocks returning the blocks of key, on
+    the released version and no stored prediction, the files that a fresh process reads: a ranking stores the predictions of its
+    branches beside the released evidence and numbers them after those stored before it."""
+    tools.released_path.write_text(released_version, encoding="utf-8")
+    tools.released_path.with_name("predictions.json").unlink(missing_ok=True)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(fitted_models.Models, "served_blocks", lambda self, observations: list(key))
+        answer = tools.rank_root_causes(200, "summary").model_dump(mode="json")
+        effect = tools._belief_model(tools._released(note=False)).models.effect
+    return hashlib.sha256(np.ascontiguousarray(effect.mu_table).tobytes()).hexdigest(), answer
+
+
+@pytest.fixture(scope="module")
+def keyed_builds(tmp_path_factory, episodes, models, versions):
+    """The domain of the history test and, per server class, {key: (digest, answer)} of one process that builds the domain in its
+    listed order, of a second that builds it in reverse, and of a fresh process per key. The domain holds every distinct sequence
+    of served blocks that the calls of the rows read, the reverse of each one with two blocks or more, and every block of one
+    level of the first component that the model cannot spare whole, in its listed order and in reverse."""
+    sequences = [tuple(models.served_blocks(released_of(r)["observations"])) for row in sorted(ROWS) for r in episodes(row).records]
+    level = one_level_of_the_first_component(models, DEV_START)
+    domain = list(dict.fromkeys([*sequences, *(s[::-1] for s in sequences if len(s) >= 2), level, level[::-1]]))
+    # neighbouring keys read different released versions, so that a server that builds again at every change of the released
+    # readings builds at every key
+    released = {key: versions[-1 - i % 2] for i, key in enumerate(domain)}
+    tmp, fits, out = tmp_path_factory.mktemp("keyed"), start_only(models, DEV_START), {}
+    for name, tools_class in (("server", CausalTools), ("sorted_key", SortedKey)):
+        runs = {}
+        for order, keys in (("listed", domain), ("reverse", domain[::-1])):
+            (tmp / name / order).mkdir(parents=True)
+            tools = tools_class(fits, tmp / name / order / "released.json")
+            runs[order] = {key: keyed(tools, key, released[key]) for key in keys}
+        runs["alone"] = {}
+        for i, key in enumerate(domain):
+            (tmp / name / f"alone_{i:03d}").mkdir(parents=True)
+            runs["alone"][key] = keyed(tools_class(fits, tmp / name / f"alone_{i:03d}" / "released.json"), key, released[key])
+        out[name] = runs
+    return domain, level, out
+
+
+def test_the_fits_of_a_sequence_of_served_blocks_follow_its_order_and_no_sequence_built_before_it(keyed_builds):
+    """Every key of the domain gives the same fits and the same ranking in a process that built the domain in its listed order,
+    in one that built it in reverse and in a fresh process, and the two orders of the level that the model cannot spare whole
+    give different fits when each is built fresh, so that a key that forgot the order would be seen."""
+    domain, level, out = keyed_builds
+    alone = out["server"]["alone"]
+    assert alone[level][0] != alone[level[::-1]][0], "the two orders of the level give the same fits, so the order goes unchecked"
+    for key in domain:
+        assert out["server"]["listed"][key] == out["server"]["reverse"][key] == alone[key], key
+
+
+def test_a_planted_key_that_forgets_the_order_of_the_served_blocks_is_caught(keyed_builds):
+    domain, _level, out = keyed_builds
+    planted = out["sorted_key"]
+    assert any(not planted["listed"][key] == planted["reverse"][key] == planted["alone"][key] for key in domain)
