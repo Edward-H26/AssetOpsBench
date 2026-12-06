@@ -107,7 +107,7 @@ class EffectDiagnostics:
         episode = released if isinstance(released, Episode) else parse_released(released)
         if kept is None:
             return self._filter(view, episode)
-        rules = json.dumps(view.rules, sort_keys=True, default=str)
+        rules = json.dumps([view.rules, view.processes], sort_keys=True, default=str)
         kept[:] = [entry for entry in kept if entry[0] is self]
         flt = None
         for _model, kept_rules, filter_kept in sorted(kept, key=lambda entry: -entry[2].time):

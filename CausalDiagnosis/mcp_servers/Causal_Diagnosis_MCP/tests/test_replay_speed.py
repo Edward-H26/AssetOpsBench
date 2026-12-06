@@ -170,3 +170,32 @@ def test_the_answers_of_the_server_do_not_move_with_the_kept_filters(tmp_path, m
     kept = answers(tmp_path / "kept")
     monkeypatch.setattr(fl.Filter, "resumed", lambda self, episode: None)
     assert answers(tmp_path / "from_prior") == kept
+
+
+@needs_data
+@pytest.mark.parametrize("preset, replaced", ROWS, ids=[row[0] for row in ROWS])
+def test_a_kept_filter_is_not_carried_on_under_other_released_processes(tmp_path, monkeypatch, preset, replaced):
+    """A process that the filter reads and view.rules leaves out (the collateral of the hazard card, which profile_view keeps in
+    view.processes) changes between two replays of the same evidence on one backend and one list: the second replay carries no
+    kept filter on and holds the arrays of a filter built from the prior under the changed processes."""
+    from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.asset_view import profile_view
+    from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tests.fixture_episode import (
+        episode_models,
+    )
+    from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tests.test_belief_filter import (
+        VALVE_START,
+    )
+
+    episode, releases = played(preset, VALVE_START, replaced, tmp_path)
+    released = releases[len(releases) // 2]
+    rules = json.loads(json.dumps(released["rules"]))
+    hazard = rules["processes"]["hazard"]
+    hazard["collateral"] = 0.5 if float(hazard.get("collateral", 0.0)) != 0.5 else 0.25
+    view, changed, parsed = profile_view(released["rules"]), profile_view(rules), fl.parse_released(released)
+    assert changed.rules == view.rules and changed.processes != view.processes
+    backend, kept = EffectDiagnostics(episode_models(episode.start)), []
+    backend.replay(view, parsed, kept=kept)
+    resumes = counted_resumes(monkeypatch)
+    replayed = filter_arrays(backend.replay(changed, parsed, kept=kept))
+    assert not any(resumes), "a filter kept under other released processes was carried on"
+    assert_same(filter_arrays(fl.Filter(changed, backend.models.effect, parsed)), replayed)
