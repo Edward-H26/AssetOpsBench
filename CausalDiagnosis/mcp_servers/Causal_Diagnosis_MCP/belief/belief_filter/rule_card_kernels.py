@@ -56,20 +56,31 @@ def schedule_kernel(states, t):
                 states.set_position(rows, j, target[rows])
 
 
+SOURCE_ROW = "source_row"  # the payload that hazard_kernel carries through its branches and merges in place of the states' own
+
+
 def hazard_kernel(states):
     """The stochastic hazard of one cycle: every component below its worst level drops one level with the rate of its
     depth, independently across components, and a drop ends its hold. Equal rows are merged after each component, which
-    keeps the rows of one cycle near the number of reachable states."""
+    keeps the rows of one cycle near the number of reachable states. A drop changes no payload, so the rows carry the index
+    of the row they came from through the branches and merges of the cycle in place of their payload, and the payload is
+    gathered once at the end, which leaves every array equal to that of a cycle that copies the payload at every branch and
+    merge, at a fraction of its cost (the payload of the block offsets holds one row per fit and state)."""
     rules = states.rules
-    for j in range(rules.J):
-        q = rules.hazard_rate[j][states.pos[:, j]]
-        rows = np.nonzero(q > 0)[0]
-        if len(rows):
-            copy = states.branch(rows, q[rows])
-            copy.set_position(np.arange(len(copy)), j, copy.pos[:, j] + 1)
-            copy.clear_hold(np.arange(len(copy)), j)
-            states.extend(copy)
-            states.merge()
+    payload, states.payload = states.payload, {SOURCE_ROW: np.arange(len(states))[None, :, None]}
+    try:
+        for j in range(rules.J):
+            q = rules.hazard_rate[j][states.pos[:, j]]
+            rows = np.nonzero(q > 0)[0]
+            if len(rows):
+                copy = states.branch(rows, q[rows])
+                copy.set_position(np.arange(len(copy)), j, copy.pos[:, j] + 1)
+                copy.clear_hold(np.arange(len(copy)), j)
+                states.extend(copy)
+                states.merge()
+    finally:
+        source = states.payload[SOURCE_ROW][0, :, 0]
+        states.payload = {key: value[:, source, :] for key, value in payload.items()}
 
 
 def cycle_slots(closures, rules):

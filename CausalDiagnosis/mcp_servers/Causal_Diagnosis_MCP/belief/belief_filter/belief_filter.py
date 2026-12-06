@@ -101,6 +101,12 @@ class Filter:
         readings of negative cycles, recorded before the episode began, before any cycle runs, then for every cycle up to the
         current one the closures that ended the cycle before, what the rig served while the clock stood at the cycle in the
         order it was released, and for a cycle the clock ran its other kernels and the readings recorded during it."""
+        self.run_cycles(0, from_prior=True)
+        self.settle_now()
+
+    def _schedule(self):
+        """The order of the replay over the released evidence: the closures that the kernels of their cycle close, and per
+        cycle what the rig served while the clock stood at it (standing) and what it recorded during it (recorded)."""
         time, standing, recorded = self.episode.time, {}, {}
         kernels = [c for c in self.episode.closures if not self._settled(c)]
         for closure in self.episode.closures:
@@ -109,14 +115,58 @@ class Filter:
         for observation in self.observations:
             stood = observation.t >= 0 and (observation.standing or observation.t >= time)
             (standing if stood else recorded).setdefault(observation.t, []).append(observation)
-        for t in sorted(t for t in recorded if t < 0):
-            for observation in recorded[t]:
-                self.observe(observation)
-        for t in range(time):
+        return kernels, standing, recorded
+
+    def run_cycles(self, start, from_prior=False):
+        """The replay from cycle start up to the current cycle of the episode, before the settle step of the current one:
+        from the prior, the readings of negative cycles first."""
+        kernels, standing, recorded = self._schedule()
+        if from_prior:
+            for t in sorted(t for t in recorded if t < 0):
+                for observation in recorded[t]:
+                    self.observe(observation)
+        for t in range(start, self.episode.time):
             self.predict(t, kernels, released_episode.release_order(standing.get(t, ())))
             for observation in recorded.get(t, ()):
                 self.observe(observation)
-        self.settle(kernels, released_episode.release_order(standing.get(time, ())))
+        return self
+
+    def settle_now(self):
+        """The settle step of the current cycle of the episode, the last step of a replay."""
+        kernels, standing, _recorded = self._schedule()
+        return self.settle(kernels, released_episode.release_order(standing.get(self.episode.time, ())))
+
+    def consumed(self, upto):
+        """What the replay takes in before cycle upto, for comparing two releases of evidence: the readings of negative cycles,
+        then per cycle the closures of its kernels, what stood at it in release order and what was recorded during it. Before
+        the current cycle of the episode a reading stands where it was served while the clock stood, and a closure of a row
+        with a clock is settled at none of those cycles, so a later release of the same evidence consumes the same."""
+        kernels, standing, recorded = self._schedule()
+
+        def key(item):
+            if isinstance(item, released_episode.Observation):
+                return "observation", item.fields, item.numbers, item.t, item.standing, item.x.tobytes()
+            return ("closure",) + tuple(item)
+        negative = tuple(key(o) for t in sorted(t for t in recorded if t < 0) for o in recorded[t])
+        return negative, tuple((t, tuple(key(c) for c in kernels if c.t == t),
+                                tuple(key(i) for i in released_episode.release_order(standing.get(t, ()))),
+                                tuple(key(o) for o in recorded.get(t, ()))) for t in range(upto))
+
+    def resumed(self, episode):
+        """A copy of this filter, which stands before the settle step of its cycle, carried over to the released evidence of
+        the episode up to the episode's cycle and not settled, or None when the episode stands at an earlier cycle, has
+        another fix history or clock, or released other evidence before this filter's cycle. The copy then holds every array
+        that a replay of the episode from the prior holds before its settle step, since the steps before this filter's cycle
+        consumed the same evidence in the same order."""
+        if episode.time < self.time or episode.history != self.episode.history or episode.clock != self.episode.clock:
+            return None
+        twin = self.copy()
+        twin.episode = episode
+        twin.observations = released_episode.merge_observations(episode.readings, self.space)
+        twin.slots = rule_card_kernels.cycle_slots(episode.closures, self.rules)
+        if twin.consumed(self.time) != self.consumed(self.time):
+            return None
+        return twin.run_cycles(self.time)
 
     # ----- the predict and update steps, in place -----
     def copy(self):
