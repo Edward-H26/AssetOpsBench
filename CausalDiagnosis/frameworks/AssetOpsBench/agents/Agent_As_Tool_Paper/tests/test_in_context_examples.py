@@ -1,16 +1,17 @@
 """The in-context examples of the two ports, read without a model, since the paper's appendix prints them. Every example written for the Agent-As-Tool port
 on the rig surface shows each answer of a tool as JSON in keys that the answer has, with made-up values of a made-up world, and its
 Finish line relays a value that its observation returned. Its Action Input names the arguments of the tool's listed schema, and the
-call it shows is accepted by the servers of a rig row. The one diagnosis example is written at run time from the tool contract and
-the example start, and the levels of that start are the only levels of a registered asset in any text of either port besides the
-healthy levels and those of the development starts that the ranking ranks after it on a run with the CausalDiagnosis MCP. The
+call it shows is accepted by the servers of a rig row. The one diagnosis example shows the made-up chiller's diagnosis on every
+run, and no text of either port names a combination of a registered asset: the examples written for the asset of a run with the
+CausalDiagnosis MCP (the repair manual) state its healthy levels and name each component at the example start's level or at the
+healthy level of that component alone. The
 CausalDiagnosis MCP examples are read against the result model each tool's function returns in CausalDiagnosis/mcp_servers/Causal_Diagnosis_MCP/main.py and
 called on the server over the released file of an episode, the rig examples of the IoT, FMSR and WO agents against those of
 servers/iot, servers/fmsr and servers/wo, and the task tool examples against the answers of the task server of the AssetOpsBench rows
 on the repair rules row, which lists every task tool. On a run with the CausalDiagnosis MCP the examples written for the port show the
-site, a field and the profile of the asset of the run, the supervisor's diagnosis names the levels of the example start, the
-repair manual, the failure modes and the examples of the CausalDiagnosis MCP are written for the asset (their readings, candidate
-probabilities, recovery and recovery posterior illustrative), and every check above holds for them too. A number that an example
+site, a field and the profile of the asset of the run, the supervisor's diagnosis stays the made-up chiller's, the repair manual,
+the failure modes and the examples of the CausalDiagnosis MCP but its ranking are written for the asset (their readings, recovery
+and recovery posterior illustrative), and every check above holds for them too. A number that an example
 derives from another example or from the asset follows from them as the MCP or the asset derives it, on a run with the
 CausalDiagnosis MCP and among the made-up examples."""
 from CausalDiagnosis.utils.paths import PACKAGE
@@ -130,8 +131,8 @@ def rig_start(world):
 
 @pytest.fixture(scope="module")
 def rig_ranked(world):
-    """The development starts nearest the rig's example start that the ranking example ranks after it, {component: level} each,
-    as the driver records them (agent_runs.diagnosis_example)."""
+    """The development starts nearest the rig's example start, which the candidates of the estimate example hold after it,
+    {component: level} each, as the driver records them (agent_runs.diagnosis_example)."""
     from CausalDiagnosis.frameworks.AssetOpsBench.agents import agent_runs
 
     _cycles, blocks = world
@@ -846,11 +847,11 @@ def test_the_estimate_addresses_a_fault_with_the_fault_probability_of_its_compon
     """On a run with the CausalDiagnosis MCP, where candidates (_candidates) hold the replaced component at its healthy level, the
     estimate's probability that the replacement addresses a fault is the current fault probability of that component (_current_fault,
     E13, causal_tools.estimate_intervention_effect), so neither the total listed mass nor the fault probability of another component
-    can stand in for it. Each row here ranks after its example start, in place of its development starts, the example start and
-    every development start but the first, each with the component at its healthy level, so that the example start alone holds the
-    component off it: as every listed candidate has a positive probability, the addressing then lies below the listed mass and
-    below the fault probability of every other component that the example start holds off its healthy level. Each row is taken
-    first with an example start that holds the component alone off its healthy level, then with its own."""
+    can stand in for it. Each row here holds as candidates after its example start, in place of its development starts, the
+    example start and every development start but the first, each with the component at its healthy level, so that the example
+    start alone holds the component off it: as every listed candidate has a positive probability, the addressing then lies below
+    the listed mass and below the fault probability of every other component that the example start holds off its healthy level.
+    Each row is taken first with an example start that holds the component alone off its healthy level, then with its own."""
     estimate_tool = examples.CAUSAL_TOOLS["estimate_intervention_effect"]
     for row in mcp_rows:
         healthy = dict(row.healthy)

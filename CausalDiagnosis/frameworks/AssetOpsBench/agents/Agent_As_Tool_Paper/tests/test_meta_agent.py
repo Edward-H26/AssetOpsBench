@@ -844,7 +844,7 @@ RIG_ASSET, RIG_START = "hyd_1", {"cooler": 3, "valve": 100, "pump": 0, "accumula
 
 def run_on(servers, script, tmp_path, context_length=131072):
     """A run of the stand-in servers of a row, with its no_call entries counted: (runner, result, endpoint, entries). The task
-    server's diagnosis takes the components of RIG_START, which the diagnosis example of the run shows."""
+    server's diagnosis takes the components of RIG_START, the example start of the run."""
     launchers = stub_servers.write_launchers(tmp_path / "servers", servers, components=RIG_START)
     entries = []
     with ScriptedEndpoint(script, context_length=context_length) as ep:

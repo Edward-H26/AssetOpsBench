@@ -16,9 +16,10 @@ EXAMPLE_START = {"alpha": 4, "beta": 7}
 
 
 def ranked_stand_ins(asset_id, start):
-    """Stand-ins for the development starts that the ranking example of a run with the CausalDiagnosis MCP ranks after start, as
-    many as it ranks (in_context_examples.RANKED_AFTER_START): the first combinations of the asset's grid other than start, each
-    {component: level}, for the runs whose tests read the limits of a row and no level that the ranking shows."""
+    """Stand-ins for the development starts that the candidates of the estimate example of a run with the CausalDiagnosis MCP
+    hold after start, as many as they hold (in_context_examples.RANKED_AFTER_START): the first combinations of the asset's grid
+    other than start, each {component: level}, for the runs whose tests read the limits of a row and no level of the
+    candidates."""
     from CausalDiagnosis.datasets.dataset_loader.profile_registry import get_profile
     from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.in_context_examples import RANKED_AFTER_START
 
@@ -28,8 +29,7 @@ def ranked_stand_ins(asset_id, start):
 
 
 def diagnosis_over(components, record):
-    """A submit_diagnosis of the stand-in task server over the given components, a level each, with the cited evidence: the tool
-    that the diagnosis example of a run fits when its example start holds these components (in_context_examples.diagnosis_example)."""
+    """A submit_diagnosis of the stand-in task server over the given components, a level each, with the cited evidence."""
     def submit_diagnosis(**arguments) -> dict:
         evidence_ids = arguments["evidence_ids"]
         return record("submit_diagnosis", **arguments) or {"diagnosis": {c: arguments[c] for c in components},

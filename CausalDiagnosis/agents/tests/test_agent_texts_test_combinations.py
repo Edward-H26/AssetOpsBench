@@ -234,7 +234,7 @@ def _named_in(texts, asset):
 
 
 def _shown(record, asset):
-    """The example start and the development starts ranked after it, as tuples in the order of the components."""
+    """The example start and the development starts nearest it that the driver records, as tuples in the order of the components."""
     return [tuple(combination[c] for c in asset["components"]) for combination in (record["levels"], *record["ranked"])]
 
 
@@ -281,9 +281,10 @@ def _fewest_outside_cover(profile, recorded, most):
 
 def test_a_row_with_the_mcp_is_refused_by_name_where_the_example_start_has_too_few_other_development_starts(assets):
     """An asset whose recordings are cut to the combinations its fault rule allows and the fewest others that hold every faulty
-    level, where those are at most as many as the ranking ranks after the example start: its development starts are those others,
-    the driver records the fewer that there are besides the example start, a row with the CausalDiagnosis MCP is refused by name
-    before any model call (Runtime.prepare), and a row without it, whose texts show no ranking, is not."""
+    level, where those are at most as many as the candidates of the estimate example hold after the example start: its
+    development starts are those others, the driver records the fewer that there are besides the example start, a row with the
+    CausalDiagnosis MCP is refused by name before any model call (Runtime.prepare), and a row without it, which writes no
+    candidates, is not."""
     from CausalDiagnosis.datasets.splits.development_split import development_starts, faulty_levels
     from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import SURFACES
     from CausalDiagnosis.frameworks.AssetOpsBench.agents import agent_runs
