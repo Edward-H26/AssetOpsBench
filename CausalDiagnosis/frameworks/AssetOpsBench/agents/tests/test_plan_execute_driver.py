@@ -32,7 +32,7 @@ from CausalDiagnosis.frameworks.AssetOpsBench.agents.Plan_Execute_Paper.tests.te
 from CausalDiagnosis.evaluation.result_tables import tables_from_runs as aggregate
 from CausalDiagnosis.training import gepa_prompt_optimization as gepa_online
 from CausalDiagnosis.training import rejection_sampling_examples as rft_data
-from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import react_tool_adapter, sub_agent_registry
+from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import in_context_examples, react_tool_adapter, sub_agent_registry
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Plan_Execute_Paper.runner import STEP_AGENT_STEPS, plan_agent
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.text_completion_route import KINDS
 from CausalDiagnosis.experiments.episode_runners.tests.pinned_clock import pinned_preset
@@ -80,9 +80,9 @@ def test_the_port_plays_the_base_row_and_records_what_the_tables_the_training_an
     assert all(b["max_tokens"] == 500 for b in ep.completions())
     assert block["agents"] == ["IoT Data Download", "TaskAgent", "Failure Mode and Sensor Relevancy Expert for Industrial Asset",
                                "Work Order Management", "CausalDiagnosisAgent"]
-    # the example start of the run, and the planner lists the question of the diagnosis example written for it
+    # the example start of the run, and the planner lists the question of the made-up chiller's diagnosis example
     example = block["diagnosis_example"]
-    named = ", ".join(f"{c} {v}" for c, v in example["levels"].items())
+    named = ", ".join(f"{c} {v}" for c, v in in_context_examples.MADE_UP_ROW.levels)
     assert example["seed"] == 0 and f"submit the diagnosis {named} with the evidence" in ep.completions()[0]["prompt"]
     assert len(rows) == 1 and rows[0]["error"] == "", rows[0]
     row = rows[0]
@@ -108,6 +108,21 @@ def test_the_port_plays_the_base_row_and_records_what_the_tables_the_training_an
     # the trajectory is always written, also by a run that raised
     assert aggregate._trajectory(episode) is not None
     assert aggregate.tool_invocations(episode) == 2.0 and aggregate.planned_steps(episode) == 2.0
+
+
+@pytest.mark.parametrize("args", [["--no-diagnostics"], []], ids=["without_mcp", "with_mcp"])
+def test_the_planner_lists_the_diagnosis_task_of_the_made_up_asset(tmp_path, monkeypatch, args):
+    """One episode of the base row through the driver, without and with the CausalDiagnosis MCP: among the tasks of the TaskAgent the
+    planner lists the question of the made-up chiller's diagnosis example, and the example start that run.json records in no form."""
+    _run_dir, rows, meta, ep = _play(tmp_path, monkeypatch, SCRIPT, ["--config", "base", *args])
+    start = meta["plan_execute"]["diagnosis_example"]["levels"]
+    planner = ep.completions()[0]["prompt"]
+    assert rows[0]["error"] == "", rows[0]
+    for form in (", ".join(f"{c} {v}" for c, v in start.items()), ", ".join(f"{c}={v}" for c, v in start.items())):
+        assert form not in planner, form
+    made_up = dict(in_context_examples.MADE_UP_ROW.levels)
+    question = in_context_examples.diagnosis_example([*made_up, "evidence_ids"], made_up).splitlines()[0][len("Question:"):].strip()
+    assert question in planner
 
 
 def test_a_planning_round_takes_the_no_call_step_of_the_driver(tmp_path, monkeypatch):

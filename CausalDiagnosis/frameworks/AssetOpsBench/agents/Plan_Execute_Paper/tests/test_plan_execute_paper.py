@@ -331,7 +331,8 @@ def test_the_plan_execute_port_reads_the_same_written_examples(tmp_path):
     script = [plan(("List the IoT sites.", "IoT Data Download", "None")), VALID, *agent_step("I need the sites.", "sites", "{}", "MAIN"), "MAIN"]
     runner, result, ep = run(launchers, script, tmp_path)
     assert result.error is None and result.end == "finish"
-    written = examples.diagnosis_example(["alpha", "beta", "evidence_ids"], EXAMPLE_START)
+    made_up = dict(examples.MADE_UP_ROW.levels)
+    written = examples.diagnosis_example([*made_up, "evidence_ids"], made_up)  # the made-up chiller's, whatever the tool's parameters
     question = written.splitlines()[0][len("Question:"):].strip()
     # the planner lists the question line of the written diagnosis example among the TaskAgent's task examples
     planner = ep.completions()[0]["prompt"]
@@ -342,15 +343,6 @@ def test_the_plan_execute_port_reads_the_same_written_examples(tmp_path):
     (tmp_path / "second").mkdir()
     _, ended, ep = run(launchers, script, tmp_path / "second")
     assert ended.end == "episode_over" and written in ep.completions()[2]["prompt"]
-
-
-def test_a_runner_over_a_diagnosis_tool_without_an_example_start_stops_before_its_first_model_call(tmp_path):
-    launchers = stub_servers.write_launchers(tmp_path / "servers", ("iot", "task"))
-    with ScriptedEndpoint([]) as ep:
-        runner = PlanExecutePaperRunner(launchers, base_url=ep.base_url, api_key="local", model="granite-stand-in")
-        with pytest.raises(ValueError, match="example start"):
-            asyncio.run(runner.run("What IoT sites are available?"))
-        assert ep.completions() == [] and runner.route._client.is_closed  # no model call, and the client of the route closed
 
 
 def test_the_route_closes_its_client_when_the_run_ends(tmp_path, monkeypatch):

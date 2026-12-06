@@ -656,21 +656,18 @@ def test_one_supervisor_example_written_for_the_port_chains_two_delegations_and_
     assert passed, (second_request, question)
 
 
-def test_a_run_stops_before_its_first_model_call_when_the_example_start_does_not_fit_the_tool_contract(tmp_path):
+def test_the_taskagents_prompt_holds_the_made_up_diagnosis_example_and_the_scripted_call_reaches_the_stand_in(tmp_path):
+    from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import in_context_examples as examples
+
     launchers = stub_servers.write_launchers(tmp_path / "servers", ("iot", "task"))
-    for start, message in (({"alpha": 4, "gamma": 1}, "gamma"), (None, "example start")):
-        with ScriptedEndpoint([]) as ep:
-            runner = MetaAgentRunner(launchers, base_url=ep.base_url, api_key="local", model="granite-stand-in", example_start=start)
-            with pytest.raises(ValueError, match=message):
-                asyncio.run(runner.run("What IoT sites are available?"))
-            assert ep.completions() == [] and runner.route._client.is_closed  # no model call, and the client of the route closed
-    # with a fitting start the TaskAgent's prompt holds the written diagnosis example
+    # the TaskAgent's prompt holds the diagnosis example of the made-up chiller, whatever the parameters of the stand-in's tool
     script = [*step("I need to record the diagnosis.", "TaskAgent", "request=submit the diagnosis alpha 4, beta 7"),
               *step("I need to submit the diagnosis.", "submit_diagnosis", "alpha=4, beta=7, evidence_ids=None"),
               *finish("The diagnosis is submitted"), REVIEW_OK, *finish("The diagnosis is submitted"), REVIEW_OK]
     runner, result, ep = run(launchers, script, tmp_path)
     assert result.error is None and result.end == "finish"
-    assert "Action Input 1: alpha=4, beta=7, evidence_ids=obs/2025-04-02T00:15:00/Supply Temperature" in ep.completions()[2]["prompt"]
+    made_up = ", ".join(f"{c}={v}" for c, v in examples.MADE_UP_ROW.levels)
+    assert f"Action Input 1: {made_up}, evidence_ids=obs/2025-04-02T00:15:00/Supply Temperature" in ep.completions()[2]["prompt"]
     # the diagnosis without evidence went out with the empty text, and the stand-in recorded it
     assert {"server": "task", "tool": "submit_diagnosis", "arguments": {"alpha": 4, "beta": 7, "evidence_ids": ""}} in stub_servers.calls(tmp_path / "servers")
 

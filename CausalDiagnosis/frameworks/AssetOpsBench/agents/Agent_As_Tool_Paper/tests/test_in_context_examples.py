@@ -39,6 +39,7 @@ from CausalDiagnosis.datasets.dataset_loader.profile_registry import get_profile
 from CausalDiagnosis.datasets.splits.development_split import development_starts, example_start, starts_of_test_set  # noqa: E402
 from CausalDiagnosis.datasets.hyd_1.hyd_1_tables import HEALTHY  # noqa: E402
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.tests.conftest import world  # noqa: E402,F401 - the recorded cycles, skipped in a clone that states that it holds no data
+from CausalDiagnosis.agents.tests.test_agent_texts_test_combinations import assets  # noqa: E402,F401 - the registered assets of the run and the tiny asset
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import aob_briefing as briefing  # noqa: E402
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.bind_episode_databases import bound  # noqa: E402
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.aob_tool_contract import TASK_SERVER  # noqa: E402
@@ -386,7 +387,7 @@ def test_the_diagnosis_example_is_written_from_the_tool_contract_and_the_example
     assert "alpha 4, beta 7" in question(text) and "alpha 4, beta 7" in finish_line(text)
     observation = steps(text)[0][3]
     assert json.loads(observation)["diagnosis"] == {"alpha": 4, "beta": 7}
-    for start, word in (({"alpha": 4, "beta": 7, "gamma": 1}, "gamma"), ({"alpha": 4}, "beta"), (None, "example start")):
+    for start, word in (({"alpha": 4, "beta": 7, "gamma": 1}, "gamma"), ({"alpha": 4}, "beta")):
         with pytest.raises(ValueError, match=word):
             examples.diagnosis_example(["alpha", "beta", "evidence_ids"], start)
 
@@ -401,8 +402,8 @@ def _texts_agent(src):
 
 async def test_the_only_levels_of_a_registered_asset_in_the_texts_of_both_ports_are_those_of_the_example_start(world):
     """Every text that either port shows, with and without the CausalDiagnosis MCP, the latter showing the site, a field and the
-    profile of the asset of the run, and in the diagnosis of TASK_SUPERVISOR the levels of the example start, which are checked
-    as the diagnosis example's. The examples written for the asset of a run with the MCP (the ranking, the repair manual) also
+    profile of the asset of the run. No text shows the diagnosis example written for the example start or the planner's task line
+    of it, since every run shows the made-up chiller's. The examples written for the asset of a run with the MCP (the ranking, the repair manual) also
     state its healthy levels, which every profile answer states, and name each component at the example start's level or at the
     healthy level of that component alone. The ranking also shows, after the example start, the development starts nearest it
     that the driver records (agent_runs.diagnosis_example), each a full combination, which the level check leaves out: each is
@@ -454,9 +455,9 @@ async def test_the_only_levels_of_a_registered_asset_in_the_texts_of_both_ports_
         fixed += module
         fixed_on_row += [False] * len(module)
         find = texts.finder(asset)
-        diagnosis = examples.diagnosis_example([*start, "evidence_ids"], start)
+        diagnosis = examples.diagnosis_example([*start, "evidence_ids"], start)  # written for the start, which no text shows
         mcp = sub_agent_registry.mcp_row(WITH_MCP, asset["asset_id"], start, ranked)
-        diagnoses = (diagnosis, examples.on_mcp_row(diagnosis, mcp), examples.diagnosis_named(mcp))
+        diagnoses = (diagnosis, examples.on_mcp_row(diagnosis, mcp))
         levels_of = {c: {start[c], profile.healthy[c]} for c in profile.components}
         wrong = []
         for text, on_row in zip(fixed + written, fixed_on_row + written_on_row, strict=True):
@@ -491,10 +492,8 @@ async def test_the_only_levels_of_a_registered_asset_in_the_texts_of_both_ports_
         c, level = min(((c, level) for c in asset["components"] for level in asset["levels"][c] if level not in levels_of[c]),
                        key=lambda pair: pair[1] not in set(start.values()) | set(profile.healthy.values()))
         assert find(f"{c} {level}") and stated_levels(texts, asset, f"{c} {level}") == [(c, level)]
-        for shown in diagnoses:
-            stated = [stated_levels(texts, asset, matched) for _, matched in find(shown)]  # the levels of the example start, and no other number
-            assert stated and all(pairs and all(level == start[c] for c, level in pairs) for pairs in stated), stated
-            assert any(shown in text for text in written)
+        for shown in diagnoses:  # neither as the call of the diagnosis example nor as the planner's task line of it
+            assert not any(part in text for text in fixed + written for part in (shown, *workflow.task_examples(shown))), shown
     assert checked, "no registered asset whose recordings are the data of this run was checked"
 
 
@@ -667,9 +666,11 @@ async def test_on_a_run_with_the_mcp_the_profile_examples_and_the_supervisors_di
     assert {key: real[key] for key in shown if key != "asset"} == {key: value for key, value in shown.items() if key != "asset"}
     assert {key: real["asset"][key] for key in shown["asset"]} == shown["asset"]
     assert finish_line(profile_example) == examples.profile_finish(row) and examples.profile_summary(row) in supervisor
-    named = examples.diagnosis_named(row)
-    assert named in examples.diagnosis_example([*rig_start, "evidence_ids"], rig_start) and supervisor.count(named) == 3
-    for text in (profile_example, supervisor):
+    made_up = dict(examples.MADE_UP_ROW.levels)
+    named = ", ".join(f"{c} {level}" for c, level in made_up.items())  # the made-up chiller's diagnosis, which every run shows
+    assert named in examples.diagnosis_example([*made_up, "evidence_ids"], made_up) and supervisor.count(named) == 3
+    assert ", ".join(f"{c} {level}" for c, level in rig_start.items()) not in supervisor
+    for text in (profile_example, supervisor.replace(named, "")):
         assert examples.MADE_UP_ASSET not in text and "CHILLER" not in text and "compressor" not in text and not re.search(r"Site[XYZ]", text)
 
 
@@ -1189,3 +1190,133 @@ def test_a_run_with_the_mcp_that_names_no_asset_is_refused_before_any_model_call
     named = sub_agent_runtime.Runtime(None, None, dict.fromkeys(servers, []), None, None, example_start=rig_start, example_asset=RIG_ASSET,
                                              example_ranked=rig_ranked)
     assert named.prepare(specs) is None and (named.mcp_row() is None) == (servers == WITHOUT_MCP)
+
+
+def _diagnosis_listing(parameters, required):
+    """A listing of the diagnosis tool over the given parameters and evidence_ids, as an MCP server lists it, with the given
+    parameters marked required."""
+    properties = {**{p: {"type": "integer"} for p in parameters}, "evidence_ids": {"type": "string"}}
+    return SimpleNamespace(name=examples.DIAGNOSIS_TOOL, description="Record a diagnosis.",
+                           inputSchema={"type": "object", "properties": properties, "required": list(required)})
+
+
+def test_a_run_on_an_asset_of_made_up_component_names_is_refused_before_any_model_call(tmp_path):
+    """Every run shows the made-up chiller's diagnosis example, whose call would be a diagnosis of an asset whose diagnosis tool lists,
+    besides evidence_ids, only components of the made-up chiller. Both ports refuse such a run before any model call (Runtime.prepare)
+    by a refusal that names those parameters, also where the listing marks none of them required, and a listing with one other
+    component is not refused. Every case gives an example start that fits its listing, and each run would end normally if nothing
+    refused it."""
+    from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.sub_agent_runtime import Runtime
+    from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.supervisor_runner import MetaAgentRunner
+    from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.tests import stub_servers
+    from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.tests.scripted_endpoint import ScriptedEndpoint
+    from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.tests.test_meta_agent import SITES_RUN
+    from CausalDiagnosis.frameworks.AssetOpsBench.agents.Plan_Execute_Paper.runner import PlanExecutePaperRunner
+    from CausalDiagnosis.frameworks.AssetOpsBench.agents.Plan_Execute_Paper.tests.test_plan_execute_paper import VALID, agent_step, plan
+
+    made_up = list(examples.MADE_UP_ROW.components)
+    scripts = {MetaAgentRunner: SITES_RUN,
+               PlanExecutePaperRunner: [plan(("List the IoT sites.", "IoT Data Download", "None")), VALID, *agent_step("I need the sites.", "sites", "{}", "MAIN"), "MAIN"]}
+    for runner_class, script in scripts.items():
+        launchers = stub_servers.write_launchers(tmp_path / runner_class.__name__, ("iot", "task"), made_up)
+        refusal = None
+        with ScriptedEndpoint(script) as ep:
+            runner = runner_class(launchers, base_url=ep.base_url, api_key="local", model="granite-stand-in",  # pragma: allowlist secret
+                                  log_path=tmp_path / f"{runner_class.__name__}.txt", example_start=dict.fromkeys(made_up, 1))
+            try:
+                asyncio.run(runner.run("What IoT sites are available?"))
+            except ValueError as error:
+                refusal = error
+        assert isinstance(refusal, ValueError) and all(p in str(refusal) for p in made_up), (runner_class.__name__, refusal)
+        assert ep.completions() == [] and runner.route._client.is_closed, runner_class.__name__  # no model call, and the client closed
+    # the listing as the runtime reads it: no parameter marked required, and one component that the made-up chiller does not have
+    for parameters, required, refused in ((made_up[:2], (), True), ((made_up[0], "motor"), (made_up[0], "motor"), False)):
+        runtime = Runtime(None, None, {TASK_SERVER: [_diagnosis_listing(parameters, required)]}, None, None,
+                          example_start=dict.fromkeys(parameters, 1))
+        refusal = runtime.prepare(sub_agent_registry.registration((TASK_SERVER,), "rig"))
+        assert (isinstance(refusal, ValueError) and all(p in str(refusal) for p in parameters)) if refused else refusal is None, (parameters, refusal)
+
+
+def _shown_diagnosis_call(definition, start):
+    """(action, Action Input) of the first call of the diagnosis example that the TaskAgent of a run shows for the listed diagnosis
+    tool and the example start of the run."""
+    task_agent = next(s for s in sub_agent_registry.SURFACES["rig"] if s.name == "TaskAgent")
+    tool = react_tool_adapter.mcp_tool(definition.name, definition.description, definition.inputSchema or {}, lambda sent: "CALL")
+    return first_call(task_agent.own_examples([tool], start, None))
+
+
+def _sent_or_refused(definition, given):
+    """The arguments that the wrapper of the listed tool sends for an Action Input split as the engine splits it, or None where its
+    argument model refuses them before the call."""
+    try:
+        return sent_by_wrapper(definition, engine_split(given))
+    except ValueError:
+        return None
+
+
+async def _guard_listings(assets):
+    """(asset, listed diagnosis tool, example start) of every asset of the guard, the listing as the task server lists it under the
+    asset's default configuration and the start as the driver records it."""
+    from CausalDiagnosis.agents.tests.test_agent_texts_test_combinations import _configs, _definitions
+    from CausalDiagnosis.frameworks.AssetOpsBench.agents import agent_runs
+
+    found = []
+    for asset, _cycles, blocks in assets:
+        config = _configs(asset["asset_id"])[0]
+        listed, _instructions = await _definitions(config)
+        definition = next(d for d in listed[TASK_SERVER] if d.name == examples.DIAGNOSIS_TOOL)
+        found.append((asset, definition, agent_runs.diagnosis_example(config, blocks)["levels"]))
+    return found
+
+
+def _start_diagnosis_call(definition, start):
+    """(action, Action Input) of the first call of the diagnosis example written for the example start itself, the control."""
+    return first_call(examples.diagnosis_example(list((definition.inputSchema or {}).get("properties", {})), start))
+
+
+async def _recorded_diagnoses(world, start, shown_call):
+    """The diagnoses that the engine of an episode of the rig's repair rules row steps after the call that shown_call gives for the
+    listed diagnosis tool and the start, its Action Input split as the engine splits it and sent through the wrapper of the tool
+    (hub.mcp_tool) where its argument model lets it through."""
+    meter, engine, store, sessions = harness.memory_engine_episode(world, "repair_rules")
+    with bound(store, harness.NAMES):
+        definition = next(d for d in await meter.listed_tools(TASK_SERVER) if d.name == examples.DIAGNOSIS_TOOL)
+        _action, given = shown_call(definition, dict(zip(engine.config.components, start.values())))
+        sent = _sent_or_refused(definition, given)
+        if sent is not None:
+            await meter.call(TASK_SERVER, definition.name, sent)
+    return [action for action, _think in sessions.actions if action["type"] == "submit_diagnosis"]
+
+
+async def test_the_call_of_the_shown_diagnosis_example_records_no_diagnosis(world, rig_start, assets):
+    """The first call of the diagnosis example that a run shows, its Action Input split as the engine splits it, through the wrapper of
+    the listed diagnosis tool (hub.mcp_tool). On an episode of the rig's repair rules row the engine steps no diagnosis, while the
+    call of the diagnosis example written for the example start itself is stepped as one, so the check is not blind. On every asset
+    of the guard (the tiny asset among them) and on a synthetic asset that shares one component with the made-up chiller, the
+    argument model refuses it, so no call reaches a task server."""
+    assert not await _recorded_diagnoses(world, rig_start, _shown_diagnosis_call)
+    assert await _recorded_diagnoses(world, rig_start, _start_diagnosis_call)
+    shared = examples.MADE_UP_ROW.components[0]
+    synthetic = ({"asset_id": "a synthetic asset"}, _diagnosis_listing((shared, "motor"), (shared, "motor", "evidence_ids")), {shared: 1, "motor": 2})
+    for asset, definition, start in [*await _guard_listings(assets), synthetic]:
+        _action, given = _shown_diagnosis_call(definition, start)
+        assert _sent_or_refused(definition, given) is None, (asset["asset_id"], given)
+
+
+async def test_the_levels_of_the_shown_diagnosis_example_in_order_are_no_diagnosis_of_the_asset(assets):
+    """The levels of the diagnosis example that a run shows, read in order onto the components of the asset (the first n for n
+    components), give some component a level it does not have, on every asset of the guard. A synthetic asset of five components,
+    one more than the made-up chiller has, cannot be completed from them."""
+    five = {"asset_id": "five components", "components": ["press", "belt", "drum", "roller", "motor"]}
+    five["levels"] = dict.fromkeys(five["components"], [0, 1, 2, 3])
+    cases = [*await _guard_listings(assets), (five, _diagnosis_listing(five["components"], five["components"]), dict.fromkeys(five["components"], 1))]
+    incomplete = []
+    for asset, definition, start in cases:
+        _action, given = _shown_diagnosis_call(definition, start)
+        shown = [int(value) for name, value in engine_split(given).items() if name != "evidence_ids"]
+        if len(shown) < len(asset["components"]):
+            incomplete.append(asset["asset_id"])
+            continue
+        read = dict(zip(asset["components"], shown))
+        assert any(read[c] not in asset["levels"][c] for c in asset["components"]), (asset["asset_id"], read)
+    assert incomplete == [five["asset_id"]], incomplete
