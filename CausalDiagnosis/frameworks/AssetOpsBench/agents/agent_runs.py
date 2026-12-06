@@ -1,8 +1,9 @@
 """How the driver of CausalDiagnosis runs the two paper-era agents of AssetOpsBench, Plan-Execute
 (Plan_Execute_Paper) and Agent-As-Tool (Agent_As_Tool_Paper): for each, its runner class, the block of run.json that records
 its form, limits and decoding, one episode on the launchers of the run with its record files, and the example start that both
-designs show. PLAN_EXECUTE and AGENT_AS_TOOL are the entries of the declaration (frameworks/AssetOpsBench/__init__.py, AGENTS)
-that experiments/episode_runners/run_episodes/ resolves through utils/frameworks.py when a run names the agent.
+designs record in run.json. PLAN_EXECUTE and AGENT_AS_TOOL are the entries of the declaration
+(frameworks/AssetOpsBench/__init__.py, AGENTS) that experiments/episode_runners/run_episodes/ resolves through
+utils/frameworks.py when a run names the agent.
 """
 import os
 
@@ -18,12 +19,12 @@ API_KEY_REFUSAL = "API_KEY is not set; the paper-era runners send it to the endp
 
 
 def diagnosis_example(config, blocks):
-    """The example start of a run of a paper-era port, whose levels the one diagnosis example of both reference designs shows:
-    the development start of the asset that the registered seed draws among those with the fewest faults
-    (CausalDiagnosis.datasets.splits.development_split.example_start), from the profile and the recorded combinations, as run.json records it. An asset whose
-    recordings give no development start refuses the run by name, since every example would then show a start of its test set.
-    ranked holds the development starts nearest it (nearest_development_starts), as many as the ranking example of a run with the
-    CausalDiagnosis MCP ranks after it, which sub_agent_registry.mcp_row refuses to show with fewer."""
+    """The example start of a run of a paper-era port, from which a run with the CausalDiagnosis MCP writes its McpRow
+    (sub_agent_registry.mcp_row): the development start of the asset that the registered seed draws among those with the fewest
+    faults (CausalDiagnosis.datasets.splits.development_split.example_start), from the profile and the recorded combinations, as
+    run.json records it. An asset whose recordings give no development start refuses the run by name. ranked holds the development
+    starts nearest it (nearest_development_starts), as many as the candidates of the estimate example of a run with the
+    CausalDiagnosis MCP hold after it, which sub_agent_registry.mcp_row refuses with fewer."""
     from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.in_context_examples import RANKED_AFTER_START  # imports the vendored ReActXen
 
     profile = get_profile(config.asset_id)
@@ -76,7 +77,7 @@ def run_agent_as_tool(launchers, question, run_id, ep_dir, base_url, api_key, mo
     Plan-Execute does, and the model calls and tool calls made before it stay with the runner. A sampling run passes its
     temperature, every other run none, which keeps the paper's 0.0. example_start is the run's example start, {component: level},
     example_asset the asset of the run, which the examples of the CausalDiagnosisAgent show on a run with the CausalDiagnosis MCP, and
-    example_ranked the development starts nearest the example start, which the ranking example of such a run ranks after it.
+    example_ranked the development starts nearest the example start, which the candidates of the estimate example of such a run hold after it.
     A supervisor step whose subtree made no counted call takes the episode's no_call step through CausalDiagnosis.agents.utils.idle_hook, as a turn without a
     call does for every design."""
     set_run_context(run_id=run_id, scenario_id=ep_dir.name)
@@ -154,7 +155,7 @@ def record_plan_execute_paper(ep_dir, result, runner):
 
 class PaperAgent:
     """A paper-era agent of AssetOpsBench as the driver asks for it: play one episode and keep its records, the run.json block
-    of its form, the request settings of its route, the example start it shows, and the refusal of a run on servers it has no
+    of its form, the request settings of its route, the example start of its runs, and the refusal of a run on servers it has no
     agents for."""
 
     def __init__(self, name, play, settings, servers_refusal):

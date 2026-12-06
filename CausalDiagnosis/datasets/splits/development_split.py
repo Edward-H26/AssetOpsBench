@@ -135,9 +135,10 @@ def on_starts(config, starts):
 
 
 def example_start(profile, recorded, seed=EXAMPLE_SEED):
-    """The start whose levels the one diagnosis example of the two reference designs shows: among the development starts of the
-    asset, in grid order, those with the fewest components off their healthy level, and of them the one that the registered seed
-    draws. So it is never a test start and never the healthy combination. The combination as a tuple in component order."""
+    """The example start of the two reference designs, from whose levels the examples of the CausalDiagnosis MCP are written:
+    among the development starts of the asset, in grid order, those with the fewest components off their healthy level, and of
+    them the one that the registered seed draws. So it is never a test start and never the healthy combination. The combination
+    as a tuple in component order."""
     healthy = [profile.healthy[c] for c in profile.components]
     starts = development_starts(profile, recorded)
     if not starts:
@@ -149,8 +150,8 @@ def example_start(profile, recorded, seed=EXAMPLE_SEED):
 def nearest_development_starts(profile, recorded, start, count):
     """The count development starts of an asset nearest start, start left out: those that differ from start in the fewest
     components first, in grid order among equals, each a tuple in component order. Fewer come back where the asset has fewer
-    development starts besides start. The ranking example of the two reference designs ranks them after the example start, so that
-    every combination it names is a development start."""
+    development starts besides start. The candidates of the estimate example of the two reference designs hold them after the
+    example start, so that every candidate is a development start."""
     start = tuple(start)
     others = [c for c in development_starts(profile, recorded) if c != start]
     return tuple(sorted(others, key=lambda c: sum(level != own for level, own in zip(c, start)))[:count])

@@ -143,10 +143,10 @@ def mcp_row(servers, asset_id, example_start, example_ranked=None):
     example start of the run, a development start, holds off its healthy level, with the child asset
     on which a work order names it (aob_tool_contract.child_asset), what the profile examples show of the asset under its default
     configuration and the cycle length of its clock, the levels of the example start and the healthy levels, the development starts
-    nearest the example start that the ranking example ranks after it (example_ranked, {component: level} each, which the driver
-    records in diagnosis_example), a second field and the served statistics, the plain one first, the repair manual of the
-    component under the default configuration (lookup_fix's answer without its emergency option), and a class and the failure modes
-    that fmsr files under it, the asset's own class where it files codes (profile_documents)."""
+    nearest the example start, which the candidates of the estimate example hold after it (example_ranked, {component: level} each,
+    which the driver records in diagnosis_example), a second field and the served statistics, the plain one first, the repair
+    manual of the component under the default configuration (lookup_fix's answer without its emergency option), and a class and the
+    failure modes that fmsr files under it, the asset's own class where it files codes (profile_documents)."""
     if not with_mcp(servers):
         return None
     if asset_id is None:

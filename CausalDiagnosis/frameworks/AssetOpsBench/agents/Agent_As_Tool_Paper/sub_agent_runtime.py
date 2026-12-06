@@ -72,7 +72,7 @@ class Runtime:
         self.action = action_servers()  # the servers whose calls step the episode, by the rule of the clock (servers_of_a_run)
         self.example_start = example_start  # {component: level} of the registered example start, from which mcp_row writes the McpRow
         self.example_asset = example_asset  # the asset of the run, whose site, field and profile the examples of a run with the MCP show
-        self.example_ranked = example_ranked  # the development starts nearest the example start, which the ranking example ranks after it
+        self.example_ranked = example_ranked  # the development starts nearest the example start, which the candidates of the estimate example hold after it
         self.trajectory: list[dict] = []
         self.sub_agents: list[dict] = []
         self.supervisor = None

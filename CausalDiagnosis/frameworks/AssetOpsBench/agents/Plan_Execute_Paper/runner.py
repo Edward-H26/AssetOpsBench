@@ -142,9 +142,9 @@ class PlanExecutePaperRunner:
         self._server_paths, self._model, self._surface = dict(server_paths), model, surface
         self._log_path = Path(log_path) if log_path else None
         self.on_idle = on_idle  # the driver's no_call entry, called after each planning round, which calls no tool of the rig
-        self._example_start = example_start  # the registered example start, which the diagnosis example of the task tools shows
+        self._example_start = example_start  # the registered example start, from which mcp_row writes the McpRow of a run with the MCP
         self._example_asset = example_asset  # the asset of the run, which the examples of the CausalDiagnosisAgent show on a run with the MCP
-        self._example_ranked = example_ranked  # the development starts that the ranking example of a run with the MCP ranks after the start
+        self._example_ranked = example_ranked  # the development starts nearest the start, which the candidates of the estimate example of a run with the MCP hold after it
         self.specs = [s for s in sub_agent_registry.registration(tuple(self._server_paths), surface) if s.kind == "react"]
         self.limits = sub_agent_registry.limits_of(tuple(self._server_paths))  # the limits of the run, built once
         self.route = CompletionRoute(base_url, api_key, model, temperature=temperature)
