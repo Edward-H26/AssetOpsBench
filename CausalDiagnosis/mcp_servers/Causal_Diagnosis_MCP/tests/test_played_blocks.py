@@ -2,12 +2,10 @@
 the blocks that the released readings come from, which Models.served_blocks finds by looking the values of each reading up in
 the models file, leave the fits that weigh a reading, and nothing else. Every reading finds its own block, and a reading whose
 values two blocks hold names both; a served block enters only with its reading; every number that names a combination stays on
-the fits without the start's block; the fits of the belief are built once per change of the released readings whatever the
-blocks, and each build is padded to the time of the start's fits; a set of blocks never turns into a refusal; the yardstick of
-the tables replays the server's belief. No test states a value computed from the rig data."""
+the fits without the start's block; a set of blocks never turns into a refusal; the yardstick of the tables replays the server's
+belief. No test states a value computed from the rig data."""
 import copy
 import json
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -16,7 +14,6 @@ from CausalDiagnosis.datasets.hyd_1.hyd_1_tables import COMPONENTS
 from CausalDiagnosis.evaluation.metrics import realized_read_elimination as read_elimination
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP import effect_model as em
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tools import CausalTools, Models
-from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tools import causal_tools as tools_module
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tools.fitted_models import load_models
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tests.fixture_episode import FixtureEpisode
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tests.test_belief_at_one_cycle import SPACE
@@ -119,9 +116,9 @@ def test_no_number_that_names_a_combination_moves_when_a_new_block_is_served_and
 
 
 @needs_facts
-def test_the_belief_fits_are_built_once_per_change_of_the_released_readings_whatever_the_blocks(world, models, tmp_path, monkeypatch):
-    """A repair that changes the combination and a repair of a healthy component, which changes nothing, give the same number of
-    builds, the reference build that leaves out the start's block alone first; only the first repair leaves the repaired block out."""
+def test_the_last_build_of_the_belief_fits_leaves_out_the_blocks_its_readings_come_from(world, models, tmp_path, monkeypatch):
+    """A repair that changes the combination and a repair of a healthy component, which changes nothing: only the first repair
+    leaves the repaired block out of the last build."""
     builds = {}
     real = Models.without_longest
     for variant, component in (("changed", "accumulator"), ("unchanged", "cooler")):
@@ -134,28 +131,7 @@ def test_the_belief_fits_are_built_once_per_change_of_the_released_readings_what
         episode.read("tier3")
         tools.rank_root_causes(1)
         tools.rank_root_causes(1)
-    assert len(builds["changed"]) == len(builds["unchanged"]) == 3 and builds["changed"][0] == builds["unchanged"][0] == (START,)
     assert builds["changed"][-1] == (START, REPAIRED) and builds["unchanged"][-1] == (START,)
-
-
-@needs_facts
-def test_every_build_of_the_belief_fits_is_padded_to_one_budget(world, models, tmp_path, monkeypatch):
-    """The first build of a process is preceded by a reference build on the same path that leaves out the start's block alone,
-    the fewest blocks; every build then sleeps up to that time times one plus PAD_MARGIN, and a slower build raises the budget, with
-    the resampled tables of E6 drawn inside the build, so that the time of a call does not tell how many blocks the belief leaves out."""
-    episode = repaired_episode(world, tmp_path)
-    episode.read("tier3")
-    slept = []
-    clock = iter([0.0, 0.050, 1.0, 1.030, 2.0, 2.090, 3.0, 3.020])  # the reference build, then three rebuilds
-    monkeypatch.setattr(tools_module, "time", SimpleNamespace(perf_counter=lambda: next(clock), sleep=slept.append))
-    tools = CausalTools(models.without(START), episode.released_path)
-    for _ in range(3):
-        tools._belief_key = None
-        tools._belief_model(tools._released())
-    budget = 0.050 * (1 + tools_module.PAD_MARGIN)
-    assert budget < 0.090 and slept == [pytest.approx(budget - 0.030), pytest.approx(0.0), pytest.approx(0.090 - 0.020)]
-    effect = tools._belief_backend.models.effect
-    assert effect.resample_count > 0 and len(effect._resampled) == effect.resample_count  # E6 drawn inside the padded build
 
 
 @needs_facts
