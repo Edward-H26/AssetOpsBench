@@ -288,14 +288,16 @@ def test_the_workflow_records_every_step_that_the_runner_adds(monkeypatch):
         (1, "A", False), (2, "TaskAgent", True), (2, "WOAgent", True), (2, workflow.SUMMARY_AGENT, False)]
 
 
-def test_the_first_finish_while_an_order_is_missing_is_held_and_names_it_and_a_later_one_passes():
+def test_finish_is_held_while_an_order_is_missing_until_the_order_step_has_run():
     runtime, profile = order_runtime()
     assert runtime.finish_refusal() is None  # no diagnosis yet
     faulty, _ = two_faulty(runtime, profile)
     accepted_order(runtime, faulty[0])
     held = runtime.finish_refusal()
     assert child_asset(DEFAULT_ASSET, faulty[1]) in held and child_asset(DEFAULT_ASSET, faulty[0]) not in held
-    assert runtime.finish_refusal() is None  # once a run, so that the run can end
+    assert runtime.finish_refusal() == held  # an agent that calls finish again at once is held again
+    assert runtime.order_step(lambda request: "ordered") == "ordered"
+    assert runtime.finish_refusal() is None  # once the order step has run, so that the run can always end
 
 
 def test_finish_is_not_held_once_every_order_is_placed_or_without_the_mcp():

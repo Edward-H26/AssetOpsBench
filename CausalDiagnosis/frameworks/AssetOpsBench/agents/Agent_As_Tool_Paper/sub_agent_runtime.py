@@ -75,7 +75,8 @@ ORDER_GUARD = "order_guard"  # the record of an order that the runtime answered 
 # (Runtime.order_step): the runs ended after a right diagnosis without every repair it calls for, or with none
 ORDER_STEP = ("Order the repairs that the diagnosis recorded in this episode calls for now: one generate_work_order for each component "
               "that the text below names without an order, and no other order. Do not call finish.")
-# the server's name of the tool that ends the episode; the runtime holds its first call while an order is missing (Runtime.finish_refusal)
+# the server's name of the tool that ends the episode; the runtime holds it while an order is missing until its order step has run
+# (Runtime.finish_refusal)
 FINISH_TOOL = "finish"
 RANKING_TEXT_MAX = 2000  # the characters of an answer that is not the JSON of a ranking, kept as it is
 
@@ -123,7 +124,7 @@ class Runtime:
         self._tools = {}
         self._examples = {}
         self._row = _NO_ROW
-        self._finish_held = False  # whether the runtime has held a call of finish (finish_refusal)
+        self._order_step_run = False  # whether the run's order step has run, after which finish is never held (finish_refusal)
 
     def turn(self):
         return self.supervisor.step_n if self.supervisor is not None else None
@@ -373,15 +374,15 @@ class Runtime:
                 f"aob_source.agent, where given, is one of {', '.join(SOURCE_AGENTS)}.")
 
     def finish_refusal(self):
-        """The answer of the runtime to the first call of finish while a component that the recorded diagnosis names faulty has no
-        accepted order, which names those components; None for every later call, so that a run can always end, and on a run
-        without the handoff."""
-        if not self.guarded() or self._finish_held:
+        """The answer of the runtime to a call of finish while a component that the recorded diagnosis names faulty has no accepted
+        order and the run's order step has not run yet, which names those components; None once the order step has run, so that
+        the run can always end, and on a run without the handoff. Holding only the first call was not enough: an agent of
+        Plan-Execute called finish again at once, before any step of the WOAgent, and the episode ended without an order."""
+        if not self.guarded() or self._order_step_run:
             return None
         missing = self.missing_orders()
         if not missing:
             return None
-        self._finish_held = True
         orders = ", ".join(f"the {c} (asset_num {child_asset(self.example_asset, c)})" for c in missing)
         return (f"the episode is not finished: the diagnosis recorded in this episode calls for a work order on {orders}, which has "
                 f"none yet; the WOAgent orders it with generate_work_order, and finish ends the episode after that")
@@ -412,6 +413,7 @@ class Runtime:
         WOAgent, or None when the step is not run."""
         if not self.guarded() or self.episode_ended() or not self.missing_orders():
             return None
+        self._order_step_run = True  # from here on finish ends the episode (finish_refusal)
         return run_wo_agent(f"{ORDER_STEP}\n")
 
     def with_orders(self, request):
