@@ -110,6 +110,12 @@ class MeterConfig:
             return None
         return f"unknown site {site_id}: the site of the asset is {self.site}"
 
+    def asset_refusal(self, asset_num):
+        """The refusal of an order at the episode's site on an asset_num that is no child asset of the asset: the engine's unknown
+        component with the child assets that an order can name, so that the next order can name one of them."""
+        children = ", ".join(self.child_asset(c) for c in self.components)
+        return f"{UNKNOWN_COMPONENT} {asset_num}: the asset_num of an order on {self.asset_alias or self.asset_id} is one of {children}"
+
     def profile_view(self, profile):
         """The asset profile as an agent on the AssetOpsBench rows reads it: the child asset of every component beside the
         asset, the normal range of the plain statistic of a channel under the record field that carries it, and no fault
@@ -331,7 +337,7 @@ class Meter:
             await self._producer.sync(session.engine)
             if refusal == UNKNOWN_COMPONENT and component is None:
                 # the engine refuses the order at another site as an unknown component, and the agent reads its cause, the site
-                refusal = self.config.site_refusal(parsed["site_id"]) or refusal
+                refusal = self.config.site_refusal(parsed["site_id"]) or self.config.asset_refusal(parsed["asset_num"])
             return self._close(session, "wo", "generate_work_order", arguments, before, envelope, None, 0, {}, refusal)
         order = envelope["result"]["work_order"]
         with self._cycle_clock(order["created_t"]):

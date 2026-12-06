@@ -254,18 +254,20 @@ def test_the_meter_takes_the_site_the_class_keys_and_the_statistics_from_the_ass
 
 @pytest.mark.parametrize("row", ["base", "priced"])
 @pytest.mark.parametrize("site, asset, refused", [("SiteX", "hyd_1_pump", "unknown site SiteX: the site of the asset is MAIN"),
-                                                  ("MAIN", "hyd_1_turbine", "unknown component")],
+                                                  ("MAIN", "hyd_1_turbine", "unknown component hyd_1_turbine")],
                          ids=["another site", "control: the episode's site and an asset it does not have"])
 async def test_an_order_at_another_site_is_refused_with_the_site_and_counts_its_step(row, site, asset, refused):
     """An order at another site than the episode's reaches the engine as an action on no component, which the engine refuses
     as an unknown component; the agent reads the site as the cause, on every row, and the refused call takes its step as before.
-    The control: an order at the episode's site on an asset it does not have keeps the engine's refusal."""
+    The control: an order at the episode's site on an asset it does not have keeps the engine's refusal, with the child assets."""
     meter, engine, store, sessions = make(row)
     with bound(store, NAMES):
         engine.step({"type": "submit_diagnosis", "diagnosis": {}})
         steps = len(sessions.actions)
         reply = await meter.call("wo", "generate_work_order", {"description": "repair", "asset_num": asset, "site_id": site})
-        assert harness.answer(reply, row) == {"error": refused} and refused.endswith(meter.config.site) == (site != "MAIN")
+        expected = refused if site != "MAIN" else meter.config.asset_refusal(asset)
+        assert harness.answer(reply, row) == {"error": expected} and expected.startswith(refused)
+        assert expected.endswith(meter.config.site) == (site != "MAIN")
         assert sessions.actions[-1][0]["type"] == "create_work_order" and len(sessions.actions) == steps + 1
         assert store.all_docs(NAMES.workorder) == []
 
@@ -292,3 +294,20 @@ async def test_an_order_at_another_site_is_refused_with_the_site_on_the_engine_o
     assert harness.answer(reply, row) == {"error": meter.config.site_refusal("SiteX")}
     assert sessions.actions[-1][0]["type"] == "create_work_order" and len(sessions.actions) == steps + 1
     assert store.all_docs(harness.NAMES.workorder) == []
+
+
+
+async def test_an_order_on_an_asset_the_episode_does_not_have_names_every_child_asset_and_a_named_one_is_accepted(base):
+    """An order at the episode's site on an asset_num that is no child asset is refused with the child assets an order can name, and
+    an order on one of them after a diagnosis creates the order (the control); a refusal of another cause keeps the engine's reason."""
+    meter, engine, store, sessions = base
+    refusal = meter.config.asset_refusal("hyd_1")
+    assert refusal.startswith("unknown component hyd_1: ")
+    assert all(meter.config.child_asset(c) in refusal for c in meter.config.components)
+    with bound(store, NAMES):
+        engine.step({"type": "submit_diagnosis", "diagnosis": {}})
+        reply = await meter.call("wo", "generate_work_order", {"description": "repair", "asset_num": "hyd_1", "site_id": "MAIN"})
+        assert json.loads(reply.text) == {"error": refusal}
+        named = meter.config.child_asset(meter.config.components[0])
+        reply = await meter.call("wo", "generate_work_order", {"description": "repair", "asset_num": named, "site_id": "MAIN"})
+        assert "error" not in json.loads(reply.text) and len(store.all_docs(NAMES.workorder)) == 1
