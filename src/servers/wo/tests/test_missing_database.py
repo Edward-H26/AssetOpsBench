@@ -106,3 +106,26 @@ async def test_wonum_allocation_retries_conflicts() -> None:
 
     assert await _transport_client(handler).next_wonum("MAIN") == "1001"
     assert len(puts) == 2
+
+
+class _Reply:
+    def __init__(self, status_code, body):
+        self.status_code, self._body, self.is_error = status_code, body, status_code >= 400
+
+    def json(self):
+        if self._body is None:
+            raise ValueError("no JSON")
+        return self._body
+
+
+@pytest.mark.parametrize("status,body,expected", [
+    (403, {"error": "forbidden", "reason": "WO validation failed [aob_source.agent]: invalid agent"},
+     "database request failed (HTTP 403): WO validation failed [aob_source.agent]: invalid agent"),
+    (403, None, "database request failed (HTTP 403)"),
+    (500, {"error": "x", "reason": "internal"}, "database request failed (HTTP 500)"),
+], ids=["403 with reason", "403 without body", "500"])
+def test_a_refusal_of_validate_doc_update_carries_its_reason_and_no_other_error_does(status, body, expected):
+    from servers.wo.couch import CouchClient, CouchError
+    with pytest.raises(CouchError) as exc_info:
+        CouchClient._raise_for_status(_Reply(status, body))
+    assert str(exc_info.value) == expected

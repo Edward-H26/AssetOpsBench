@@ -200,7 +200,7 @@ class MemoryCouchClient:
         except _Conflict as exc:
             raise CouchConflict(f"conflict updating {doc['_id']} (stale _rev)") from exc
         except _Forbidden as exc:
-            raise CouchError("database request failed (HTTP 403)") from exc
+            raise CouchError(f"database request failed (HTTP 403): {exc}") from exc  # the reason, as wo.couch reads it
         return {"ok": True, "id": doc["_id"], "rev": rev}
 
     async def find(self, selector, *, fields=None, sort=None, limit=200, skip=0):

@@ -67,6 +67,14 @@ ROWS = {row.name: row for row in (Row("base", False, False), Row("priced", True,
 # the engine's refusal of an action on a component that the asset does not have, which an order at another site than the episode's
 # reaches, since the layer maps a child asset to its component at the episode's site alone (MeterConfig.component_of)
 UNKNOWN_COMPONENT = "unknown component"
+REFUSED_WONUM = "refused"  # the number under which the database judges an order that it refuses (_order)
+MODE_REFUSAL = "mode must be standard or emergency"  # the engine's refusal of an order mode (env.py)
+
+
+def work_type_refusal(work_type):
+    """The refusal of an order whose work type is no order mode of the engine, in the words of generate_work_order's arguments."""
+    kinds = " or ".join(f"{kind} ({mode})" for kind, mode in WORK_TYPE_MODES.items())
+    return f"work_type {work_type} orders no repair: the work_type of a repair is {kinds}"
 
 
 @dataclass(frozen=True)
@@ -269,12 +277,14 @@ class Meter:
                     action["fix_history"] = shown
         return await self._free(session, server, tool, arguments, before, action)
 
-    async def _free(self, session, server, tool, arguments, before, action):
+    async def _free(self, session, server, tool, arguments, before, action, sent=None):
+        """A call that writes nothing and costs nothing: the engine's read step, then AssetOpsBench's answer to the arguments, or to
+        sent where the caller gives the arguments that AssetOpsBench is to judge."""
         envelope, refusal = await self._step(session, action)
         if refusal:
             return self._close(session, server, tool, arguments, before, envelope, None, 0, {}, refusal)
         with self._cycle_clock(session.engine.time):
-            reply = await self._aob(server, tool, arguments)
+            reply = await self._aob(server, tool, arguments if sent is None else sent)
         return self._close(session, server, tool, arguments, before, envelope, reply, 0, _count_summary(reply))
 
     async def _past_orders_shown(self, session, tool, arguments):
@@ -323,8 +333,11 @@ class Meter:
         nothing, so it is a free read that returns AssetOpsBench's own error, and every other call is the engine's order."""
         parsed = _validated("wo", "generate_work_order", self.config.served(arguments))
         if parsed is None or _order_problem(parsed):
+            # an order without wonum takes one from the site's counter, a document that the work order database refuses as no work
+            # order, so the database judges the order itself under a number it never stores, and its refusal names the order's field
+            sent = arguments if parsed is None or parsed.get("wonum") else {**arguments, "wonum": REFUSED_WONUM}
             return await self._free(session, "wo", "generate_work_order", arguments, before,
-                                    {"type": "aob_read", "server": "wo", "tool": "generate_work_order"})
+                                    {"type": "aob_read", "server": "wo", "tool": "generate_work_order"}, sent)
         source = parsed.get("aob_source") or {}
         component = self.config.component_of(parsed["asset_num"], parsed["site_id"])
         work_type = parsed["work_type"]
@@ -337,6 +350,9 @@ class Meter:
             if refusal == UNKNOWN_COMPONENT and component is None:
                 # the engine refuses the order at another site as an unknown component, and the agent reads its cause, the site
                 refusal = self.config.site_refusal(parsed["site_id"]) or self.config.asset_refusal(parsed["asset_num"])
+            elif refusal == MODE_REFUSAL and work_type not in WORK_TYPE_MODES:
+                # the engine names its order mode, an argument that generate_work_order does not have: the agent reads the work type
+                refusal = work_type_refusal(work_type)
             return self._close(session, "wo", "generate_work_order", arguments, before, envelope, None, 0, {}, refusal)
         order = envelope["result"]["work_order"]
         with self._cycle_clock(order["created_t"]):

@@ -188,7 +188,16 @@ async def test_an_order_the_database_would_refuse_writes_nothing_and_costs_nothi
     reply = await meter.call("wo", "generate_work_order", {"description": "x", "asset_num": "hyd_1_cooler", "site_id": "MAIN",
                                                            "aob_source": {"agent": "causal"}})
     assert reply.is_error and "HTTP 403" in reply.text
+    assert "WO validation failed [aob_source.agent]: invalid agent" in reply.text  # the reason, so the next call can mend the field
     assert sessions.actions[-1][0]["type"] == "aob_read" and store.all_docs(NAMES.workorder) == []
+
+
+async def test_an_order_of_a_work_type_that_orders_no_repair_is_refused_in_the_words_of_its_arguments(base):
+    meter, engine, store, sessions = base
+    engine.step({"type": "submit_diagnosis", "diagnosis": {}})
+    reply = await meter.call("wo", "generate_work_order", {"description": "x", "asset_num": "hyd_1_cooler", "site_id": "MAIN", "work_type": "PM"})
+    assert "work_type PM orders no repair: the work_type of a repair is CM (standard) or EM (emergency)" in reply.text
+    assert "mode must be" not in reply.text and store.all_docs(NAMES.workorder) == []
 
 
 async def test_without_a_clock_an_order_closes_inside_the_order_call(base):

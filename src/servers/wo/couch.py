@@ -20,6 +20,18 @@ except Exception:  # httpx optional at import time so the fake-backed tests stil
     httpx = None  # type: ignore
 
 
+def _forbidden_reason(r: "httpx.Response") -> str:
+    """The reason of a refusal by validate_doc_update (HTTP 403), which names the field of the document and the rule it broke,
+    so that the next call can mend it; empty for every other status. The reason holds no database name, host or URL."""
+    if r.status_code != 403:
+        return ""
+    try:
+        reason = r.json().get("reason")
+    except ValueError:
+        return ""
+    return f": {reason}" if isinstance(reason, str) and reason else ""
+
+
 class CouchError(Exception):
     pass
 
@@ -83,7 +95,7 @@ class CouchClient:
     @staticmethod
     def _raise_for_status(r: "httpx.Response") -> None:
         if r.is_error:
-            raise CouchError(f"database request failed (HTTP {r.status_code})")
+            raise CouchError(f"database request failed (HTTP {r.status_code}){_forbidden_reason(r)}")
 
     # ---- document CRUD ----
     async def get(self, doc_id: str) -> Optional[Dict[str, Any]]:
