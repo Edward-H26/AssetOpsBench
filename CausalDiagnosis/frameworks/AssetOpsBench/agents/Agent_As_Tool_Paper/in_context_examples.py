@@ -33,8 +33,8 @@ work order examples of the WO agent also name the asset of the run, a component 
 component, in place of the made-up chiller CHL-A100 and its compressor, and schedule the order on the asset's clock over the lead
 time and the repair downtime of that component's standard fix (orders_on_mcp_row). The profile examples, the TaskAgent's and
 TASK_SUPERVISOR's, show the profile of the asset of the run in place of the made-up chiller's, its type, components, child assets,
-sensor groups and the budget and horizon of its default configuration, and the diagnosis of TASK_SUPERVISOR names the levels of the
-example start, as the diagnosis example does (ROW_TEXTS). The TaskAgent's clock example shows the horizon and the cycle length of
+sensor groups and the budget and horizon of its default configuration (ROW_TEXTS), while the diagnosis of TASK_SUPERVISOR stays the
+made-up chiller's, as the diagnosis example does. The TaskAgent's clock example shows the horizon and the cycle length of
 that configuration, its declaration example the sensor group of the evidence example's reading, its lookup_fix example the asset's
 repair manual of that component, the FMSR agent's example the failure modes that fmsr files under the asset's own class, or, where
 it files none there, under the first class with codes among those of that component and the other components, and the examples of
@@ -48,12 +48,13 @@ reaches, so an identifier copied from them is never released evidence. The examp
 are never written for an asset.
 
 Neutrality. Every value in an example written for this port belongs to the made-up world or is the example's own question. The diagnosis
-example is written at run time from the tool contract and the registered example start of the run, a development start
-and never a test start (diagnosis_example). No fixed text names a level, a channel, a reading or an evidence identifier
-of a registered asset, and none says when to read, diagnose, declare, order or finish. On the rows with the CausalDiagnosis MCP
-the examples written for this port also name the site, one field and, in the profile examples, the profile of the asset of the run,
-written at run time from its profile, and the diagnosis of TASK_SUPERVISOR names the levels of the example start, as the diagnosis
-example does, while the ranking and the repair manual also state the healthy levels, which every profile answer states, and the
+example shows the diagnosis of the made-up chiller on every run (diagnosis_example, MADE_UP_ROW), so that a call copied from it names
+parameters that the diagnosis tool of a registered asset refuses, and a run whose diagnosis tool lists only components of the made-up
+chiller stops before its first model call (sub_agent_runtime.refuse_copyable_diagnosis). No fixed text names a level, a channel, a
+reading or an evidence identifier of a registered asset, and none says when to read, diagnose, declare, order or finish. On the rows
+with the CausalDiagnosis MCP the examples written for this port also name the site, one field and, in the profile examples, the
+profile of the asset of the run, written at run time from its profile, while the ranking and the repair manual also state the healthy
+levels, which every profile answer states, and the
 ranking names after the example start the development starts nearest it (McpRow.ranked), so that every combination an example
 names is a development start and none a start of the test set. Each question asks for one action
 and the example takes it, as the paper's examples do, and one supervisor example written for this port passes the answer of one
@@ -583,7 +584,7 @@ Action 2: Finish
 Action Input 2: The next work order of CU02013 is most likely corrective.""",
 ]
 
-DIAGNOSIS_TOOL = "submit_diagnosis"  # the task tool whose example is written at run time for the asset of the run
+DIAGNOSIS_TOOL = "submit_diagnosis"  # the task tool whose example shows the diagnosis of the made-up chiller (MADE_UP_ROW) on every run
 # the example of DIAGNOSIS_TOOL with three fields: the named levels of the question and of the Finish line, the arguments of the
 # Action Input and the diagnosis of the observation
 DIAGNOSIS_TEMPLATE = """Question: submit the diagnosis <named> with the evidence obs/2025-04-02T00:15:00/Supply Temperature and obs/2025-04-02T00:30:00/Supply Temperature
@@ -597,13 +598,11 @@ Action Input 2: The diagnosis <named> is submitted with the evidence obs/2025-04
 
 
 def diagnosis_example(parameters, start):
-    """The example of DIAGNOSIS_TOOL for one asset. parameters are the names of the tool's parameters in the order of its
-    listed schema, and start is the registered example start of the run, {component: level}, a development start. The
-    components shown are the parameters that the start names, in the order of the schema, and evidence_ids takes the two
-    identifiers of the template. Every key of the start must be a parameter, and every parameter outside the start must be
-    evidence_ids."""
-    if start is None:
-        raise ValueError("the diagnosis example needs the registered example start of the run, which the driver computes")
+    """The example of DIAGNOSIS_TOOL that submits the levels of start, {component: level}. parameters are the names of the
+    tool's parameters in the order of its listed schema. The components shown are the parameters that start names, in the order
+    of the schema, and evidence_ids takes the two identifiers of the template. Every key of start must be a parameter, and every
+    parameter outside start must be evidence_ids. A run shows it for the made-up chiller (MADE_UP_ROW, sub_agent_registry._per_tool),
+    so that a call copied from it names parameters that the diagnosis tool of a registered asset refuses."""
     shown = [p for p in parameters if p in start]
     extra = sorted(set(start) - set(parameters))
     missing = [p for p in parameters if p not in start and p != "evidence_ids"]
@@ -727,8 +726,8 @@ class McpRow:
     """What the examples written for this port show of the asset of a run that lists the CausalDiagnosis MCP: its site, the field of
     its profile that their identifiers of a reading cite, for the work order examples the asset, one of its components and the
     child asset on which a work order names that component, for the profile examples the asset's type, components, child assets,
-    sensor groups with their fields and the budget and horizon of its default configuration, and for the diagnosis of
-    TASK_SUPERVISOR the levels of the example start of the run, in the order of the components."""
+    sensor groups with their fields and the budget and horizon of its default configuration, and the levels of the example start
+    of the run, in the order of the components, from which the examples of the CausalDiagnosis MCP are written."""
     site: str
     field: str
     asset: str
@@ -760,8 +759,9 @@ MADE_UP_EPOCH = datetime(2025, 4, 2)
 # the repair manual of the made-up part, which the made-up lookup_fix example shows
 MADE_UP_MANUAL = re.search(r"^Observation 1: (.*)$", TASK_TOOLS["lookup_fix"], re.M).group(1)
 
-# the made-up chiller of the profile examples and the levels of the made-up diagnosis of TASK_SUPERVISOR, written as a McpRow so that
-# a run with the CausalDiagnosis MCP replaces each text written from it by the same text written from the asset of the run
+# the made-up chiller of the profile examples, written as a McpRow so that a run with the CausalDiagnosis MCP replaces each text
+# written from it (ROW_TEXTS) by the same text written from the asset of the run, and its levels, the made-up diagnosis that the
+# diagnosis example and TASK_SUPERVISOR show on every run
 MADE_UP_ROW = McpRow(site="SiteX", field=MADE_UP_FIELD, asset=MADE_UP_ASSET, component=MADE_UP_PART, child=f"{MADE_UP_ASSET}_{MADE_UP_PART}",
                      asset_type="CHILLER", components=("compressor", "condenser", "evaporator", "fan"),
                      children=tuple(f"{MADE_UP_ASSET}_{c}" for c in ("compressor", "condenser", "evaporator", "fan")),
@@ -796,11 +796,6 @@ def profile_summary(row):
     """The TaskAgent's reply with the asset profile in TASK_SUPERVISOR."""
     return (f"The asset profile of {row.asset}, a {row.asset_type} at site {row.site}: the components are {_listed(row.components)}, "
             f"the budget is {row.budget} and the horizon is {row.horizon}.")
-
-
-def diagnosis_named(row):
-    """The levels of the diagnosis of TASK_SUPERVISOR, named as the diagnosis example of the task tools names them."""
-    return ", ".join(f"{component} {level}" for component, level in row.levels)
 
 
 # The examples of the CausalDiagnosis MCP, the TaskAgent's lookup_fix and the FMSR agent's, written for the asset of a run with the
@@ -1066,15 +1061,15 @@ ROW_EXAMPLES = ((TASK_TOOLS["lookup_fix"], lookup_fix_example), (TASK_TOOLS["get
 
 
 # every text written from a McpRow that an example written for this port holds, in the order on_mcp_row replaces them
-ROW_TEXTS = (profile_answer, profile_finish, profile_summary, diagnosis_named, lambda row: f"the task on asset {row.asset}?",
+ROW_TEXTS = (profile_answer, profile_finish, profile_summary, lambda row: f"the task on asset {row.asset}?",
              lambda row: f"read the asset profile of {row.asset}")
 
 
 def on_mcp_row(text, row):
-    """An example written for this port as a run with the CausalDiagnosis MCP shows it: the profile examples and the diagnosis of
-    TASK_SUPERVISOR written from the asset of the run (ROW_TEXTS), the site list of TASK_SUPERVISOR as the one site of the asset,
-    the asset's site in place of every made-up site, and the asset's field in every identifier of a reading of the made-up field, at
-    the same cycle on the asset's clock (on_row_clock)."""
+    """An example written for this port as a run with the CausalDiagnosis MCP shows it: the profile examples written from the asset
+    of the run (ROW_TEXTS), the site list of TASK_SUPERVISOR as the one site of the asset, the asset's site in place of every made-up
+    site, and the asset's field in every identifier of a reading of the made-up field, at the same cycle on the asset's clock
+    (on_row_clock). The diagnosis of TASK_SUPERVISOR stays the made-up chiller's, as the diagnosis example does."""
     for made_up, written in ROW_EXAMPLES:
         if made_up in text:  # written only for a text that shows it, so a text never needs an example it does not show
             text = text.replace(made_up, written(row))

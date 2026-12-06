@@ -52,8 +52,8 @@ class SubAgentSpec:
 
     def own_examples(self, tools, example_start=None, row=None):
         """The agent's own examples for the tools it has, the LangChain tools that Runtime.tools_of builds, the example start
-        of the run, the levels that the diagnosis example shows, and row, the McpRow of a run that lists the CausalDiagnosis MCP
-        (mcp_row), None on every other run."""
+        of the run, from which mcp_row writes the McpRow and which no example reads itself, and row, the McpRow of a run that
+        lists the CausalDiagnosis MCP (mcp_row), None on every other run."""
         return self.examples(tools, example_start, row) if callable(self.examples) else self.examples
 
     def supervisor_examples_for(self, row=None):
@@ -62,9 +62,10 @@ class SubAgentSpec:
 
 
 def _per_tool(table):
-    """The examples of a table for the tools an agent has, in the order of the table. The diagnosis example is written for the
-    parameters of the tool's own model, in the order of its listed schema, and the example start of the run. On a run with the
-    CausalDiagnosis MCP every example shows the asset of the run (examples.on_mcp_row)."""
+    """The examples of a table for the tools an agent has, in the order of the table. The diagnosis example shows the diagnosis
+    of the made-up chiller (examples.MADE_UP_ROW) on every run, so that a call copied from it names parameters that the
+    diagnosis tool of the asset refuses (sub_agent_runtime.refuse_copyable_diagnosis). On a run with the CausalDiagnosis MCP
+    every example shows the asset of the run (examples.on_mcp_row)."""
     def own(tools, example_start, row=None):
         shown = {tool.name: tool for tool in tools}
         texts = []
@@ -72,7 +73,8 @@ def _per_tool(table):
             if name not in shown:
                 continue
             if name == examples.DIAGNOSIS_TOOL:
-                text = examples.diagnosis_example(list(shown[name].args_schema.model_fields), example_start)
+                made_up = dict(examples.MADE_UP_ROW.levels)
+                text = examples.diagnosis_example([*made_up, "evidence_ids"], made_up)
             texts.append(text if row is None else examples.on_mcp_row(text, row))
         return "\n\n".join(texts)
     return own
@@ -138,7 +140,7 @@ def mcp_row(servers, asset_id, example_start, example_ranked=None):
     """The McpRow of a run on these servers where they list the CausalDiagnosis MCP, None on every other run: the site of the asset
     of the run, the site of its episodes on the AssetOpsBench rows as the metering layer reads it from the profile
     (metering_layer.meter_config), the field of the first channel of its first sensor group, the first component that the
-    example start of the run holds off its healthy level, the start whose levels the diagnosis example shows, with the child asset
+    example start of the run, a development start, holds off its healthy level, with the child asset
     on which a work order names it (aob_tool_contract.child_asset), what the profile examples show of the asset under its default
     configuration and the cycle length of its clock, the levels of the example start and the healthy levels, the development starts
     nearest the example start that the ranking example ranks after it (example_ranked, {component: level} each, which the driver
