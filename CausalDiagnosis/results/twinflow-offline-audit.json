@@ -1,0 +1,44 @@
+{
+  "scenarios": 19,
+  "samples": 684000,
+  "label_parity": true,
+  "event_endpoint_parity": true,
+  "cases": {
+    "training": 18,
+    "test": 200
+  },
+  "model_calls": 0,
+  "semantic_quality": null,
+  "official_metric_parity": null,
+  "chronological_sort_scenarios": 14,
+  "raw_endpoint_time_parity": true,
+  "valid": true,
+  "revision": "d8c623bbf3866b6edef4ef3f3b160229fd5c46f4",
+  "mcp_smoke": {
+    "passed": true,
+    "listed_tools": 5,
+    "model_calls": 0,
+    "synthetic_answer": true,
+    "semantic_quality": null
+  },
+  "cli_validation": {
+    "training": {
+      "selected": 18,
+      "validated": 18,
+      "errors": {},
+      "unsupported": {},
+      "valid": true,
+      "model_calls": 0,
+      "semantic_quality": null
+    },
+    "test": {
+      "selected": 200,
+      "validated": 200,
+      "errors": {},
+      "unsupported": {},
+      "valid": true,
+      "model_calls": 0,
+      "semantic_quality": null
+    }
+  }
+}

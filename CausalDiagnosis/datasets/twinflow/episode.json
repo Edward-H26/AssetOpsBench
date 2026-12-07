@@ -1,0 +1,6 @@
+{
+  "id": "twinflow",
+  "kind": "recorded_diagnosis",
+  "adapter": "CausalDiagnosis.frameworks.TwinFlow.episode_port:load",
+  "inputs": ["root"]
+}

@@ -22,6 +22,9 @@ class EpisodeDataset:
         module = importlib.import_module(self.adapter.partition(":")[0])
         origin = Path(module.__file__).resolve()
         paths = {self.folder / "episode.json", origin}
+        manifest = self.folder / "source.json"
+        if manifest.is_file():
+            paths.add(manifest)
         roots = {self.folder}
         if module.__package__:
             roots.add(origin.parent)

@@ -8,6 +8,14 @@ Each section states its rule for any asset and then gives the hydraulic rig as t
 
 ## Source
 
+Declared diagnosis datasets use a separate registry from the hydraulic asset
+below. See [the generalization plan](dataset-generalization-next.md) for scope
+and evidence gates.
+
+| Declared source | Official page | Verified download command from the repository root |
+| --- | --- | --- |
+| HSU TwinFlow, 19-scenario recorded diagnosis | [publisher repository](https://github.com/imb-hsu/twinflow) | `python -m CausalDiagnosis.datasets.twinflow.download_and_build --download` |
+
 An asset is added to the environment as a data file of recorded cycles, each with the condition level of every component, and an asset file that specifies the components, their levels, the channels and the rules. A combination assigns one level to each component. The stable cycles recorded under one combination form the block of that combination. The environment provides recorded blocks only, so every combination that an episode can reach needs a block.
 
 On the rig, the recordings are dataset 447 of the UCI Machine Learning Repository, Condition monitoring of hydraulic systems. The rig repeats a constant load cycle of 60 s and records 17 sensor channels and one row of condition labels per cycle. The labels set 4 components to known condition levels, the cooler, the valve, the pump and the accumulator, with 3, 4, 3 and 4 levels. All 144 combinations of the label grid have a block. The asset file `CausalDiagnosis/datasets/hyd_1/asset.json` contains these tables and the label keys under `records.label_keys`.

@@ -1,6 +1,6 @@
 # Declared episode datasets
 
-The shared entry runs registered maintenance QA and scripted cases through
+The shared entry runs registered maintenance QA, scripted cases and recorded diagnosis through
 `Causal_Diagnosis_Agent_next`. A dataset adds `episode.json` in its data descriptor folder and an execution
 adapter in its framework package. The registry and runner contain no dataset identifiers.
 An independent declaration is exercised through the same runner in the tests.
@@ -30,6 +30,12 @@ The first four parts have implementations and controls. A served-model pilot,
 official scripted-matcher parity, semantic judging, the existing recorded-run
 verifier and viewer integration, advice modules and surface bindings remain open.
 The work stays on one active branch; earlier branches preserve history.
+
+The [TwinFlow recorded diagnosis port](../frameworks/TwinFlow/README.md) adds
+an oracle-alert, read-only measurement task on the same driver. It is distinct
+from both recorded-level repair episodes and official TwinFlow DX scoring.
+[The dataset work plan](dataset-generalization-next.md) records source audits,
+current validation and the ADAPT/Tennessee Eastman acquisition gates.
 
 ## Registration
 

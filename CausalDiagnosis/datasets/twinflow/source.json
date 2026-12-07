@@ -1,0 +1,223 @@
+{
+  "repository": "https://github.com/imb-hsu/twinflow",
+  "revision": "d8c623bbf3866b6edef4ef3f3b160229fd5c46f4",
+  "scope": "all nine published training and ten published test scenarios, recorded diagnosis",
+  "files": [
+    {
+      "path": "README.md",
+      "sha256": "fa3188a9aec051aa2ee3816ee9287d9788fa3cdec9a8f63ab879314640a1eda6",
+      "bytes": 20693
+    },
+    {
+      "path": "LICENSE-DATA",
+      "sha256": "9e5f1b3c610b9c2da5c313bf81d577a7d1acec686bdb0384edefa6df0f90cd94",
+      "bytes": 18656
+    },
+    {
+      "path": "prior_knowledge/component_type_knowledge.json",
+      "sha256": "981981c1ef4e8c07832a93d0712080198a940d63cb749c07da806a0978450b29",
+      "bytes": 28281
+    },
+    {
+      "path": "prior_knowledge/structural_hierarchy.json",
+      "sha256": "755b88b8addaaed31fcb65bbb806900b583495f8db6c326c920e106d7d6041d6",
+      "bytes": 10870
+    },
+    {
+      "path": "scripts/evaluate_methods.py",
+      "sha256": "f1962bb47c54a4733c17b37650bf145e12c53deec8b449a58a6b876ac2f90417",
+      "bytes": 16416,
+      "local_path": "scripts/evaluate_methods.py.txt"
+    },
+    {
+      "path": "data/training/0_0pct_faults_rep_1/measurements.parquet",
+      "sha256": "1214e738e6db5a071cbb155cf44f47d1fcc659cd6a0edbc178f6929bc82fa402",
+      "bytes": 7146060
+    },
+    {
+      "path": "data/training/0_0pct_faults_rep_1/faults.parquet",
+      "sha256": "003416be2f2aa6d838c9c4ed715cbb2e7e81b10f603510da57dcbceac8b9c2a3",
+      "bytes": 1361695
+    },
+    {
+      "path": "data/training/1_0pct_faults_rep_1/measurements.parquet",
+      "sha256": "d197b018d6b44d8dfb9763593f3d52ad5ff8fec274a253d25d53fb76f9de845a",
+      "bytes": 6911677
+    },
+    {
+      "path": "data/training/1_0pct_faults_rep_1/faults.parquet",
+      "sha256": "beca7834e264516928655737ea32649e4e83f1c454e4c1b56047247d649eeef2",
+      "bytes": 1361695
+    },
+    {
+      "path": "data/training/10_0pct_faults_rep_1/measurements.parquet",
+      "sha256": "8c065e2a4b397fb4136790847a381d785493e44be589b7a6ee75214bdd15f06d",
+      "bytes": 7199080
+    },
+    {
+      "path": "data/training/10_0pct_faults_rep_1/faults.parquet",
+      "sha256": "7fe4d8a88c583d36fd277a8e5d86b30e71c76e99dcedf80aeb26a260a980ef13",
+      "bytes": 1361826
+    },
+    {
+      "path": "data/test/AMR_30pct_faults/measurements.parquet",
+      "sha256": "50ac44c7003108c09584bf9eab5ef7fdb94d21858453a108b3065a95c7b75c6d",
+      "bytes": 6246974
+    },
+    {
+      "path": "data/test/AMR_30pct_faults/faults.parquet",
+      "sha256": "203db485f3288288a9a0cf806eb376ec07d0934c3faba7e85db6efaa54c2c1af",
+      "bytes": 1361988
+    },
+    {
+      "path": "data/test/AMR_multi_2_30pct_faults/measurements.parquet",
+      "sha256": "902a6a65a9df456a2d0efb495554a4af2151205802f465396de193c640f5e416",
+      "bytes": 5642774
+    },
+    {
+      "path": "data/test/AMR_multi_2_30pct_faults/faults.parquet",
+      "sha256": "d15007c155f0917b112c00bb54218ee03ea1afc8970fd244ff62d5cf231106ae",
+      "bytes": 1362312
+    },
+    {
+      "path": "data/training/0_0pct_faults_rep_2/measurements.parquet",
+      "sha256": "32f6af8a85fb6cec8737625c1b30689b06a6129bbbdc006a12801a88bf2db7c1",
+      "bytes": 7217623
+    },
+    {
+      "path": "data/training/0_0pct_faults_rep_2/faults.parquet",
+      "sha256": "003416be2f2aa6d838c9c4ed715cbb2e7e81b10f603510da57dcbceac8b9c2a3",
+      "bytes": 1361695
+    },
+    {
+      "path": "data/training/0_0pct_faults_rep_3/measurements.parquet",
+      "sha256": "9bf147fe5ae851cb84b977e19e618cdbbc9151a28044b2bd1906c253ff64cda9",
+      "bytes": 7007596
+    },
+    {
+      "path": "data/training/0_0pct_faults_rep_3/faults.parquet",
+      "sha256": "d9457d364d03f93145649936e7706abcccff6ea1af7abc9c328c2c91788a0957",
+      "bytes": 1361695
+    },
+    {
+      "path": "data/training/1_0pct_faults_rep_2/measurements.parquet",
+      "sha256": "9a538d02855d0b68deed40b06f9d2540b95903a2db6acab7990a7740818be8e6",
+      "bytes": 7138204
+    },
+    {
+      "path": "data/training/1_0pct_faults_rep_2/faults.parquet",
+      "sha256": "288c0325e892219473de33a38f7473dfa4bc615cb73b1e00352a46aeeca595a6",
+      "bytes": 1361709
+    },
+    {
+      "path": "data/training/1_0pct_faults_rep_3/measurements.parquet",
+      "sha256": "21d2f73a742013f1f340ae6bcd7a7592f8d9ba9e0d92e1260387bd9e728a63f1",
+      "bytes": 7207272
+    },
+    {
+      "path": "data/training/1_0pct_faults_rep_3/faults.parquet",
+      "sha256": "bafb211bb915b234729bee13608cb1d47063c0e295879b60e9c23fc94062d75a",
+      "bytes": 1361695
+    },
+    {
+      "path": "data/training/10_0pct_faults_rep_2/measurements.parquet",
+      "sha256": "697fe7d530aa86b51952b73f817a043048c0bfc9ec5058a8341aa24e56e212dd",
+      "bytes": 6047705
+    },
+    {
+      "path": "data/training/10_0pct_faults_rep_2/faults.parquet",
+      "sha256": "e3aeadd25e8e050be0224786bb907bd54b1c684af835d3478ce567407c6ea989",
+      "bytes": 1361718
+    },
+    {
+      "path": "data/training/10_0pct_faults_rep_3/measurements.parquet",
+      "sha256": "31739161ca06a0229ed387ee12823b4ccdcf7f1a41a96b5bdfcaf382bf654f57",
+      "bytes": 7147628
+    },
+    {
+      "path": "data/training/10_0pct_faults_rep_3/faults.parquet",
+      "sha256": "9ef60e79e3141fa44bcc7be945f1de69c083d5fbdcabcfbb6d2e85c6e18fc60f",
+      "bytes": 1361783
+    },
+    {
+      "path": "data/test/PAR_30pct_faults/measurements.parquet",
+      "sha256": "976ada9dbea5625723c2fffd0aa12a1a48977789382d2d2b1c3efe48de63c81a",
+      "bytes": 6683498
+    },
+    {
+      "path": "data/test/PAR_30pct_faults/faults.parquet",
+      "sha256": "f89c98e34442740fb49b8abf3499f1c786cdfa4109e7484a4284eaf7cea6ddae",
+      "bytes": 1361920
+    },
+    {
+      "path": "data/test/PAR_multi_2_30pct_faults/measurements.parquet",
+      "sha256": "1a866952fa4a7fc4e92c128cbb0cba2d2cef8f41539d0b76d34dfd3991dae31e",
+      "bytes": 6543511
+    },
+    {
+      "path": "data/test/PAR_multi_2_30pct_faults/faults.parquet",
+      "sha256": "4e957e5b47ed8504346dd9d399ef41ddb92ec15f416d6f77d4fa18a5227e3c5d",
+      "bytes": 1362246
+    },
+    {
+      "path": "data/test/VZ_30pct_faults/measurements.parquet",
+      "sha256": "0bb59704c305d668969b79d5f1f9806eeb2f16a8c7a8dfc2f1733094936689b4",
+      "bytes": 6705652
+    },
+    {
+      "path": "data/test/VZ_30pct_faults/faults.parquet",
+      "sha256": "a20976fff3e8a79d70cf38c9391567f89ff773ec310c96f584b4461be88058f6",
+      "bytes": 1361941
+    },
+    {
+      "path": "data/test/VZ_multi_2_30pct_faults/measurements.parquet",
+      "sha256": "46990ce7ae9be029bba34a630d81fb22efee1d53ce66738134897f4616693784",
+      "bytes": 6586102
+    },
+    {
+      "path": "data/test/VZ_multi_2_30pct_faults/faults.parquet",
+      "sha256": "0d3b23aebefae33f7c811257fba74a66149b3bcfc3e5fa3277f7adc4aee52b06",
+      "bytes": 1362215
+    },
+    {
+      "path": "data/test/WA_30pct_faults/measurements.parquet",
+      "sha256": "d00274fc2665048454360a0e6feb6e92a686cc22418c9b1878e481acffdcb48c",
+      "bytes": 6769443
+    },
+    {
+      "path": "data/test/WA_30pct_faults/faults.parquet",
+      "sha256": "e9ace7ea31e65dfb021b00884380360cd0fb3fac27adbfc62881107c42f9c63b",
+      "bytes": 1361754
+    },
+    {
+      "path": "data/test/WA_multi_2_30pct_faults/measurements.parquet",
+      "sha256": "e29f4fbda96033f428843e5fa2b4962be0d73f7dc1021a574a0f6d3529334baf",
+      "bytes": 6514360
+    },
+    {
+      "path": "data/test/WA_multi_2_30pct_faults/faults.parquet",
+      "sha256": "cdf9663ca258fb851c0e41a7bb3bf4d58d22f1b74c123f77c76ad113ceaa5fda",
+      "bytes": 1361775
+    },
+    {
+      "path": "data/test/WE_30pct_faults/measurements.parquet",
+      "sha256": "518e31dc8038b24aec05d28b533c712e2bdcc63eacd9181208e999a186e4e88d",
+      "bytes": 7729722
+    },
+    {
+      "path": "data/test/WE_30pct_faults/faults.parquet",
+      "sha256": "d7275866273e52eab3a2a31eecb43f7fddbce7e7c69b98d8cbc8face59aa81cf",
+      "bytes": 1361772
+    },
+    {
+      "path": "data/test/WE_multi_2_30pct_faults/measurements.parquet",
+      "sha256": "8a5840e949d113099ac3ea756ebfdd83ccc034d69fc5ee98b3c917da6e4bf1c5",
+      "bytes": 6510936
+    },
+    {
+      "path": "data/test/WE_multi_2_30pct_faults/faults.parquet",
+      "sha256": "57c8194f97148459aa1842d2fc5b41d8b41a50feef6a699e5fa5ba073226f99c",
+      "bytes": 1361767
+    }
+  ]
+}
