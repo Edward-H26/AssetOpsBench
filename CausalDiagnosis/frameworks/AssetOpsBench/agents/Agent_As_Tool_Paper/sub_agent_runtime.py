@@ -12,7 +12,6 @@ from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.text_co
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.ReActXen.agents.react.agents import STOPPED_REVIEW
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.metering_receipts import ended, split_receipt
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.aob_tool_contract import ORDER_WORK_TYPE, child_asset
-from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.in_memory_couchdb import SOURCE_AGENTS
 from CausalDiagnosis.datasets.dataset_loader.profile_registry import get_profile
 
 
@@ -101,6 +100,12 @@ def ranking_text(answer):
                      f"evidence_ids {json.dumps(candidate.get('evidence_ids') or [])}")
     return "\n".join(lines)
 
+
+
+def order_arguments(component, asset_num, site):
+    """The arguments of generate_work_order for the repair of one component, as a request of the WOAgent gives them (order_text)."""
+    return {"description": f"Repair the {component}", "asset_num": asset_num, "site_id": site, "priority": 2,
+            "work_type": ORDER_WORK_TYPE}
 
 class Runtime:
     """What the agents' thread reaches: the MCP sessions on the run's event loop, the route, the records."""
@@ -366,12 +371,15 @@ class Runtime:
         if not missing:
             return (f"The diagnosis recorded in this episode names {len(faulty)} faulty component(s), and each has an accepted work "
                     f"order already ({', '.join(ordered)}), so no further work order is needed.")
-        orders = "; ".join(f"the {c} at level {levels[c]}: asset_num {child_asset(self.example_asset, c)}" for c in missing)
+        # each order as the exact arguments of its call: a sentence that listed the fields beside the source agents was copied
+        # whole into work_type ("CM, aob_source.agent=iot"), which the environment refuses, and the order was sent again
+        orders = "; ".join(f"the {c} at level {levels[c]}: asset_num {child_asset(self.example_asset, c)}, Action Input "
+                           f"{json.dumps(order_arguments(c, child_asset(self.example_asset, c), site))}" for c in missing)
         done = f" The {', '.join(ordered)} has an accepted order already." if ordered else ""
         return (f"The diagnosis recorded in this episode names {len(faulty)} faulty component(s), and {len(missing)} of them still "
-                f"need(s) an order: {orders}.{done} Order one repair for each of them and for no other component, with "
-                f"generate_work_order and site_id {site}, work_type {ORDER_WORK_TYPE}, priority 2 and an empty wonum; "
-                f"aob_source.agent, where given, is one of {', '.join(SOURCE_AGENTS)}.")
+                f"need(s) an order: {orders}.{done} Order one repair for each of them and for no other component: call "
+                f"generate_work_order once per component with exactly the Action Input given for it, every value as it stands, "
+                f"work_type {ORDER_WORK_TYPE} alone.")
 
     def finish_refusal(self):
         """The answer of the runtime to a call of finish while a component that the recorded diagnosis names faulty has no accepted

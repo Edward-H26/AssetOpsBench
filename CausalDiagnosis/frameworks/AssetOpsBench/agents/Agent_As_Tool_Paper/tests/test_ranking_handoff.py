@@ -155,7 +155,10 @@ def test_a_request_of_the_wo_agent_carries_the_orders_of_the_recorded_diagnosis_
     assert request.startswith("Order the repairs.\n\n") and "1 faulty component(s)" in request
     assert f"the {faulty} at level {off}: asset_num {child_asset(DEFAULT_ASSET, faulty)}" in request
     assert all(child_asset(DEFAULT_ASSET, c) not in request for c in healthy)
-    assert f"site_id {profile.text['fallback']['site']}, work_type CM" in request and "wo, human" in request
+    arguments = {"description": f"Repair the {faulty}", "asset_num": child_asset(DEFAULT_ASSET, faulty),
+                 "site_id": profile.text['fallback']['site'], "priority": 2, "work_type": "CM"}
+    assert f"Action Input {json.dumps(arguments)}" in request and "work_type CM alone" in request
+    assert "aob_source" not in request  # the sentence that was copied into work_type
 
 
 def test_a_diagnosis_at_the_healthy_levels_asks_for_no_order():
