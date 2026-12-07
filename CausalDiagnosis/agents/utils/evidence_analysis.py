@@ -48,7 +48,8 @@ def summarize_table(observation):
             result.update(transitions=sum(left != right for left, right in adjacent) if adjacent else None,
                           adjacent_observed_pairs=len(adjacent))
         columns[column] = result
-    result = {"evidence_id": checked["id"], "coverage": copy.deepcopy(checked["coverage"]), "columns": columns}
+    result = {"evidence_id": checked["id"], "coverage": copy.deepcopy(checked["coverage"]),
+              "times": copy.deepcopy(payload["times"]), "columns": columns}
     return {"id": _identity("summary", result), **result}
 
 

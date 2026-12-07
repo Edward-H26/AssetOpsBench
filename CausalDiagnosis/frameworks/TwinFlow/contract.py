@@ -91,7 +91,9 @@ def declaration(*, analysis_tools=True):
             ToolRow("submit_answer", "twinflow", "task", write="answer", commits=True,
                     ends=True, after=("read_measurements",), requires_observation=True, candidate=("answer",))]
     if analysis_tools:
-        rows.extend([ToolRow("summarize_evidence", "twinflow", "knowledge", after=("read_measurements",)),
+        rows.extend([ToolRow("plan_evidence", "twinflow", "knowledge", after=("get_task",)),
+                     ToolRow("check_planned_hypotheses", "twinflow", "knowledge", after=("plan_evidence", "read_measurements")),
+                     ToolRow("summarize_evidence", "twinflow", "knowledge", after=("read_measurements",)),
                      ToolRow("check_hypotheses", "twinflow", "knowledge", after=("read_measurements",))])
     return Declaration("twinflow", "recorded_diagnosis", None,
                        Vocabulary("recorded diagnosis", "diagnosis",

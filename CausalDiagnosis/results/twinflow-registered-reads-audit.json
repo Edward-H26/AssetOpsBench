@@ -1,0 +1,39 @@
+{
+  "format": "development_evidence_audit",
+  "selected": 5,
+  "checked": 5,
+  "registered_plans": 5,
+  "suggested_reads_followed": 5,
+  "window_mismatch_controls": 5,
+  "hypotheses_checked": 10,
+  "verdicts": {
+    "consistent": 5,
+    "contradicted": 5,
+    "undetermined": 0
+  },
+  "model_calls": 0,
+  "synthetic_submission": true,
+  "hypothesis_checks_use_reference_labels": false,
+  "semantic_quality": null,
+  "publication": "aggregate_only",
+  "valid": true,
+  "source_revision": "d8c623bbf3866b6edef4ef3f3b160229fd5c46f4",
+  "purpose": "interface and summary checks only, not diagnosis effectiveness",
+  "paired_preparation": {
+    "selected": 5,
+    "subset": "dev",
+    "variants": [
+      "raw_only",
+      "hypothesis_tools"
+    ],
+    "max_turns_per_case": 8,
+    "model_runs": "not_run",
+    "diagnosis_scores": null
+  },
+  "regression": {
+    "passed": 280,
+    "hydraulic_recording_fixtures": "disabled",
+    "served_model": false,
+    "paired_failure_controls": "synthetic tests passed"
+  }
+}

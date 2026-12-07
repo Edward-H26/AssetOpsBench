@@ -69,9 +69,11 @@ The evaluator loads fault labels. The MCP launcher loads only a generated
 the public task. It receives no raw input path, labels, expected answers or
 scenario action schedule. This is an API information boundary, not an OS sandbox
 against arbitrary filesystem access. Tools are `get_task`, `list_signals`,
-`read_knowledge`, `read_measurements`, `summarize_evidence`, `check_hypotheses`
-and `submit_answer`. Analysis tools operate on already read evidence and expose
-no reference labels. Reads do not advance
+`read_knowledge`, `read_measurements`, `plan_evidence`,
+`check_planned_hypotheses`, `summarize_evidence`, `check_hypotheses` and
+`submit_answer`. Plans register predictions for unread fields and suggest reads
+from logical candidate differences. Analysis operates on already read evidence
+and exposes no reference labels. Reads do not advance
 time. The last tool requires an answered measurement read and accepts any
 structurally valid answer independently of correctness. No correctness signal
 is sent back to the agent. The run's explicit model request limit bounds work;

@@ -212,4 +212,7 @@ The next dependency now has [deterministic evidence summaries, explicit
 prediction checks and a paired development runner](hypothesis-evidence-pilot.md).
 Their model-free checks exercise served evidence, not root-cause quality. The
 paired protocol compares analysis-tool availability on the same development
-windows; an isolated adaptive signal-selection policy remains future work.
+windows. A logical read planner now ranks candidate-separating fields from
+pre-registered predictions and checks exact-window evidence. The paired runner
+also recovers failed-variant request records and preserves missing score pairs.
+Model validation of physically useful predictions and read choices remains open.

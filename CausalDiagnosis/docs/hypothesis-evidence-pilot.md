@@ -30,6 +30,41 @@ They cannot satisfy the measurement-before-submission rule on their own. They
 receive no expected fault labels and return no diagnosis score or confidence.
 The source ID remains available for citations in later planning turns.
 
+## Registered predictions and distinguishing reads
+
+`plan_evidence` registers at least two candidate hypotheses before any of their
+claimed fields have been read in the episode. Each candidate supplies
+`candidate_id`, a nonempty `rationale` and a nonempty list of predictions. The
+rationale should connect public system knowledge to expected signal behavior;
+the tool does not certify that physical explanation. A prediction has `field`,
+`metric`, `operator` and `value`, without an evidence ID because the read has not
+happened yet. `last_rows` fixes the requested window.
+
+The returned immutable plan ID covers the candidates, predictions, source,
+units and exact time grid. The tool ranks fields by the number of candidate
+pairs with provably disjoint predicates on the same metric. Strict numeric
+boundaries, equality and categorical alternatives are handled explicitly.
+Overlapping predictions get no separation credit, and candidate pairs with no
+proved separator are listed separately. Internally contradictory candidate
+predictions are refused. This rule inspects no reading values and estimates no
+information gain, fault probability or expected diagnosis accuracy.
+
+Read a suggested field using the returned `last_rows`, retain its evidence ID,
+then call `check_planned_hypotheses(plan_id, evidence_ids)`. That call binds the
+unchanged predictions to evidence from the exact source, unit and time grid.
+Matching only the first/last timestamp and sample count is insufficient.
+Unread fields, other windows and missing metrics remain undetermined. Registering
+new predictions for an already read field is refused, while existing plan IDs
+remain usable. Planning alone does not count as an observation and cannot
+satisfy the submission prerequisite.
+
+Candidates may represent single or multiple-fault explanations. The tool does
+not force one winning cause: several candidates may be consistent, none may be
+consistent, and a bad physical prediction can be contradicted even when its
+proposed cause is real. The model must distinguish revising a prediction from
+rejecting a root cause. The original `check_hypotheses` remains available for
+exploratory checks, but those checks have no pre-read registration guarantee.
+
 ## Example interaction
 
 After reading a measurement selection, retain its returned evidence ID. A
@@ -74,9 +109,11 @@ python -m CausalDiagnosis twinflow evidence-audit \
 ```
 
 Use a new output folder. The audit selects the fixed development partition,
-starts actual MCP subprocesses, refuses an unread source ID, reads a fixed
-public signal selection and checks complementary net-change predictions against
-the served values. It submits an invented empty diagnosis only to close each
+starts actual MCP subprocesses, registers fixed complementary control
+predictions for an unread public field, follows the suggested read, and checks
+the predictions against served values. Wrong-window evidence must remain
+undetermined, and late registration of observed fields is refused. It submits
+an invented empty diagnosis only to close each
 smoke episode; it evaluates no diagnosis quality. The alert windows still come
 from the existing source-labelled episode construction. Only the prediction
 checks are independent of reference labels.
@@ -86,12 +123,15 @@ Raw evidence and transcripts stay in the ignored run folder. Only
 remain available through the separate `twinflow audit` command.
 The [saved aggregate check](../results/twinflow-hypothesis-tools-audit.json)
 also distinguishes protocol preparation from model evaluation.
+The [registered-read aggregate](../results/twinflow-registered-reads-audit.json)
+adds pre-read registration, suggested-read and wrong-window controls.
 
 ## Paired model experiment
 
 The experiment compares `raw_only`, with the existing read/submit tools, against
-`hypothesis_tools`, which additionally exposes the summary and prediction-check
-tools. Both use identical development case IDs, source knowledge, measurement
+`hypothesis_tools`, which additionally exposes summaries, prediction checks,
+registered prediction plans and planned-evidence checks. Both use identical
+development case IDs, source knowledge, measurement
 windows, model parameters and per-case model-request limits. Raw readings remain
 available in both groups. This isolates availability of the analysis tools; it
 does not isolate a fixed versus adaptive signal-selection policy.
@@ -124,10 +164,18 @@ The example cap is per case and per variant, not a global API-call allowance.
 The variant order is fixed and the client does not promise deterministic model
 outputs. Repeat/order controls can be added before a formal statistical claim.
 The shared driver preserves each selected denominator and distinguishes
-completion from correctness. The paired aggregate retains expected variants and
-a failure status if a later variant fails; partial run evidence stays local.
+completion from correctness. The paired aggregate recovers both variants from
+their persisted run records, including requests from an unfinished episode that
+has no final score row yet. Request records and episode counters are combined
+without double counting. Missing or damaged records set `model_calls_complete`
+false; `model_calls` is then only an observed lower bound, not a billing total.
+Both expected groups and their selected denominators remain visible if a later
+variant fails. Collection errors are reported by type without publishing raw
+error text, and do not replace the original run error.
 `comparison.json` contains aggregate summaries, while each variant retains its
-own source identity, model calls and run records.
+own source identity, model calls and run records. `paired_metrics` reports the
+assisted-minus-raw difference only where both scores exist, with the remaining
+selected pairs explicitly missing. Null scores are never converted to zero.
 
 The next experiment should inspect whether candidates make useful, distinct
 predictions and whether those predictions motivate informative reads. Tool

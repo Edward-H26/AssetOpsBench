@@ -60,9 +60,13 @@ implemented. Each summary cites the underlying evidence and preserves units;
 neither tool invents normal ranges or calls a trend causal. A paired development
 runner compares tool availability with the same cases and model-call limits.
 See [the evidence pilot](hypothesis-evidence-pilot.md) for semantics, controls and
-commands. Choosing informative signals remains a model-policy question. Fit any
-later statistical reference on training data alone and use development data for
-selection.
+commands. A shared logical read planner now ranks available fields by candidate
+pairs with incompatible supplied predictions, without inspecting measurements.
+The adapter registers those predictions before their fields are read and binds
+later checks to an immutable plan and exact time grid. This supplies a read
+selection rule, but the physical quality of the model's predictions remains a
+model-policy question. Fit any later statistical reference on training data
+alone and use development data for selection.
 
 ### Task capabilities and uncertainty
 
