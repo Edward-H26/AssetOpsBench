@@ -55,12 +55,13 @@ class MetaAgentRunner:
         temperature: None for the paper's 0.0 on every call, or the temperature of a sampling run.
         log_path: where ReActXen's printout goes, and nothing is kept without it.
         on_idle: the driver's no_call entry for a supervisor step whose subtree made no counted call (Runtime.iteration_end).
-        example_start: ``{component: level}``, the registered example start that the diagnosis example of the task tools
-            shows, which a run whose servers list the diagnosis tool needs (examples.diagnosis_example).
+        example_start: ``{component: level}``, the registered example start of the run, from which a run whose servers
+            list the CausalDiagnosis MCP writes its McpRow, which such a run needs (sub_agent_registry.mcp_row).
         example_asset: the asset of the run, which the examples of the CausalDiagnosisAgent show on a run whose servers list the
             CausalDiagnosis MCP, which such a run needs (sub_agent_registry.mcp_row, row_for).
-        example_ranked: the development starts nearest the example start, ``{component: level}`` each, which the ranking example ranks
-            after it on a run whose servers list the CausalDiagnosis MCP, which such a run needs (sub_agent_registry.mcp_row).
+        example_ranked: the development starts nearest the example start, ``{component: level}`` each, which the candidates of the
+            estimate example hold after it on a run whose servers list the CausalDiagnosis MCP, which such a run needs
+            (sub_agent_registry.mcp_row).
 
     ``calls`` holds one record per model call and ``trajectory`` one per MCP call, both filled while the run goes, so a
     run that raised leaves them for the driver.

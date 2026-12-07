@@ -212,9 +212,8 @@ def test_the_ratio_compares_the_belief_now_with_the_same_fits_replayed_without_t
 
 
 def test_a_verification_builds_the_fits_of_the_belief_as_often_as_a_ranking_on_the_same_evidence_does(episode, monkeypatch):
-    """The belief before the readings is a replay of the fits built for the released evidence, so the ratio adds no build and no pad:
-    the builds of a verification are those of a ranking on the same evidence, the reference build and the build for the readings
-    released."""
+    """The belief before the readings is a replay of the fits built for the released evidence, so the ratio adds no build: the
+    builds of a verification are those of a ranking on the same evidence."""
     builds = []
     timed_build = CausalTools._timed_build
 
@@ -229,7 +228,7 @@ def test_a_verification_builds_the_fits_of_the_belief_as_often_as_a_ranking_on_t
     verification = list(builds)
     builds.clear()
     tools_for(episode).rank_root_causes(3)
-    assert verification == builds and len(builds) == 2
+    assert verification == builds
 
 
 def test_a_repair_whose_verdict_and_mass_confirm_is_refused_by_the_ratio_alone_when_the_readings_favor_its_strongest_rival(episode, monkeypatch):

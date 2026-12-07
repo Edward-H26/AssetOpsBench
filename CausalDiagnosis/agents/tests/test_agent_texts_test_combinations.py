@@ -17,12 +17,11 @@ the driver records (agent_runs.diagnosis_example):
   AssetOpsBench rows at every guidance level.
 
 They are rendered for every registered asset whose recordings are the data of this run and for the tiny asset of the asset tests on
-its written recordings. No combination they name is a start of the test set (starts_of_test_set). The search is not blind: the
-texts of a row without the CausalDiagnosis MCP name the example start, which the diagnosis example shows, and those of a row with it
-also name the development starts that the ranking ranks after it. A control writes the ranking with candidates of the example
-start's and the healthy levels alone, the example start with each of its first two faulty components at its healthy level, and
-finds every start of the test set among them. A scripted episode of each port on a row with the CausalDiagnosis MCP shows that no
-prompt sent to the model names one either, and the scenario texts of AssetOpsBench are read where the fetched file is.
+its written recordings. No combination they name is a start of the test set (starts_of_test_set), and the texts of both ports, on a
+row without and with the CausalDiagnosis MCP, name no combination of the asset. The search is not blind: the example start written
+into the diagnosis example in place of the made-up chiller's is found. A scripted episode of each port on a row with the
+CausalDiagnosis MCP shows that no prompt sent to the model names a start of the test set or a start that the driver records, and
+the scenario texts of AssetOpsBench are read where the fetched file is.
 
 Not fixed text, so not read here: what a model or a tool writes in an episode (a tool answer, the board of the CausalDiagnosis
 agent, a task block that a training loop wrote), which the scripted episodes read where a prompt holds it. The general agent
@@ -235,45 +234,34 @@ def _named_in(texts, asset):
 
 
 def _shown(record, asset):
-    """The example start and the development starts ranked after it, as tuples in the order of the components."""
+    """The example start and the development starts nearest it that the driver records, as tuples in the order of the components."""
     return [tuple(combination[c] for c in asset["components"]) for combination in (record["levels"], *record["ranked"])]
 
 
 def test_no_fixed_text_of_an_agent_design_names_a_start_of_the_test_set(assets):
     for asset, cycles, blocks in assets:
-        record, texts, by_row = fixed_texts(asset, cycles, blocks)
+        _record, texts, by_row = fixed_texts(asset, cycles, blocks)
         named = _named_in(texts, asset)
         test = set(starts_of_test_set(get_profile(asset["asset_id"]), set(blocks)))
         assert test and not named & test, (asset["asset_id"], sorted(named & test))
-        start, *ranked = _shown(record, asset)
-        assert start in _named_in(by_row[False], asset), asset["asset_id"]  # the search is not blind
-        assert {start, *ranked} <= _named_in(by_row[True], asset), (asset["asset_id"], start, ranked, sorted(named))
+        assert not _named_in(by_row[False], asset), (asset["asset_id"], sorted(_named_in(by_row[False], asset)))
+        assert not _named_in(by_row[True], asset), (asset["asset_id"], sorted(_named_in(by_row[True], asset)))
 
 
-def _start_and_healthy_candidates(row):
-    """Candidates of the ranking example made of the example start's and the healthy levels alone: the example start, then the start
-    with each of its first two faulty components at its healthy level."""
-    start, healthy = dict(row.levels), dict(row.healthy)
-    faulty = [c for c in row.components if start[c] != healthy[c]]
-    return [start, *({**start, c: healthy[c]} for c in faulty[:2])]
-
-
-def test_control_candidates_of_the_start_and_the_healthy_levels_alone_are_found_among_the_starts_of_the_test_set(assets, monkeypatch):
-    """The search of the test above on a ranking whose candidates are those of _start_and_healthy_candidates: every start of the test
-    set among them is found, and on at least one asset there is one."""
+@pytest.mark.parametrize("mcp", [False, True], ids=["without_mcp", "with_mcp"])
+def test_no_example_of_a_port_names_a_combination_of_the_asset(assets, mcp):
+    """No text of either paper-era port names a combination of the asset (port_texts), for every asset of this module. The search
+    is not blind: the example start written into the diagnosis example in place of the made-up chiller's is found."""
     from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import in_context_examples as examples
 
-    monkeypatch.setattr(examples, "_candidates", _start_and_healthy_candidates)
-    caught = {}
+    made_up = dict(examples.MADE_UP_ROW.levels)
+    shown = examples.diagnosis_example([*made_up, "evidence_ids"], made_up)
     for asset, cycles, blocks in assets:
-        record, texts, _by_row = fixed_texts(asset, cycles, blocks)
-        row = SimpleNamespace(levels=tuple(record["levels"].items()), healthy=tuple(get_profile(asset["asset_id"]).healthy.items()),
-                              components=asset["components"])
-        candidates = {tuple(c[k] for k in asset["components"]) for c in _start_and_healthy_candidates(row)}
-        test = set(starts_of_test_set(get_profile(asset["asset_id"]), set(blocks)))
-        caught[asset["asset_id"]] = candidates & test
-        assert candidates & test <= _named_in(texts, asset), asset["asset_id"]
-    assert any(caught.values()), caught
+        record, _texts, by_row = fixed_texts(asset, cycles, blocks)
+        assert not _named_in(by_row[mcp], asset), (asset["asset_id"], sorted(_named_in(by_row[mcp], asset)))
+        start = record["levels"]
+        planted = [text.replace(shown, examples.diagnosis_example([*start, "evidence_ids"], start)) for text in by_row[mcp] if shown in text]
+        assert planted and _shown(record, asset)[0] in _named_in(planted, asset), asset["asset_id"]
 
 
 def _fewest_outside_cover(profile, recorded, most):
@@ -293,9 +281,10 @@ def _fewest_outside_cover(profile, recorded, most):
 
 def test_a_row_with_the_mcp_is_refused_by_name_where_the_example_start_has_too_few_other_development_starts(assets):
     """An asset whose recordings are cut to the combinations its fault rule allows and the fewest others that hold every faulty
-    level, where those are at most as many as the ranking ranks after the example start: its development starts are those others,
-    the driver records the fewer that there are besides the example start, a row with the CausalDiagnosis MCP is refused by name
-    before any model call (Runtime.prepare), and a row without it, whose texts show no ranking, is not."""
+    level, where those are at most as many as the candidates of the estimate example hold after the example start: its
+    development starts are those others, the driver records the fewer that there are besides the example start, a row with the
+    CausalDiagnosis MCP is refused by name before any model call (Runtime.prepare), and a row without it, which writes no
+    candidates, is not."""
     from CausalDiagnosis.datasets.splits.development_split import development_starts, faulty_levels
     from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import SURFACES
     from CausalDiagnosis.frameworks.AssetOpsBench.agents import agent_runs
@@ -332,8 +321,8 @@ def test_a_row_with_the_mcp_is_refused_by_name_where_the_example_start_has_too_f
 @pytest.mark.parametrize("agent", ["agent_as_tool", "plan_execute"])
 def test_no_prompt_of_a_scripted_episode_of_a_port_with_the_mcp_names_a_start_of_the_test_set(world, tmp_path, monkeypatch, agent):
     """One scripted episode of the port on a row with the CausalDiagnosis MCP through the driver, in which the supervisor or the
-    plan asks every sub-agent once and the TaskAgent last, which ends the task: every prompt that reaches the model, on the asset
-    of the base preset."""
+    plan asks every sub-agent once and the TaskAgent last, which ends the task: no prompt that reaches the model, on the asset of
+    the base preset, names a start of the test set, the example start or a development start that the driver records after it."""
     from CausalDiagnosis.experiments.episode_runners.run_configuration import load_config
     from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import SURFACES
     from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import sub_agent_registry
@@ -362,7 +351,7 @@ def test_no_prompt_of_a_scripted_episode_of_a_port_with_the_mcp_names_a_start_of
     test = set(starts_of_test_set(get_profile(asset["asset_id"]), set(blocks)))
     assert rows[0]["error"] == "" and rows[0]["end_reason"] == "finish" and len(ep.completions()) == len(script), rows[0]
     assert not named & test, sorted(named & test)
-    assert set(_shown(record, asset)) <= named, (_shown(record, asset), sorted(named))
+    assert not set(_shown(record, asset)) & named, (_shown(record, asset), sorted(named))
 
 
 def test_no_scenario_text_of_assetopsbench_names_a_start_of_the_test_set(world):

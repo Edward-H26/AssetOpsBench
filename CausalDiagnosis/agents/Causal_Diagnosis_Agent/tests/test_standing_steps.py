@@ -525,11 +525,15 @@ class EpisodePlanner(ScriptedPlanner):
 
 def _shape(name):
     """The planner of a shape: reread (with the server) reads the last group, then every plan reads it again ahead of the
-    commitment, the repairs and the end; restate and restate_first (without the server) read and diagnose, then every plan
-    restates the extent, the read and the diagnosis, or the diagnosis alone, ahead of the repairs and the end."""
+    commitment, the repairs and the end; restate and restate_first (without the server) read, then read and diagnose in a plan
+    written after that reading, then every plan restates the extent, the read and the diagnosis, or the diagnosis alone, ahead of
+    the repairs and the end."""
     server = name == "reread"
 
     def plans(prompt, call):
+        if not server and call == 1:  # without the server a diagnosis is planned once the board holds a reading
+            return plan_json([_read(prompt)])
+        call -= 0 if server else 1
         acts, candidate = _acts(prompt, server)
         first = [_read(prompt)] + ([] if server else acts[:1])
         steps = (first if call == 1 else [_read(prompt), *acts] if name == "reread"

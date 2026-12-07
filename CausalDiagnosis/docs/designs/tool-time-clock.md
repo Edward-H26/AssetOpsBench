@@ -8,7 +8,7 @@ Base: the main branch as of this page. Every path and name below was checked on 
 
 In the clock mode that charges the agent's thinking by wall time (`generation_time`), the wall time spent inside calls to tools outside the environment, the tools of the CausalDiagnosis MCP among them, no longer counts as thinking, on every row and for every agent design, by one rule. Model generation inside such a call stays charged.
 
-Two reasons. The CausalDiagnosis MCP pads every rebuild of its belief to the time of its slowest build, so that call time reveals nothing; charged as thinking, that padded time would charge the rows with the MCP alone and confound the contrast with and without the MCP. And the thinking charge should be the model's own time, as the `generated_tokens` mode already is, independent of the load of the machine.
+Two reasons. The CausalDiagnosis MCP padded every rebuild of its belief to the time of its slowest build, so that call time revealed nothing; charged as thinking, that padded time would have charged the rows with the MCP alone and confounded the contrast with and without the MCP. And the thinking charge should be the model's own time, as the `generated_tokens` mode already is, independent of the load of the machine.
 
 ## 2. The clock today, which the change extends
 
@@ -86,7 +86,7 @@ All three designs and the follower are sequential at this point: no model reques
 
 **The wall limit does not move.** The wall limit of an episode stays the wall budget of the agent with its tools, as for failed model attempts today. The deadline is read again at every expiry; an open outside span that moved the deadline would push back the deadline of its own call as fast as time passes, so a call that never answers would never be given up.
 
-**The padding of the MCP stays in this change.** After the change no text that a model reads carries the duration of an outside call on any clocked row, so the padding defends against a reader of wall time that no design has today and costs wall time alone. Its removal, with its margin, is a later change of its own, together with a check that no text an agent reads carries the time of an outside call.
+**The padding of the MCP stays in this change.** After the change no text that a model reads carries the duration of an outside call on any clocked row, so the padding defends against a reader of wall time that no design has today and costs wall time alone. Its removal, with its margin, is a later change of its own, together with a check that no text an agent reads carries the time of an outside call. That removal has since landed with its check: the server builds the fits of its belief once per sequence of served blocks and never sleeps, and `CausalDiagnosis/experiments/episode_runners/tests/test_outside_calls_driver.py` (`-k wall_time`) checks that no model request of a played episode carries the time of an outside call.
 
 ## 6. What stays the same
 

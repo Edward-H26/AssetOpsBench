@@ -223,7 +223,7 @@ def refusal(asset_id, agent, mcp):
     """A pattern of the message with which a row of the asset stops at launch, or None for a row that plays. For a row with the MCP
     it is the answer of the one place where the driver decides how such a row gets its models (run_episodes.diagnostics_models,
     which test_a_row_with_the_mcp_reads_the_models_of_its_asset pins), and for a paper-era design the refusal of an asset whose
-    recordings admit no development split, from which the example start of its prompt is drawn."""
+    recordings admit no development split, from which its example start is drawn."""
     facts, _cycles, blocks = run_configuration.load_world(None, asset_id)
     if mcp:
         try:

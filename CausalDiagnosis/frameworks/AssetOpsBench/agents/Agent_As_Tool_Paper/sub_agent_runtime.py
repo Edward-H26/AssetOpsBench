@@ -8,6 +8,7 @@ from CausalDiagnosis.utils.model_request_retry import DeadlineReached
 from CausalDiagnosis.agents.utils.mcp_sessions import SESSIONS
 from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import action_servers
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import text_completion_route as completion, agent_builders, react_tool_adapter, sub_agent_registry
+from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import in_context_examples as examples
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.text_completion_route import RunStopped
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.ReActXen.agents.react.agents import STOPPED_REVIEW
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.metering_receipts import ended, split_receipt
@@ -40,6 +41,19 @@ def request_settings(temperature=None, servers=()):
                           "sessions": SESSIONS, "tool_timeout_s": None}}
 
 
+def refuse_copyable_diagnosis(tools):
+    """Raises a ValueError where the diagnosis tool among tools lists, besides evidence_ids, only components of the made-up
+    chiller whose diagnosis its example shows (in_context_examples.MADE_UP_ROW), since a call copied from that example would then
+    be a diagnosis of the asset. It reads the listed names, not their required marks."""
+    for tool in tools:
+        if tool.name == examples.DIAGNOSIS_TOOL:
+            named = [p for p in tool.args_schema.model_fields if p != "evidence_ids"]
+            if named and set(named) <= set(examples.MADE_UP_ROW.components):
+                raise ValueError(f"the parameters {named} of {examples.DIAGNOSIS_TOOL} are all components of the made-up chiller that its "
+                                 "example diagnoses, so a call copied from the example would be a diagnosis of the asset: the asset needs a "
+                                 "made-up world of other names")
+
+
 _NO_ROW = object()  # the McpRow of a Runtime before mcp_row first builds it
 
 
@@ -56,9 +70,9 @@ class Runtime:
         self._no_calls = 0  # the no_call steps the run took through on_idle
         self._supervisor_mark = (0, 0)  # mark() at the supervisor's last step
         self.action = action_servers()  # the servers whose calls step the episode, by the rule of the clock (servers_of_a_run)
-        self.example_start = example_start  # {component: level} of the registered example start, which the diagnosis example shows
+        self.example_start = example_start  # {component: level} of the registered example start, from which mcp_row writes the McpRow
         self.example_asset = example_asset  # the asset of the run, whose site, field and profile the examples of a run with the MCP show
-        self.example_ranked = example_ranked  # the development starts nearest the example start, which the ranking example ranks after it
+        self.example_ranked = example_ranked  # the development starts nearest the example start, which the candidates of the estimate example hold after it
         self.trajectory: list[dict] = []
         self.sub_agents: list[dict] = []
         self.supervisor = None
@@ -155,9 +169,9 @@ class Runtime:
         return self._row
 
     def examples_of(self, spec):
-        """The agent's own examples for the tools it has, written once per run: the diagnosis example from the tool's listed
-        schema and the example start of the run (hub._per_tool), and on a run with the CausalDiagnosis MCP, for an agent that
-        only such a run registers, the asset of the run in every example written for the port (mcp_row, row_for)."""
+        """The agent's own examples for the tools it has, written once per run: the diagnosis example of the made-up chiller
+        (hub._per_tool), and on a run with the CausalDiagnosis MCP, for an agent that only such a run registers, the asset of
+        the run in every example written for the port (mcp_row, row_for)."""
         if spec.name not in self._examples:
             self._examples[spec.name] = spec.own_examples(self.tools_of(spec), self.example_start,
                                                           sub_agent_registry.row_for(spec, self.mcp_row()))
@@ -165,14 +179,15 @@ class Runtime:
 
     def prepare(self, specs):
         """The tools and the examples of every sub-agent of kind react, built before the first model call, so that a tool name
-        that the engine would misread, an example start that does not fit the tool contract or a run with the CausalDiagnosis MCP
-        that names no asset stops the run with its reason
+        that the engine would misread, a diagnosis tool that a call copied from the diagnosis example would fill
+        (refuse_copyable_diagnosis) or a run with the CausalDiagnosis MCP that names no asset stops the run with its reason
         and is never answered to a supervisor as a failed delegation. Returns that refusal, a ValueError, or None. A runner
         raises it once its session block has ended: raised inside, where the MCP clients run in task groups, it would leave
         run() inside an exception group of the client, without its reason."""
         try:
             for spec in specs:
                 if spec.kind == "react":
+                    refuse_copyable_diagnosis(self.tools_of(spec))
                     self.examples_of(spec)
         except ValueError as refusal:
             return refusal

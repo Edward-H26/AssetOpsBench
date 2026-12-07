@@ -29,9 +29,12 @@ from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tests.test_parallel_explorati
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tests.test_shared_planning_texts import registered_names
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent import controller, episode_result, prompts
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import Plan, Step, check_plan, order_rule, plan_check, repair_options, rule_plan, standing
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import readers, reply_parser
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.plan_schema import internal_candidates
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.repair_budget import plan_components
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.situation_board import Board
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.situation_board.board import KIND_WORDS
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent_next.tests import fixture_declarations as fx
 from CausalDiagnosis.agents.utils import core_texts
 from CausalDiagnosis.datasets.splits.development_split import DEVELOPMENT_SEED, coverage_order, development_starts, faulty_levels, starts_of_test_set
 from CausalDiagnosis.experiments.episode_runners.run_episodes import planned_episodes, play_one_episode
@@ -981,6 +984,214 @@ def test_every_diagnosis_of_the_shared_episodes_follows_a_reading(stale_order_li
     """A reading before every diagnosis, on the two episodes that several tests share."""
     _assert_a_reading_before_every_diagnosis(stale_order_list[0])
     _assert_a_reading_before_every_diagnosis(drop_after_the_diagnosis[0])
+
+
+# ----- without the server: a diagnosis planned on a reading, and by rank on candidates as new as the board -----
+
+# the reasons of the two rules of a diagnosis without the server, in their words, held here so that the guard with the server below runs
+# on a tree before the rules as well
+WITHOUT_SERVER_REASONS = ("plan this step in your next plan, once the board shows the reading, since a diagnosis is planned with a reading on the board",
+                          "list your candidates again after the latest reading, since the candidate you name was listed before it")
+# the heading of the board's list without the server where a reading is newer than the list, in its words
+NEWER_LIST_HEADING = ("## Your candidates (from your latest plan that listed them, in your order; a reading is newer than this list, so list your "
+                      "candidates again before a diagnosis names a rank)")
+
+
+def _without_server(asset, reading, listed=None):
+    """A board of the asset without the diagnostics server, before any reading or after one, with a list of the model's own that an
+    earlier plan left on it: None for no list, "new" for a list as new as the latest reading, "older" for one that a later reading is
+    newer than. The suite's synthetic profile, or the tiny asset's with no observation before its reading."""
+    if asset == "hyd_1":
+        board = _synthetic_board_without_server() if reading else _unread_board_without_server()
+    else:
+        board = _board("tiny")
+        board.server, board.observations = False, 0
+        board = _tiny_read(board) if reading else board
+    if listed is not None:
+        board.set_candidates(internal_candidates([_own_candidate(board)], board.profile["healthy"]))
+        if listed == "older":
+            _read_again(board)
+    return board
+
+
+def _read_again(board):
+    """The board after one more reading of its first sensor group, one observation and one cycle past its latest."""
+    group, channels = next(iter(board.profile["sensor_groups"].items()))
+    t = max((row["t"] for row in board.evidence), default=0) + 1
+    board.add_reading({"sensor_group": group, "served": [{"n": board.observations + 1, "t": t, "values": {f"{channel}_mean": 0.0 for channel in channels}}]})
+    return board
+
+
+def _record_held(board):
+    """The board whose recorded window is the cycle of its latest reading and where no cycle passes, so a read of that group stands."""
+    t = max(row["t"] for row in board.evidence)
+    board.status.update(recorded_from=t, recorded_until=t)
+    board.clock_runs = False
+    return board
+
+
+def _own_candidate(board):
+    """A candidate of the model's own in the form of a plan: the first component of the asset at its first level off healthy."""
+    return {**_levels(board, board.profile["components"][:1]), "cites": []}
+
+
+def _first_read(board):
+    return Step("read_sensors", {"sensor_group": next(iter(board.profile["sensor_groups"])), "cycles": 1})
+
+
+def _parsed_step(board, raw):
+    """The step of a reply of one raw step as the reader of a reply gives it, on the rig's tool table with the board's profile as the facts."""
+    table = fx.rig_declaration().table(fx.listing("rig"))
+    reply = json.dumps({"why": "", "follow": 1, "steps": [raw]})
+    step, = reply_parser.parse_usable_plan(reply, table, readers.expectation_forms(table, ()), None, board.profile).plan.steps
+    return step
+
+
+def _diagnoses(board):
+    """The diagnose steps of a plan by kind: by rank 1, by the rank after the one candidate of a list, and with written levels."""
+    return {"rank": Step("submit_diagnosis", {}, candidate=1), "past": Step("submit_diagnosis", {}, candidate=2),
+            "written": Step("submit_diagnosis", dict(_levels(board, board.profile["components"][:1])))}
+
+
+def _last_step_reasons(board, steps, listed=False):
+    """The reasons that the plan check gives the last step of a plan of steps, which lists one candidate of its own with listed,
+    without the name of the step."""
+    plan = Plan(follow=1, why="", steps=list(steps), candidates=[_own_candidate(board)] if listed else [])
+    return [r.split(": ", 1)[1] for r in check_plan(plan, board) if r.startswith(f"step {len(steps)} (")]
+
+
+@pytest.mark.parametrize("asset", ASSETS)
+def test_without_the_server_a_diagnosis_by_rank_needs_candidates_as_new_as_the_board(asset):
+    """Without the server, at the plan check, on the synthetic board and on the tiny asset. A diagnosis behind a read step of a plan
+    written before the board holds a reading is refused with the reason of its rule, by rank and with written levels, and without a read
+    step it keeps the reason of the reading rule. A diagnosis by rank in a plan that lists no candidates, on a list that a reading of the
+    board is newer than, is refused with the reason of its rule, behind a read step of the plan or not. Each case of the design runs
+    where neither rule holds: a plan written on a board with a reading that lists its candidates, reads and diagnoses; a rank on a list
+    of the plan or on a list as new as the latest reading, behind a read or not; written levels on an older list; a diagnosis that
+    restates the commitment that stands. A rank that names no candidate keeps its own reason alone. A step that writes neither a rank
+    nor levels, as the reader of a reply gives it, follows rank 1 and meets both rules as a rank does; a read that stands keeps the
+    board's answer; a declaration behind a read gets neither reason; and the heading of the list says when a reading is newer than it."""
+    probe = _without_server(asset, True)
+    read, kinds = _first_read(probe), _diagnoses(probe)
+    first_by_rank = _last_step_reasons(_without_server(asset, False), [read, kinds["rank"]], listed=True)
+    first_written = _last_step_reasons(_without_server(asset, False), [read, kinds["written"]])
+    on_older = _last_step_reasons(_without_server(asset, True, "older"), [kinds["rank"]])
+    behind_read_on_older = _last_step_reasons(_without_server(asset, True, "older"), [read, kinds["rank"]])
+    assert first_by_rank and first_written and on_older and behind_read_on_older, (first_by_rank, first_written, on_older, behind_read_on_older)
+    planned_before, listed_before = plan_check.PLANNED_BEFORE_READING, plan_check.LISTED_BEFORE_READING
+    assert (planned_before, listed_before) == WITHOUT_SERVER_REASONS
+    assert first_by_rank == [planned_before] and first_written == [planned_before], (first_by_rank, first_written)
+    assert on_older == [listed_before] and behind_read_on_older == [listed_before], (on_older, behind_read_on_older)
+    assert _last_step_reasons(_without_server(asset, False), [kinds["rank"]], listed=True) == [plan_check.READING_FIRST]
+    assert _last_step_reasons(_without_server(asset, False), [kinds["written"]]) == [plan_check.READING_FIRST]
+    runs = {"a plan on a reading that lists, reads and diagnoses": ([read, kinds["rank"]], _without_server(asset, True), True),
+            "a rank on the plan's list over an older one": ([kinds["rank"]], _without_server(asset, True, "older"), True),
+            "a rank on a list as new as the reading": ([kinds["rank"]], _without_server(asset, True, "new"), False),
+            "a rank on such a list behind a read": ([read, kinds["rank"]], _without_server(asset, True, "new"), False),
+            "written levels on an older list": ([kinds["written"]], _without_server(asset, True, "older"), False)}
+    for case, (steps, board, listed) in runs.items():
+        assert _last_step_reasons(board, steps, listed) == [], (case, _last_step_reasons(board, steps, listed))
+    held = _without_server(asset, True, "older")
+    held.diagnosis = {"diagnosis": dict(held.candidate(1)["combination"]), "evidence_ids": []}
+    assert _last_step_reasons(held, [kinds["rank"]]) == []
+    for board, step in ((_without_server(asset, True, "older"), kinds["past"]), (_without_server(asset, True), kinds["rank"])):
+        reasons = _last_step_reasons(board, [step])
+        assert len(reasons) == 1 and listed_before not in reasons, reasons
+    neither = _parsed_step(probe, {"tool": "submit_diagnosis", "args": {}})
+    assert neither.candidate == 1, neither
+    assert _last_step_reasons(_without_server(asset, False), [read, neither], listed=True) == [planned_before]
+    assert _last_step_reasons(_without_server(asset, True, "older"), [neither]) == [listed_before]
+    held_record = _record_held(_without_server(asset, True, "new"))
+    assert standing(read, held_record) is not None and _last_step_reasons(held_record, [read, kinds["rank"]]) == []
+    declare = Step("declare_insufficient_evidence", dict(read.args))
+    assert not set(WITHOUT_SERVER_REASONS) & set(_last_step_reasons(_without_server(asset, False), [read, declare]))
+    assert NEWER_LIST_HEADING in _without_server(asset, True, "older").render()
+    assert NEWER_LIST_HEADING not in _without_server(asset, True, "new").render() and NEWER_LIST_HEADING not in _without_server(asset, True).render()
+
+
+def _board_state(board):
+    """What the plan check could change on a board: its snapshot, the counts of the observations and of the list, and the list."""
+    return (json.dumps(board.to_json(), sort_keys=True, default=str), board.observations, board.candidates_seen,
+            json.dumps(board.model_candidates, sort_keys=True, default=str))
+
+
+def test_no_generated_plan_without_the_server_diagnoses_on_older_candidates():
+    """Without the server, over every board state that a sequence of plans leaves (no reading, a reading with no list of the model's
+    own, a list as new as the latest reading, or one that a reading is newer than) and every plan of up to two read steps before a
+    diagnosis by rank, by a rank past the list or with written levels, with and without a list of its own, on the synthetic board and
+    the tiny asset. P3: every diagnosis that the controller would make, one that no reason of the plan or of a step up to it refuses, is
+    planned on a board that holds a reading and, by rank, on the plan's own list or on a board whose list no reading is newer than,
+    stated on what the board keeps. P4: the check gives the same reasons twice and changes nothing on the board. P5: the reasons of the
+    two rules occur among the plans, name no asset and no number, and open with the change, then give the cause."""
+    made, refused, given = 0, 0, set()
+    for asset in ASSETS:
+        for reading, listed in ((False, None), (False, "new"), (True, None), (True, "new"), (True, "older")):
+            for reads in range(3):
+                for kind in ("rank", "past", "written"):
+                    for lists in (False, True):
+                        board = _without_server(asset, reading, listed)
+                        steps = [_first_read(board)] * reads + [_diagnoses(board)[kind]]
+                        plan = Plan(follow=1, why="", steps=steps, candidates=[_own_candidate(board)] if lists else [])
+                        before = _board_state(board)
+                        pairs = plan_check.step_problems(plan, board)
+                        cut = min([step for step, _reason in pairs if step is not None], default=None)
+                        if not any(step is None for step, _reason in pairs) and (cut is None or cut > len(steps)):
+                            made += 1
+                            assert board.has_reading() and (kind == "written" or lists or board.candidates_seen == board.observations), (
+                                asset, reading, listed, reads, kind, lists)
+                        else:
+                            refused += 1
+                        given |= {reason.split(": ", 1)[1] for step, reason in pairs if step == len(steps)}
+                        assert plan_check.step_problems(plan, board) == pairs and _board_state(board) == before, (asset, reading, listed, reads, kind, lists)
+    assert made and refused, (made, refused)
+    rules = (plan_check.PLANNED_BEFORE_READING, plan_check.LISTED_BEFORE_READING)
+    assert set(rules) <= given, given
+    for reason in rules:
+        _change, since, cause = reason.partition(", since ")
+        assert reason.startswith(("plan this step", "list your candidates")) and since and cause, reason  # the change first, as the order rule's
+        assert not re.search(r"\d", reason) and not {n for n in registered_names() if re.search(rf"\b{re.escape(n)}\b", reason)}, reason
+
+
+def test_with_the_server_no_plan_gains_a_reason():
+    """With the server the two rules of a diagnosis without it give no reason. On the synthetic board before any reading and after one,
+    with a list of the model's own that a reading is newer than or none, no plan of up to two read steps before a diagnosis by rank 1 of
+    the ranking, by the rank of the model's own candidate or with written levels, with or without a list of its own, holds the reason of
+    either rule, and the shapes that each rule refuses without the server are accepted. The rule path meets neither: on a board
+    without the server its plan holds no diagnosis, and on every board the check of its plan holds neither reason. The heading of the
+    board's list never says that a reading is newer than it."""
+    def with_server(reading, older):
+        board = _synthetic_board(read_first=False) if reading else _unread_board()
+        if older:
+            board.set_candidates(internal_candidates([_own_candidate(board)], board.profile["healthy"]))
+            board.candidates_seen = board.observations - 1
+        return board
+
+    def neither(reasons):
+        return not any(text in r for text in WITHOUT_SERVER_REASONS for r in reasons)
+    for reading in (False, True):
+        for older in ((False, True) if reading else (False,)):
+            probe = with_server(reading, older)
+            own_rank = len(probe.ranked()) + 1
+            kinds = [Step("submit_diagnosis", {}, candidate=1), Step("submit_diagnosis", dict(probe.candidate(1)["combination"]))]
+            kinds += [Step("submit_diagnosis", {}, candidate=own_rank)] if older else []
+            for reads in range(3):
+                for step in kinds:
+                    for lists in (False, True):
+                        board = with_server(reading, older)
+                        plan = Plan(follow=1, why="", steps=[_first_read(board)] * reads + [step], candidates=[_own_candidate(board)] if lists else [])
+                        assert neither(check_plan(plan, board)), (reading, older, reads, step, lists, check_plan(plan, board))
+    first = with_server(False, False)
+    assert _last_step_reasons(first, [_first_read(first), Step("submit_diagnosis", {}, candidate=1)], listed=True) == []
+    older = with_server(True, True)
+    assert _last_step_reasons(older, [Step("submit_diagnosis", {}, candidate=len(older.ranked()) + 1)]) == []
+    for asset in ASSETS:
+        for reading, listed in ((False, None), (True, None), (True, "older")):
+            board = _without_server(asset, reading, listed)
+            plan = rule_plan(board, None)
+            assert not any(s.kind == "diagnose" for s in plan.steps) and neither(check_plan(plan, board)), (asset, reading, listed, plan)
+    for board in (with_server(False, False), with_server(True, False), with_server(True, True)):
+        assert neither(check_plan(rule_plan(board, None), board))
+        assert "a reading is newer than" not in board.render()
 
 
 # ----- the rule path meets neither rule (the rule only controller, an internal test tool) -----

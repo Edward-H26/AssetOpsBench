@@ -11,6 +11,10 @@ from .order_rule import order_answer
 
 # the reason for a diagnose step with no reading before it on the board or in the plan, at the plan check and at the controller
 READING_FIRST = "read a sensor group before this step, since a diagnosis needs a reading before it and none exists yet"
+# without the server, the reasons for a diagnose step in a plan written while the board held no reading, which only a read step of the plan
+# precedes, and for a diagnosis by rank on a list older than the latest reading of the board in a plan that lists no candidates
+PLANNED_BEFORE_READING = "plan this step in your next plan, once the board shows the reading, since a diagnosis is planned with a reading on the board"
+LISTED_BEFORE_READING = "list your candidates again after the latest reading, since the candidate you name was listed before it"
 # the reasons for a step that the row or the run does not offer, each naming the change first; a reply that a schema bound holds no
 # such step, since the schema of a row leaves it out
 UNSERVED_STEP = "leave this step out, since this row serves no {step_name} step"
@@ -97,8 +101,10 @@ def step_problems(plan, board):
     The plan is walked on a copy of the clock. Before the profile is read it holds only the reads of the opening, the profile
     before the failure modes and no time or extent step, and at most a finish after them, and lists no candidates. A reading waits
     for the reads its surface needs first, a diagnosis follows a reading (READING_FIRST) and names a candidate of the ranking or,
-    without the server, of the model's own list, whose components and levels the profile holds, a diagnosis or a declaration
-    precedes every order and a second one
+    without the server, of the model's own list, whose components and levels the profile holds; without the server a diagnosis is
+    planned on a board that holds a reading, also behind a read step of the plan (PLANNED_BEFORE_READING), and one by rank names a
+    list that no reading of the board is newer than, unless its plan lists the candidates (LISTED_BEFORE_READING); a diagnosis or a
+    declaration precedes every order and a second one
     is refused, an order names a known component without an open order that the agent's own belief holds faulty (order_rule), finish
     comes after the close of every order and,
     wherever a cycle runs after a close and a read fits, after a read at or after the last close, and the prices, the cycles and
@@ -206,6 +212,8 @@ def step_problems(plan, board):
             if len(problems) > given or standing(step, board, walked=walked) is None:
                 if not read_before:
                     problems.append(f"{name}: {READING_FIRST}")
+                elif not server and not board.has_reading():
+                    problems.append(f"{name}: {PLANNED_BEFORE_READING}")
                 _commit(step, board, walked, committed, None, problems, name)
                 committed = True
                 calls += 1
@@ -222,6 +230,11 @@ def step_problems(plan, board):
             if len(problems) > given or standing(step, board, walked=walked) is None:
                 if not read_before:
                     problems.append(f"{name}: {READING_FIRST}")
+                elif not server and not board.has_reading():
+                    problems.append(f"{name}: {PLANNED_BEFORE_READING}")
+                # a rank that names no candidate has its reason above; a list of the plan is as new as the board it was written on
+                if not server and not own_candidates and planned_candidate(step, candidates) is not None and board.reading_newer_than_candidates():
+                    problems.append(f"{name}: {LISTED_BEFORE_READING}")
                 _commit(step, board, walked, committed, planned_candidate(step, candidates), problems, name)
                 committed = True
                 calls += 1

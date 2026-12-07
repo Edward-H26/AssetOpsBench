@@ -122,7 +122,7 @@ def _belief_reason(board, component, followed, kind, walk):
     if followed is None:
         return (NO_FOLLOWED_DECLARED if kind == "declare" else NO_FOLLOWED).format(component=component)
     listed_now = walk is not None and walk.listed_now
-    if followed.get("own") and not listed_now and board.candidates_seen < board.observations:
+    if followed.get("own") and not listed_now and board.reading_newer_than_candidates():
         return LISTED_BEFORE
     faulty_now = board.faulty_set(followed.get("current_combination") or followed["combination"])
     if component in faulty_now and component not in (walk.planned if walk is not None else {}):

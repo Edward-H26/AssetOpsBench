@@ -1,16 +1,17 @@
 """The in-context examples of the two ports, read without a model, since the paper's appendix prints them. Every example written for the Agent-As-Tool port
 on the rig surface shows each answer of a tool as JSON in keys that the answer has, with made-up values of a made-up world, and its
 Finish line relays a value that its observation returned. Its Action Input names the arguments of the tool's listed schema, and the
-call it shows is accepted by the servers of a rig row. The one diagnosis example is written at run time from the tool contract and
-the example start, and the levels of that start are the only levels of a registered asset in any text of either port besides the
-healthy levels and those of the development starts that the ranking ranks after it on a run with the CausalDiagnosis MCP. The
+call it shows is accepted by the servers of a rig row. The one diagnosis example shows the made-up chiller's diagnosis on every
+run, and no text of either port names a combination of a registered asset: the examples written for the asset of a run with the
+CausalDiagnosis MCP (the repair manual) state its healthy levels and name each component at the example start's level or at the
+healthy level of that component alone. The
 CausalDiagnosis MCP examples are read against the result model each tool's function returns in CausalDiagnosis/mcp_servers/Causal_Diagnosis_MCP/main.py and
 called on the server over the released file of an episode, the rig examples of the IoT, FMSR and WO agents against those of
 servers/iot, servers/fmsr and servers/wo, and the task tool examples against the answers of the task server of the AssetOpsBench rows
 on the repair rules row, which lists every task tool. On a run with the CausalDiagnosis MCP the examples written for the port show the
-site, a field and the profile of the asset of the run, the supervisor's diagnosis names the levels of the example start, the
-repair manual, the failure modes and the examples of the CausalDiagnosis MCP are written for the asset (their readings, candidate
-probabilities, recovery and recovery posterior illustrative), and every check above holds for them too. A number that an example
+site, a field and the profile of the asset of the run, the supervisor's diagnosis stays the made-up chiller's, the repair manual,
+the failure modes and the examples of the CausalDiagnosis MCP but its ranking are written for the asset (their readings, recovery
+and recovery posterior illustrative), and every check above holds for them too. A number that an example
 derives from another example or from the asset follows from them as the MCP or the asset derives it, on a run with the
 CausalDiagnosis MCP and among the made-up examples."""
 from CausalDiagnosis.utils.paths import PACKAGE
@@ -39,6 +40,7 @@ from CausalDiagnosis.datasets.dataset_loader.profile_registry import get_profile
 from CausalDiagnosis.datasets.splits.development_split import development_starts, example_start, starts_of_test_set  # noqa: E402
 from CausalDiagnosis.datasets.hyd_1.hyd_1_tables import HEALTHY  # noqa: E402
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.tests.conftest import world  # noqa: E402,F401 - the recorded cycles, skipped in a clone that states that it holds no data
+from CausalDiagnosis.agents.tests.test_agent_texts_test_combinations import assets  # noqa: E402,F401 - the registered assets of the run and the tiny asset
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import aob_briefing as briefing  # noqa: E402
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.bind_episode_databases import bound  # noqa: E402
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.aob_tool_contract import TASK_SERVER  # noqa: E402
@@ -129,8 +131,8 @@ def rig_start(world):
 
 @pytest.fixture(scope="module")
 def rig_ranked(world):
-    """The development starts nearest the rig's example start that the ranking example ranks after it, {component: level} each,
-    as the driver records them (agent_runs.diagnosis_example)."""
+    """The development starts nearest the rig's example start, which the candidates of the estimate example hold after it,
+    {component: level} each, as the driver records them (agent_runs.diagnosis_example)."""
     from CausalDiagnosis.frameworks.AssetOpsBench.agents import agent_runs
 
     _cycles, blocks = world
@@ -386,7 +388,7 @@ def test_the_diagnosis_example_is_written_from_the_tool_contract_and_the_example
     assert "alpha 4, beta 7" in question(text) and "alpha 4, beta 7" in finish_line(text)
     observation = steps(text)[0][3]
     assert json.loads(observation)["diagnosis"] == {"alpha": 4, "beta": 7}
-    for start, word in (({"alpha": 4, "beta": 7, "gamma": 1}, "gamma"), ({"alpha": 4}, "beta"), (None, "example start")):
+    for start, word in (({"alpha": 4, "beta": 7, "gamma": 1}, "gamma"), ({"alpha": 4}, "beta")):
         with pytest.raises(ValueError, match=word):
             examples.diagnosis_example(["alpha", "beta", "evidence_ids"], start)
 
@@ -399,19 +401,17 @@ def _texts_agent(src):
     return module
 
 
-async def test_the_only_levels_of_a_registered_asset_in_the_texts_of_both_ports_are_those_of_the_example_start(world):
+async def test_the_texts_of_both_ports_name_no_combination_of_a_registered_asset_and_only_its_start_and_healthy_levels(world):
     """Every text that either port shows, with and without the CausalDiagnosis MCP, the latter showing the site, a field and the
-    profile of the asset of the run, and in the diagnosis of TASK_SUPERVISOR the levels of the example start, which are checked
-    as the diagnosis example's. The examples written for the asset of a run with the MCP (the ranking, the repair manual) also
-    state its healthy levels, which every profile answer states, and name each component at the example start's level or at the
-    healthy level of that component alone. The ranking also shows, after the example start, the development starts nearest it
-    that the driver records (agent_runs.diagnosis_example), each a full combination, which the level check leaves out: each is
-    shown. Every full combination that the guard's search (combinations_named) finds in the texts this test renders for a row
-    with the MCP is a development start and none a start of the test set. The CausalDiagnosisAgent gets no tool definitions here
-    (definitions["causal_diagnosis"] is empty), so its own examples, the JSON ranking of rank_root_causes and its Finish line among
-    them, are not among these texts, which hold the named ranking of CAUSAL_SUPERVISOR. The JSON ranking is checked by
-    test_on_a_run_with_the_mcp_the_repair_manual_the_failure_modes_and_the_causal_examples_are_the_assets, and the JSON ranking and
-    the Finish line by the guard (test_agent_texts_test_combinations.py)."""
+    profile of the asset of the run, names no combination of the asset: no text shows the diagnosis example written for the
+    example start or the planner's task line of it, since every run shows the made-up chiller's, and no text shows a development
+    start that the driver records after the example start (agent_runs.diagnosis_example), since the rankings of a run with the MCP
+    are those of the file. The guard's search (combinations_named) finds no full combination in the texts this test renders for a
+    row with the MCP. The examples written for the asset of a run with the MCP (the repair manual) also state its healthy levels,
+    which every profile answer states, and name each component at the example start's level or at the healthy level of that
+    component alone. The CausalDiagnosisAgent gets no tool definitions here (definitions["causal_diagnosis"] is empty), so its own
+    examples are not among these texts, which hold CAUSAL_SUPERVISOR as a run with the MCP writes it. Its own examples are checked
+    by test_the_ranking_texts_of_a_run_with_the_mcp_are_the_texts_of_the_file and by the guard (test_agent_texts_test_combinations.py)."""
     from CausalDiagnosis.agents.tests.test_agent_texts_test_combinations import combinations_named
     from CausalDiagnosis.frameworks.AssetOpsBench.agents import agent_runs
 
@@ -454,9 +454,9 @@ async def test_the_only_levels_of_a_registered_asset_in_the_texts_of_both_ports_
         fixed += module
         fixed_on_row += [False] * len(module)
         find = texts.finder(asset)
-        diagnosis = examples.diagnosis_example([*start, "evidence_ids"], start)
+        diagnosis = examples.diagnosis_example([*start, "evidence_ids"], start)  # written for the start, which no text shows
         mcp = sub_agent_registry.mcp_row(WITH_MCP, asset["asset_id"], start, ranked)
-        diagnoses = (diagnosis, examples.on_mcp_row(diagnosis, mcp), examples.diagnosis_named(mcp))
+        diagnoses = (diagnosis, examples.on_mcp_row(diagnosis, mcp))
         levels_of = {c: {start[c], profile.healthy[c]} for c in profile.components}
         wrong = []
         for text, on_row in zip(fixed + written, fixed_on_row + written_on_row, strict=True):
@@ -467,7 +467,7 @@ async def test_the_only_levels_of_a_registered_asset_in_the_texts_of_both_ports_
                     outside = outside.replace(line, "")
             if on_row:  # the examples written for the asset of the run name each component at its start's or its healthy level alone
                 full_on_row |= combinations_named(text, asset)
-                for i, combination in enumerate(ranked):  # the full combinations that the ranking shows after the start, checked below
+                for i, combination in enumerate(ranked):  # the full combinations that the driver records after the start, checked below
                     # as an answer shows them and as a thought names them ("press 1, belt 9" on a made-up asset), in component order
                     for form in (json.dumps(combination), ", ".join(f"{c} {combination[c]}" for c in profile.components)):
                         if form in outside:
@@ -480,10 +480,9 @@ async def test_the_only_levels_of_a_registered_asset_in_the_texts_of_both_ports_
             else:
                 assert not find(outside), find(outside)[:3]
         assert not wrong, "\n".join(map(repr, wrong))  # every case, in a message string, which pytest does not shorten
-        # every full combination that a text rendered here for a row with the MCP shows is a development start and none a test start
-        assert full_on_row <= set(development_starts(profile, set(blocks))), sorted(full_on_row - set(development_starts(profile, set(blocks))))
-        assert not full_on_row & set(starts_of_test_set(profile, set(blocks))), sorted(full_on_row & set(starts_of_test_set(profile, set(blocks))))
-        assert ranked and ranked_shown == set(range(len(ranked))), (ranked, ranked_shown)
+        # no text rendered here for a row with the MCP shows a full combination of the asset, nor a start the driver records after the start
+        assert not full_on_row, sorted(full_on_row)
+        assert ranked and not ranked_shown, (ranked, ranked_shown)
         ranked_starts = {tuple(r[c] for c in profile.components) for r in ranked}
         assert ranked_starts <= set(development_starts(profile, set(blocks))) and not ranked_starts & set(starts_of_test_set(profile, set(blocks)))
         # control: a level that the start or the healthy combination holds for another component only, where there is one, is stated
@@ -491,10 +490,8 @@ async def test_the_only_levels_of_a_registered_asset_in_the_texts_of_both_ports_
         c, level = min(((c, level) for c in asset["components"] for level in asset["levels"][c] if level not in levels_of[c]),
                        key=lambda pair: pair[1] not in set(start.values()) | set(profile.healthy.values()))
         assert find(f"{c} {level}") and stated_levels(texts, asset, f"{c} {level}") == [(c, level)]
-        for shown in diagnoses:
-            stated = [stated_levels(texts, asset, matched) for _, matched in find(shown)]  # the levels of the example start, and no other number
-            assert stated and all(pairs and all(level == start[c] for c, level in pairs) for pairs in stated), stated
-            assert any(shown in text for text in written)
+        for shown in diagnoses:  # neither as the call of the diagnosis example nor as the planner's task line of it
+            assert not any(part in text for text in fixed + written for part in (shown, *workflow.task_examples(shown))), shown
     assert checked, "no registered asset whose recordings are the data of this run was checked"
 
 
@@ -667,10 +664,18 @@ async def test_on_a_run_with_the_mcp_the_profile_examples_and_the_supervisors_di
     assert {key: real[key] for key in shown if key != "asset"} == {key: value for key, value in shown.items() if key != "asset"}
     assert {key: real["asset"][key] for key in shown["asset"]} == shown["asset"]
     assert finish_line(profile_example) == examples.profile_finish(row) and examples.profile_summary(row) in supervisor
-    named = examples.diagnosis_named(row)
-    assert named in examples.diagnosis_example([*rig_start, "evidence_ids"], rig_start) and supervisor.count(named) == 3
-    for text in (profile_example, supervisor):
+    made_up = dict(examples.MADE_UP_ROW.levels)
+    named = ", ".join(f"{c} {level}" for c, level in made_up.items())  # the made-up chiller's diagnosis, which every run shows
+    assert named in examples.diagnosis_example([*made_up, "evidence_ids"], made_up) and supervisor.count(named) == 3
+    assert ", ".join(f"{c} {level}" for c, level in rig_start.items()) not in supervisor
+    for text in (profile_example, supervisor.replace(named, "")):
         assert examples.MADE_UP_ASSET not in text and "CHILLER" not in text and "compressor" not in text and not re.search(r"Site[XYZ]", text)
+
+
+def _file_rankings():
+    """The rank_root_causes example and the blocks of CAUSAL_SUPERVISOR that ask CausalDiagnosisAgent for a ranking, as the file
+    holds them, set in the made-up chiller."""
+    return [examples.CAUSAL_TOOLS["rank_root_causes"], *(block for block in examples.CAUSAL_SUPERVISOR.split("\n\n") if "request=rank " in block)]
 
 
 @pytest.mark.parametrize("servers", [WITH_MCP, WITHOUT_MCP], ids=["with the MCP", "control: without it"])
@@ -678,12 +683,12 @@ async def test_on_a_run_with_the_mcp_the_repair_manual_the_failure_modes_and_the
     """Where the servers list the CausalDiagnosis MCP, the TaskAgent's lookup_fix example shows in every key it shows what the task
     server answers for the first faulty component of the example start, the FMSR example what fmsr answers for the asset's own
     class where it files codes under it, else for the first class with codes among those of that component and the other
-    components, and the examples of the CausalDiagnosis MCP and CAUSAL_SUPERVISOR name the asset, its components and its served
-    fields, show only fields of each tool's result model, rank the example start first and then development starts alone, none a
-    start of the test set, and price the replacement as the MCP does (part, repair charge and visit charge; lead time and repair
-    downtime). Their readings, candidate probabilities, recovery and recovery posterior are the illustrative values of the module,
-    and the fault probabilities and the addressing follow from the candidates. Without the MCP every text is the module's, which
-    holds every made-up example that ROW_EXAMPLES replaces."""
+    components, and the examples of the CausalDiagnosis MCP and CAUSAL_SUPERVISOR show only fields of each tool's result model
+    and, except their rankings, which are the file's (test_the_ranking_texts_of_a_run_with_the_mcp_are_the_texts_of_the_file), name
+    the asset and its components and no word of the made-up chiller, and price the replacement as the MCP does (part, repair charge
+    and visit charge; lead time and repair downtime). Their readings, recovery and recovery posterior are the illustrative values of
+    the module, and the addressing follows from the candidates. Without the MCP every text is the module's, which holds every
+    made-up example that ROW_EXAMPLES replaces."""
     row = sub_agent_registry.mcp_row(servers, RIG_ASSET, rig_start, rig_ranked)
     specs = {s.name: s for s in sub_agent_registry.SURFACES["rig"]}  # the CausalDiagnosisAgent too, whose texts the control reads
     task_tools = [*(SimpleNamespace(name=n) for n in examples.TASK_TOOLS if n != examples.DIAGNOSIS_TOOL), _diagnosis_tool(rig_start)]
@@ -706,40 +711,31 @@ async def test_on_a_run_with_the_mcp_the_repair_manual_the_failure_modes_and_the
         real_modes = harness.body(await meter.call("fmsr", "get_failure_modes", {"asset_class": row.asset_class}))
     assert manual["component"] == row.component and {key: real_manual[key] for key in manual} == manual
     assert {key: real_modes[key] for key in modes} == modes and modes["failure_modes"]
-    start = dict(row.levels)
     for name, example in causal.items():
         [(tool, answer)] = tool_observations(example)
         assert tool == name and not set(answer) - result_fields(causal_main, tool), (tool, sorted(set(answer) - result_fields(causal_main, tool)))
-    ranked = tool_observations(causal["rank_root_causes"])[0][1]
-    for candidate in ranked["candidates"]:
-        assert set(candidate["combination"]) == set(profile.components)
-    _cycles, blocks = world
-    shown = [tuple(candidate["combination"][c] for c in profile.components) for candidate in ranked["candidates"]]
-    assert ranked["candidates"][0]["combination"] == start and len(set(shown)) == len(shown)
-    assert set(shown) <= set(development_starts(profile, set(blocks))) and not set(shown) & set(starts_of_test_set(profile, set(blocks)))
-    served = {f"{profile.field_name(s)}_{profile.plain_statistic()}" for s in profile.channels}
-    assert set(ranked["evidence_ids"]) <= {f"obs/1/{field}" for field in served}
     effect = tool_observations(causal["estimate_intervention_effect"])[0][1]
     config = profile.default_config()
     assert effect["action"] == f"replace:{row.component}" and effect["duration"] == config.lead_time(row.component) + config.durations["repair_downtime"][row.component]
     assert effect["price"] == config.prices["parts"][row.component] + config.prices["repair_charge"] + config.prices["visit"]
-    for text in (*causal.values(), supervisor, fmsr, task["lookup_fix"]):
+    rankings = _file_rankings()
+    for text in (*(t for t in (*causal.values(), *supervisor.split("\n\n")) if t not in rankings), fmsr, task["lookup_fix"]):
         assert not any(word in text for word in (examples.MADE_UP_ASSET, "compressor", "condenser", "evaporator", "chiller", "Supply Temperature"))
 
 
-def test_the_fault_probability_of_each_component_in_the_ranking_example_is_the_mass_of_the_listed_candidates_that_hold_it_faulty(rig_start, rig_ranked):
-    """On a run with the CausalDiagnosis MCP the ranking example states for each component the summed probability of the listed
-    candidates that hold it off its healthy level, as the MCP sums its belief (E5, belief_at_one_cycle.current_marginals), so no
-    component reads less likely faulty than the candidates above it show it. The control: a component that some listed candidate
-    holds faulty is stated with a positive probability."""
+def test_the_fault_probability_of_each_component_is_the_mass_of_the_candidates_that_hold_it_faulty(rig_start, rig_ranked):
+    """On a run with the CausalDiagnosis MCP the fault probability of each component from which the estimate example states its
+    addressing (_current_fault) is the summed probability of the candidates (_candidates, ILLUSTRATIVE_RANKING) that hold it off
+    its healthy level, as the MCP sums its belief (E5, belief_at_one_cycle.current_marginals), so no component reads less likely
+    faulty than the candidates show it. The control: a component that some candidate holds faulty has a positive probability."""
     row = sub_agent_registry.mcp_row(WITH_MCP, RIG_ASSET, rig_start, rig_ranked)
-    [(tool, ranked)] = tool_observations(examples.ranking_example(row))
-    healthy, current = dict(row.healthy), ranked["current_fault_probability"]
-    assert tool == "rank_root_causes" and set(current) == set(row.components)
+    candidates = list(zip(examples._candidates(row), examples.ILLUSTRATIVE_RANKING))
+    healthy, current = dict(row.healthy), examples._current_fault(row)
+    assert set(current) == set(row.components)
     for c in row.components:
-        held = sum(k["probability"] for k in ranked["candidates"] if k["combination"][c] != healthy[c])
+        held = sum(p for k, p in candidates if k[c] != healthy[c])
         assert abs(current[c] - held) < 1e-9, (c, current[c], held)
-    assert any(current[c] > 0 for c in row.components if any(k["combination"][c] != healthy[c] for k in ranked["candidates"]))
+    assert any(current[c] > 0 for c in row.components if any(k[c] != healthy[c] for k, _ in candidates))
 
 
 @pytest.fixture(scope="module")
@@ -760,6 +756,30 @@ def mcp_rows(rig_start, rig_ranked, tmp_path_factory):
     finally:
         unregister_profile(tiny.asset_id)
     return [sub_agent_registry.mcp_row(WITH_MCP, RIG_ASSET, rig_start, rig_ranked), tiny_row]
+
+
+def test_the_ranking_texts_of_a_run_with_the_mcp_are_the_texts_of_the_file(mcp_rows):
+    """On a run with the CausalDiagnosis MCP, on the rig's asset and on the tiny asset, the CausalDiagnosisAgent's example of
+    rank_root_causes and the blocks of its supervisor examples that ask for a ranking are the file's, set in the made-up chiller
+    (_file_rankings), so that no ranking names a combination of the asset. Every other example of the agent is the one its function
+    writes for the asset of the run (evidence_example, estimate_example, verify_example), and every other block of the supervisor
+    examples asks about the asset of the run and replies with the Finish line of the example of the same tool."""
+    agent = next(s for s in sub_agent_registry.SURFACES["rig"] if s.name == "CausalDiagnosisAgent")
+    rankings = _file_rankings()
+    written = {"get_episode_evidence": examples.evidence_example, "estimate_intervention_effect": examples.estimate_example,
+               "verify_outcome": examples.verify_example}
+    for row in mcp_rows:
+        own = agent.own_examples([SimpleNamespace(name=n) for n in examples.CAUSAL_TOOLS], dict(row.levels), row)
+        causal = {first_call(e)[0]: e for e in own.split("\n\n")}
+        blocks = agent.supervisor_examples_for(row).split("\n\n")
+        assert causal["rank_root_causes"] == rankings[0], row.asset
+        assert [block for block in blocks if block in rankings] == rankings[1:], row.asset
+        assert {name: causal[name] for name in written} == {name: write(row) for name, write in written.items()}, row.asset
+        others = [block for block in blocks if block not in rankings]
+        assert len(others) == len(written), row.asset
+        for block, write in zip(others, written.values()):
+            [(_step, _action, _given, reply)] = steps(block)
+            assert row.asset in question(block) and finish_line(write(row)).startswith(reply), (row.asset, block)
 
 
 NUMBER = r"(-?\d+(?:\.\d+)?)"
@@ -784,14 +804,14 @@ def _doubled_standard_fix(row):
 
 
 def _derived_numbers(row):
-    """Asserts for row the relations of the test below and returns the numbers of the estimate that follow from another example:
-    addresses_fault, the price and the duration."""
-    ranking_text, estimate_text, verify_text = examples.ranking_example(row), examples.estimate_example(row), examples.verify_example(row)
-    [(_, ranking)], [(_, effect)], [(_, verdict)], [(_, manual)] = (
-        tool_observations(text) for text in (ranking_text, estimate_text, verify_text, examples.lookup_fix_example(row)))
-    healthy, current = dict(row.healthy), ranking["current_fault_probability"]
+    """Asserts for row the relations of the test below and returns the numbers of the estimate that follow from the candidates or
+    from another example: addresses_fault, the price and the duration."""
+    estimate_text, verify_text = examples.estimate_example(row), examples.verify_example(row)
+    [(_, effect)], [(_, verdict)], [(_, manual)] = (tool_observations(text) for text in (estimate_text, verify_text, examples.lookup_fix_example(row)))
+    healthy, current = dict(row.healthy), examples._current_fault(row)
+    candidates = list(zip(examples._candidates(row), examples.ILLUSTRATIVE_RANKING))
     for c in row.components:
-        assert abs(current[c] - sum(k["probability"] for k in ranking["candidates"] if k["combination"][c] != healthy[c])) < 1e-9, (row.asset, c)
+        assert abs(current[c] - sum(p for k, p in candidates if k[c] != healthy[c])) < 1e-9, (row.asset, c)
     assert effect["action"] == f"replace:{row.component}" and effect["addresses_fault"] == current[row.component], (row.asset, effect)
     standard = manual["standard"]
     assert effect["price"] == standard["part"] + standard["repair_charge"] + standard["visit_charge"], (row.asset, effect, standard)
@@ -802,16 +822,14 @@ def _derived_numbers(row):
         assert _restated(ESTIMATE_RESTATED, text) == numbers, (row.asset, text)
     for text in (finish_line(verify_text), supervisor):
         assert _restated(POSTERIOR_RESTATED, text) == [verdict["recovery_posterior"]], (row.asset, text)
-    stated = [json.loads(p) for p in re.findall(rf"with probability {NUMBER}", finish_line(ranking_text))]
-    assert stated == [k["probability"] for k in ranking["candidates"]] and finish_line(ranking_text) in supervisor, row.asset
     return effect["addresses_fault"], effect["price"], effect["duration"]
 
 
 def test_every_number_that_the_mcp_derives_from_numbers_of_another_example_is_computed_from_them(mcp_rows, monkeypatch):
     """On a run with the CausalDiagnosis MCP, on the rig's asset and on the tiny asset, every number of an example of the MCP that
-    the MCP derives from numbers another example shows follows from them as the MCP derives it: the current fault probability of
-    each component in the ranking from the listed candidates (E5, belief_at_one_cycle.current_marginals), the probability that the
-    replacement addresses a fault in the estimate from the ranking's current fault probability of its component (E13,
+    the MCP derives from other numbers follows from them as the MCP derives it: the current fault probability of each component
+    from the candidates (E5, belief_at_one_cycle.current_marginals), the probability that the replacement addresses a fault in the
+    estimate from the current fault probability of its component (E13,
     causal_tools.estimate_intervention_effect), and the price and the duration of the replacement from the repair manual of the
     lookup_fix example (the part plus the repair charge plus the visit charge, the lead time plus the repair downtime). Every Finish
     line and every reply of CAUSAL_SUPERVISOR restates the numbers of its answer. The numbers are computed, not typed: with the
@@ -826,14 +844,14 @@ def test_every_number_that_the_mcp_derives_from_numbers_of_another_example_is_co
 
 
 def test_the_estimate_addresses_a_fault_with_the_fault_probability_of_its_component_not_the_listed_mass(mcp_rows):
-    """On a run with the CausalDiagnosis MCP, where listed candidates of the ranking hold the replaced component at its healthy level,
-    the estimate's probability that the replacement addresses a fault is the ranking's current fault probability of that component
-    (E13, causal_tools.estimate_intervention_effect), so neither the total listed mass nor the fault probability of another component
-    can stand in for it. Each row here ranks after its example start, in place of its development starts, the example start and
-    every development start but the first, each with the component at its healthy level, so that the example start alone holds the
-    component off it: as every listed candidate has a positive probability, the addressing then lies below the listed mass and
-    below the fault probability of every other component that the example start holds off its healthy level. Each row is taken
-    first with an example start that holds the component alone off its healthy level, then with its own."""
+    """On a run with the CausalDiagnosis MCP, where candidates (_candidates) hold the replaced component at its healthy level, the
+    estimate's probability that the replacement addresses a fault is the current fault probability of that component (_current_fault,
+    E13, causal_tools.estimate_intervention_effect), so neither the total listed mass nor the fault probability of another component
+    can stand in for it. Each row here holds as candidates after its example start, in place of its development starts, the
+    example start and every development start but the first, each with the component at its healthy level, so that the example
+    start alone holds the component off it: as every listed candidate has a positive probability, the addressing then lies below
+    the listed mass and below the fault probability of every other component that the example start holds off its healthy level.
+    Each row is taken first with an example start that holds the component alone off its healthy level, then with its own."""
     estimate_tool = examples.CAUSAL_TOOLS["estimate_intervention_effect"]
     for row in mcp_rows:
         healthy = dict(row.healthy)
@@ -844,10 +862,10 @@ def test_the_estimate_addresses_a_fault_with_the_fault_probability_of_its_compon
             split = dataclasses.replace(given, ranked=tuple(tuple((c, healthy[c] if c == given.component else level) for c, level in combination)
                                                             for combination in ranked))
             addressing = _derived_numbers(split)[0]
-            [(_, ranking)] = tool_observations(examples.ranking_example(split))
-            listed, current = sum(k["probability"] for k in ranking["candidates"]), ranking["current_fault_probability"]
+            current = examples._current_fault(split)
+            listed = sum(p for _, p in zip(examples._candidates(split), examples.ILLUSTRATIVE_RANKING))
             others = [current[c] for c, level in given.levels if c != given.component and level != healthy[c]]
-            assert addressing == current[given.component] and min([listed, *others]) - addressing > 1e-9, (given.asset, ranking)
+            assert addressing == current[given.component] and min([listed, *others]) - addressing > 1e-9, (given.asset, current)
             [(_, shown)] = tool_observations(examples.on_mcp_row(estimate_tool, split))
             assert shown["addresses_fault"] == addressing, (given.asset, shown)
             assert _restated(ESTIMATE_RESTATED, examples.on_mcp_row(examples.CAUSAL_SUPERVISOR, split))[0] == addressing, given.asset
@@ -1189,3 +1207,133 @@ def test_a_run_with_the_mcp_that_names_no_asset_is_refused_before_any_model_call
     named = sub_agent_runtime.Runtime(None, None, dict.fromkeys(servers, []), None, None, example_start=rig_start, example_asset=RIG_ASSET,
                                              example_ranked=rig_ranked)
     assert named.prepare(specs) is None and (named.mcp_row() is None) == (servers == WITHOUT_MCP)
+
+
+def _diagnosis_listing(parameters, required):
+    """A listing of the diagnosis tool over the given parameters and evidence_ids, as an MCP server lists it, with the given
+    parameters marked required."""
+    properties = {**{p: {"type": "integer"} for p in parameters}, "evidence_ids": {"type": "string"}}
+    return SimpleNamespace(name=examples.DIAGNOSIS_TOOL, description="Record a diagnosis.",
+                           inputSchema={"type": "object", "properties": properties, "required": list(required)})
+
+
+def test_a_run_on_an_asset_of_made_up_component_names_is_refused_before_any_model_call(tmp_path):
+    """Every run shows the made-up chiller's diagnosis example, whose call would be a diagnosis of an asset whose diagnosis tool lists,
+    besides evidence_ids, only components of the made-up chiller. Both ports refuse such a run before any model call (Runtime.prepare)
+    by a refusal that names those parameters, also where the listing marks none of them required, and a listing with one other
+    component is not refused. Every case gives an example start that fits its listing, and each run would end normally if nothing
+    refused it."""
+    from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.sub_agent_runtime import Runtime
+    from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.supervisor_runner import MetaAgentRunner
+    from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.tests import stub_servers
+    from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.tests.scripted_endpoint import ScriptedEndpoint
+    from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.tests.test_meta_agent import SITES_RUN
+    from CausalDiagnosis.frameworks.AssetOpsBench.agents.Plan_Execute_Paper.runner import PlanExecutePaperRunner
+    from CausalDiagnosis.frameworks.AssetOpsBench.agents.Plan_Execute_Paper.tests.test_plan_execute_paper import VALID, agent_step, plan
+
+    made_up = list(examples.MADE_UP_ROW.components)
+    scripts = {MetaAgentRunner: SITES_RUN,
+               PlanExecutePaperRunner: [plan(("List the IoT sites.", "IoT Data Download", "None")), VALID, *agent_step("I need the sites.", "sites", "{}", "MAIN"), "MAIN"]}
+    for runner_class, script in scripts.items():
+        launchers = stub_servers.write_launchers(tmp_path / runner_class.__name__, ("iot", "task"), made_up)
+        refusal = None
+        with ScriptedEndpoint(script) as ep:
+            runner = runner_class(launchers, base_url=ep.base_url, api_key="local", model="granite-stand-in",  # pragma: allowlist secret
+                                  log_path=tmp_path / f"{runner_class.__name__}.txt", example_start=dict.fromkeys(made_up, 1))
+            try:
+                asyncio.run(runner.run("What IoT sites are available?"))
+            except ValueError as error:
+                refusal = error
+        assert isinstance(refusal, ValueError) and all(p in str(refusal) for p in made_up), (runner_class.__name__, refusal)
+        assert ep.completions() == [] and runner.route._client.is_closed, runner_class.__name__  # no model call, and the client closed
+    # the listing as the runtime reads it: no parameter marked required, and one component that the made-up chiller does not have
+    for parameters, required, refused in ((made_up[:2], (), True), ((made_up[0], "motor"), (made_up[0], "motor"), False)):
+        runtime = Runtime(None, None, {TASK_SERVER: [_diagnosis_listing(parameters, required)]}, None, None,
+                          example_start=dict.fromkeys(parameters, 1))
+        refusal = runtime.prepare(sub_agent_registry.registration((TASK_SERVER,), "rig"))
+        assert (isinstance(refusal, ValueError) and all(p in str(refusal) for p in parameters)) if refused else refusal is None, (parameters, refusal)
+
+
+def _shown_diagnosis_call(definition, start):
+    """(action, Action Input) of the first call of the diagnosis example that the TaskAgent of a run shows for the listed diagnosis
+    tool and the example start of the run."""
+    task_agent = next(s for s in sub_agent_registry.SURFACES["rig"] if s.name == "TaskAgent")
+    tool = react_tool_adapter.mcp_tool(definition.name, definition.description, definition.inputSchema or {}, lambda sent: "CALL")
+    return first_call(task_agent.own_examples([tool], start, None))
+
+
+def _sent_or_refused(definition, given):
+    """The arguments that the wrapper of the listed tool sends for an Action Input split as the engine splits it, or None where its
+    argument model refuses them before the call."""
+    try:
+        return sent_by_wrapper(definition, engine_split(given))
+    except ValueError:
+        return None
+
+
+async def _guard_listings(assets):
+    """(asset, listed diagnosis tool, example start) of every asset of the guard, the listing as the task server lists it under the
+    asset's default configuration and the start as the driver records it."""
+    from CausalDiagnosis.agents.tests.test_agent_texts_test_combinations import _configs, _definitions
+    from CausalDiagnosis.frameworks.AssetOpsBench.agents import agent_runs
+
+    found = []
+    for asset, _cycles, blocks in assets:
+        config = _configs(asset["asset_id"])[0]
+        listed, _instructions = await _definitions(config)
+        definition = next(d for d in listed[TASK_SERVER] if d.name == examples.DIAGNOSIS_TOOL)
+        found.append((asset, definition, agent_runs.diagnosis_example(config, blocks)["levels"]))
+    return found
+
+
+def _start_diagnosis_call(definition, start):
+    """(action, Action Input) of the first call of the diagnosis example written for the example start itself, the control."""
+    return first_call(examples.diagnosis_example(list((definition.inputSchema or {}).get("properties", {})), start))
+
+
+async def _recorded_diagnoses(world, start, shown_call):
+    """The diagnoses that the engine of an episode of the rig's repair rules row steps after the call that shown_call gives for the
+    listed diagnosis tool and the start, its Action Input split as the engine splits it and sent through the wrapper of the tool
+    (hub.mcp_tool) where its argument model lets it through."""
+    meter, engine, store, sessions = harness.memory_engine_episode(world, "repair_rules")
+    with bound(store, harness.NAMES):
+        definition = next(d for d in await meter.listed_tools(TASK_SERVER) if d.name == examples.DIAGNOSIS_TOOL)
+        _action, given = shown_call(definition, dict(zip(engine.config.components, start.values())))
+        sent = _sent_or_refused(definition, given)
+        if sent is not None:
+            await meter.call(TASK_SERVER, definition.name, sent)
+    return [action for action, _think in sessions.actions if action["type"] == "submit_diagnosis"]
+
+
+async def test_the_call_of_the_shown_diagnosis_example_records_no_diagnosis(world, rig_start, assets):
+    """The first call of the diagnosis example that a run shows, its Action Input split as the engine splits it, through the wrapper of
+    the listed diagnosis tool (hub.mcp_tool). On an episode of the rig's repair rules row the engine steps no diagnosis, while the
+    call of the diagnosis example written for the example start itself is stepped as one, so the check is not blind. On every asset
+    of the guard (the tiny asset among them) and on a synthetic asset that shares one component with the made-up chiller, the
+    argument model refuses it, so no call reaches a task server."""
+    assert not await _recorded_diagnoses(world, rig_start, _shown_diagnosis_call)
+    assert await _recorded_diagnoses(world, rig_start, _start_diagnosis_call)
+    shared = examples.MADE_UP_ROW.components[0]
+    synthetic = ({"asset_id": "a synthetic asset"}, _diagnosis_listing((shared, "motor"), (shared, "motor", "evidence_ids")), {shared: 1, "motor": 2})
+    for asset, definition, start in [*await _guard_listings(assets), synthetic]:
+        _action, given = _shown_diagnosis_call(definition, start)
+        assert _sent_or_refused(definition, given) is None, (asset["asset_id"], given)
+
+
+async def test_the_levels_of_the_shown_diagnosis_example_in_order_are_no_diagnosis_of_the_asset(assets):
+    """The levels of the diagnosis example that a run shows, read in order onto the components of the asset (the first n for n
+    components), give some component a level it does not have, on every asset of the guard. A synthetic asset of five components,
+    one more than the made-up chiller has, cannot be completed from them."""
+    five = {"asset_id": "five components", "components": ["press", "belt", "drum", "roller", "motor"]}
+    five["levels"] = dict.fromkeys(five["components"], [0, 1, 2, 3])
+    cases = [*await _guard_listings(assets), (five, _diagnosis_listing(five["components"], five["components"]), dict.fromkeys(five["components"], 1))]
+    incomplete = []
+    for asset, definition, start in cases:
+        _action, given = _shown_diagnosis_call(definition, start)
+        shown = [int(value) for name, value in engine_split(given).items() if name != "evidence_ids"]
+        if len(shown) < len(asset["components"]):
+            incomplete.append(asset["asset_id"])
+            continue
+        read = dict(zip(asset["components"], shown))
+        assert any(read[c] not in asset["levels"][c] for c in asset["components"]), (asset["asset_id"], read)
+    assert incomplete == [five["asset_id"]], incomplete

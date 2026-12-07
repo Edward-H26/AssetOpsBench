@@ -1,11 +1,13 @@
 """The question that opens an episode on the AssetOpsBench rows.
 
-The agents of these rows read AssetOpsBench's own tool descriptions, whose examples name a chiller, so the question
-names what those descriptions cannot: the site, the asset and the child asset of every component, the record fields of
-the telemetry, the sensor list a history should carry, the citation forms of the evidence and the two time forms of the
-documents. It keeps the levels of the rig's briefing. Level 1 states the asset and the objective with the scoring
+The agents of these rows read AssetOpsBench's own tool descriptions, whose examples name a chiller, with one paragraph that the
+metering layer adds to the description of history, the span of the telemetry at the start of the episode (data_span_sentences),
+so the question names what those descriptions cannot: the site, the asset and the child asset of every component, the record
+fields of the telemetry, the sensor list a history should carry, the citation forms of the evidence and the two time forms of
+the documents. It keeps the levels of the rig's briefing. Level 1 states the asset and the objective with the scoring
 sentence, the rig's sentence on the loop of the replayed cycles, which says where a cycle of the episode can run that the
-cycles recorded before the episode are other recordings, the time sentence on the clock rows, the rig's sentence of every deterioration card the episode switches on
+cycles recorded before the episode are other recordings, the span of the telemetry at the start of the episode where the readings loop
+and no anchor is set (data_span_sentences), the time sentence on the clock rows, the rig's sentence of every deterioration card the episode switches on
 and, from the repair rules row on, the rig's sentences of the repair rules the episode switches on, with the manual and
 the fix history named by the tools that carry them here. Level 2 adds the tools of every server on
 the row with their prices and durations, the rig's misdiagnosis sentence in the submit_diagnosis entry where the price
@@ -19,25 +21,45 @@ changes with it.
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment import layers
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import aob_tool_contract as layer_contract
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.aob_tool_contract import TASK_SERVER
+from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.cycle_timestamps import episode_timeline
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.briefing import (DECLARATION_RULE, DECLARE_STEP, DIAGNOSTICS_SERVER_SENTENCE, HOLD_SCORING, _finish_line, _limits_paragraph, _lookup_line, _notified_events,
                                             _repair_sentences, alarm_once_sentence, asset_text, deterioration_sentences, level_line,
                                             misdiagnosis_sentence, n_cycles, opening_sentence, question_sentence, readings_sentence,
                                             repair_cards, repair_sentences, repair_step, scoring_sentence, time_sentence, time_values)
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.briefing import listed as _listed
 
-BRIEFING_VERSION = "aob-v1.18"
+BRIEFING_VERSION = "aob-v1.22"
 EVIDENCE_FORMS = ("obs/<timestamp>/<field> for a value of a telemetry row, with the timestamp and the field as the row shows them",
                   "wo/<wonum> for a work order", "fmea/<source>/<code> for a failure mode")
 ALARM_FORM = "alarm/<cycle>/<channel> for the alarm of a notification"
 PREDICTION_FORM = "pred/<n> for a prediction of the diagnostics server"
 ALARM_ONCE = alarm_once_sentence("only a new reading of the telemetry")
 WRITTEN = {"std": "standard deviation"}  # the written form of a statistic in the sentence on the telemetry fields, else its name
+# the span of the records before cycle 0, in the words of the message of AssetOpsBench's stream_extent, which reports it
+SPAN_TEMPLATE = "At the start of the episode, the telemetry of {asset_id} at site {site} holds records from {first} to {last}."
 
 
 def fix_history_sentence(noun):
     """The sentence of the fix history card on these rows, where the wo server carries it, for an asset whose short noun is
     noun."""
     return f"The fix history, list_workorders of the wo server, lists the work orders closed on this {noun} before the episode."
+
+
+def data_span_sentences(asset_id, site, timeline, loop):
+    """The sentence on the span of the telemetry at the start of the episode: the timestamps on the timeline of the oldest and
+    the newest record before cycle 0, which end at cycle -1 and whose count is the second length of loop (readings_sentence).
+    None where loop is None: on a kind whose readings do not loop, whose count can differ between starts, and on a
+    configuration with an anchor (span_loop)."""
+    if loop is None:
+        return []
+    before = loop[1]
+    return [SPAN_TEMPLATE.format(asset_id=asset_id, site=site, first=timeline.timestamp(-before), last=timeline.timestamp(-1))]
+
+
+def span_loop(config, loop):
+    """The loop from which the span of the telemetry is stated: the loop of the readings on a configuration without an anchor,
+    and None on one with an anchor, whose scenarios each have a day of their own while a run records one listing of the tools."""
+    return loop if config.anchors is None else None
 
 
 def _serves(config, tool):
@@ -79,7 +101,8 @@ def _level1(profile, config, loop):
             f"through the tools: read the telemetry of {profile['asset_id']} with the iot server, submit exactly one diagnosis, or "
             f"one declaration of insufficient evidence, with the task server, create the work orders that restore the {unit} with "
             "generate_work_order of the wo server, and finish with a summary. "
-            + " ".join((scoring_sentence(profile), readings_sentence(profile, unit, loop, _cycles_run(config)), _time_sentence(config, noun),
+            + " ".join((scoring_sentence(profile), readings_sentence(profile, unit, loop, _cycles_run(config)),
+                        *data_span_sentences(profile["asset_id"], site, episode_timeline(config), span_loop(config, loop)), _time_sentence(config, noun),
                         *deterioration_sentences(config), *_repair_rule_sentences(config, noun))))
 
 

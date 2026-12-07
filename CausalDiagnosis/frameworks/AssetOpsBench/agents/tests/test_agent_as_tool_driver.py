@@ -26,6 +26,7 @@ from CausalDiagnosis.frameworks.AssetOpsBench.agents import agent_runs
 PORT_TESTS = PACKAGE / "frameworks" / "AssetOpsBench" / "agents" / "Agent_As_Tool_Paper" / "tests"
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.tests.scripted_endpoint import REVIEW_OK, ScriptedEndpoint, finish, step  # noqa: E402
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import react_tool_adapter, sub_agent_registry  # noqa: E402
+from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import in_context_examples as examples  # noqa: E402
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.text_completion_route import KINDS  # noqa: E402
 
 END_TASK = react_tool_adapter.agent_name("finish")  # the name under which the agents see the task tool finish
@@ -90,10 +91,11 @@ def test_the_port_plays_the_base_row_and_is_recorded_with_the_columns_the_tables
     block = meta["agent_as_tool"]
     assert block["form"] == sub_agent_registry.MCP_FORM and block["supervisor_max_steps"] == sub_agent_registry.SUPERVISOR_STEPS and block["reflections"] == 1
     assert block["sub_agents"] == ["IoTAgent", "TaskAgent", "FMSRAgent", "WOAgent", "CausalDiagnosisAgent"]
-    # the example start of the run, a development start drawn by the registered seed, and the TaskAgent's prompt shows its levels
+    # the example start of the run, a development start drawn by the registered seed, and the TaskAgent's prompt shows the levels
+    # of the made-up chiller's diagnosis
     example = block["diagnosis_example"]
     assert example["seed"] == 0 and example["n_faulty"] == sum(level != ok for level, ok in zip(example["levels"].values(), (100, 100, 0, 130)))
-    shown = ", ".join(f"{c}={v}" for c, v in example["levels"].items())
+    shown = ", ".join(f"{c}={v}" for c, v in examples.MADE_UP_ROW.levels)
     assert f"Action Input 1: {shown}, evidence_ids=" in ep.completions()[2]["prompt"]
     assert block["decoding"] == {"temperature": 0.0, "max_tokens": 500, "min_tokens": 1, "no_stop_trim": True}
     # the row lists the CausalDiagnosis MCP, and every request, an action as every other, carries the paper's 500, recorded
@@ -114,6 +116,27 @@ def test_the_port_plays_the_base_row_and_is_recorded_with_the_columns_the_tables
     assert [c["prompt"] for c in calls] == [b["prompt"] for b in ep.completions()] and all("reply" in c for c in calls)
     assert read_json(ep_dir / "react_trajectory.json")["task"] == (ep_dir / "question.txt").read_text(encoding="utf-8")
     assert not (ep_dir / "turns.json").exists() and not (ep_dir / "plan.txt").exists()
+
+
+@pytest.mark.parametrize("args", [["--no-diagnostics"], []], ids=["without_mcp", "with_mcp"])
+def test_no_prompt_of_an_episode_shows_a_diagnosis_of_the_asset_as_an_example(tmp_path, monkeypatch, args):
+    """One episode of the base row through the driver, without and with the CausalDiagnosis MCP: the TaskAgent's prompt shows the
+    diagnosis example of the made-up chiller and not the example start that run.json records, as a call or as a named diagnosis.
+    Without the MCP no prompt of the episode shows that start. With the MCP the test reads the TaskAgent's prompt alone, and the
+    guard of the examples (test_agent_texts_test_combinations.py) reads the texts of the CausalDiagnosisAgent."""
+    script = [*step("I should end the task.", "TaskAgent", "request=end the task with the summary no repair was made"),
+              *step("I need to end the task.", END_TASK, "summary=no repair was made")]
+    _run_dir, rows, meta, ep = _play(tmp_path, monkeypatch, script, ["--config", "base", *args])
+    start = meta["agent_as_tool"]["diagnosis_example"]["levels"]
+    forms = [", ".join(f"{c}={v}" for c, v in start.items()), ", ".join(f"{c} {v}" for c, v in start.items())]
+    prompts = [body["prompt"] for body in ep.completions()]
+    task = [prompt for prompt in prompts if f"Action 1: {examples.DIAGNOSIS_TOOL}" in prompt]  # the TaskAgent's, with its own examples
+    assert rows[0]["error"] == "" and task, rows[0]
+    assert not [form for form in forms for prompt in task if form in prompt], forms
+    made_up = dict(examples.MADE_UP_ROW.levels)
+    assert all(examples.diagnosis_example([*made_up, "evidence_ids"], made_up) in prompt for prompt in task)
+    if "--no-diagnostics" in args:
+        assert not [form for form in forms for prompt in prompts if form in prompt], forms
 
 
 def test_without_the_diagnostics_server_the_supervisor_has_no_causal_diagnosis_sub_agent(tmp_path, monkeypatch):

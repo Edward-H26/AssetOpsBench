@@ -1,24 +1,21 @@
 """Leak tests of the exclusion of served blocks from the fits of the belief of the CausalDiagnosis MCP.
 
 The CausalDiagnosis MCP leaves out of the fits behind its belief every recorded block that served a released reading, which it
-finds by an exact lookup of the released values in its own block table, keeps every number about a named combination on the fits
-without the start's block, and pads the build of the belief's fits so that the time of a call does not follow the number of blocks
-left out (CausalDiagnosis/docs/causal-diagnosis-mcp.md, Repairs and drops). The tests play one development start through the
+finds by an exact lookup of the released values in its own block table, and keeps every number about a named combination on the
+fits without the start's block (CausalDiagnosis/docs/causal-diagnosis-mcp.md, Repairs and drops). The tests play one development start through the
 driver on three rows, the base row with a repair, the deterioration row with a scheduled drop that no reading shows before the
-diagnostics calls that follow it, and an AssetOpsBench row with a repair, and use CausalTools where the driver cannot reach. Five
-channels are checked: the answers, the receipts and episode files, the time of a call, a hidden drop and a decoy block. Each check
-is also run on a planted leaky variant, which it must catch; a timing check whose plant goes uncaught under the load of the
-machine is skipped as inconclusive.
+diagnostics calls that follow it, and an AssetOpsBench row with a repair, and use CausalTools where the driver cannot reach. Four
+channels are checked: the answers, the receipts and episode files, a hidden drop and a decoy block. Two tests check that no state
+of the belief's fits is built after their build. Each check is also run on a planted leaky variant, which it must catch.
 
 The seams of the server the tests use: Models.without(start, also_without), through which every fit of an episode is built and
-which a spy reads and, for the twin without exclusions, the decoy and the planted variants, changes; Models.served_blocks and
-Models.without_longest, replaced in the time test and its planted variant; CausalTools._released, CausalTools._belief_model and the
-module time of causal_tools, through which the time test reaches the padded build; and CausalTools._timed_build and
+which a spy reads and, for the twin without exclusions, the decoy and the planted variants, changes; Models.served_blocks, replaced
+in the checks of a confirmation and of the state built after a build; CausalTools._released, CausalTools._timed_build and
 CausalTools._belief, through which the decoy test builds and reads the belief of each arm; the planted belief of a verification
 replaces CausalTools._belief_model, and the check of the state built after a build of the belief's fits wraps
-CausalTools._timed_build and Resampler.table. Everything else goes through the four
-tools, released.json, the launcher and the hidden log of the episode, whose served readings carry the combination they were
-recorded in. Run folders go under pytest's tmp_path."""
+CausalTools._timed_build and Resampler.table and makes the sleep of the module time of causal_tools a no-op. Everything else goes
+through the four tools, released.json, the launcher and the hidden log of the episode, whose served readings carry the combination
+they were recorded in. Run folders go under pytest's tmp_path."""
 import asyncio
 import contextlib
 import dataclasses
@@ -27,7 +24,6 @@ import hashlib
 import importlib.util
 import json
 import math
-import random
 import re
 import sys
 import time
@@ -88,11 +84,6 @@ DECLARED_KEYS = {("monte_carlo", "seed")}
 # scanned for a block the episode served
 ANSWER_FILES = {"transcript.jsonl", "raw_answers.jsonl.gz", "trajectory.json", "llm_calls.json", "report.md", "answer.txt", "plan.txt",
                 "predictions.json", "released.json", "episode.json", "launch_private.json"}
-ALPHA = 0.01  # the level of every test of a trend or a shift below, for the clean code and for its planted variant alike
-PERMUTATIONS = 4000
-# randomized complete blocks of the timing tests, each holding every number of blocks left out once, at the boundary of the
-# tool, at that of the build of the belief's fits and for the work of a call outside that build
-TIMING_BLOCKS = {"call": 40, "build": 400, "outside": 300}
 TIMING_SIZES = (1, 2, 3, 4, 5)  # the number of blocks left out, the start's included
 
 
@@ -168,9 +159,7 @@ def test_the_fixed_combinations_are_development_starts(world):
 # released evidence and the predictions it read, its raw result, its seconds and the files of the folder before and after it.
 # PLANT hidden_state is the planted leak of the answers and of the hidden drop: every fit built during a call also leaves out the
 # combination the hidden state of the episode holds now, read by replaying the state file, as a design that excluded the blocks
-# of the hidden history would. PLANT left_out_cache is the planted leak of a persistent server: the belief's fits are built again
-# only when the blocks left out change, so a call is faster when they do not. Every record also counts the builds of the belief's
-# fits during its call and names the process.
+# of the hidden history would. Every record also counts the builds of the belief's fits during its call and names the process.
 HOOK = '''
 import json as _json
 import os as _os
@@ -249,20 +238,6 @@ def _counted_build(self, source, blocks):
 
 
 _causal_tools.CausalTools._timed_build = _counted_build
-_belief_model = _causal_tools.CausalTools._belief_model
-
-
-def _keyed_by_left_out(self, released):
-    served = tuple(self.models.source.served_blocks(released.raw.get("observations", [])))
-    if getattr(self, "_planted_served", None) == served and self._belief_backend is not None:
-        (_RECORDS / "plant_fired").write_text("1", encoding="utf-8")
-        return self._belief_backend
-    self._planted_served, self._belief_key = served, None
-    return _belief_model(self, released)
-
-
-if _PLANT == "left_out_cache":
-    _causal_tools.CausalTools._belief_model = _keyed_by_left_out
 '''
 LAUNCH_LINE = "from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.main import main"
 
@@ -474,9 +449,8 @@ def hidden_input(episode, again):
 
 def exclusion_errors(episode, again):
     """Calls whose fits of the belief, the last build of the call, leave out another set of blocks than those whose recordings
-    the released evidence holds, calls with any build that leaves out a block no released reading came from (a build that
-    only times the padding leaves out the start's block alone), and rankings or estimates that built no fit of the belief at
-    all (a verification builds one only for its recovery)."""
+    the released evidence holds, calls with any build that leaves out a block no released reading came from, and rankings or
+    estimates that built no fit of the belief at all (a verification builds one only for its recovery)."""
     errors = []
     for i, a in enumerate(again):
         played = episode.played(a["released"])
@@ -1314,46 +1288,7 @@ def test_a_planted_decoy_leak_fails_the_bounds_in_the_servers_place(decoy_pairs)
     assert not lift <= twice_lift / 2, (lift, twice_lift)
 
 
-# ----- the time of a call, through CausalTools -----
-
-class PlantedClock:
-    """The clock of causal_tools in the deterministic time tests: perf_counter reads it, sleep moves it (every time for the
-    server, never for the planted variant without padding, the first time alone for the planted padding of the first build), and
-    every build of the belief's fits moves it by a planted time that falls with the blocks the build leaves out, as a real
-    build's time does."""
-
-    def __init__(self, sleeps="every"):
-        self.now, self.sleeps, self.mode = 0.0, 0, sleeps
-
-    def perf_counter(self):
-        return self.now
-
-    def sleep(self, seconds):
-        self.sleeps += 1
-        if self.mode == "every" or (self.mode == "first" and self.sleeps == 1):
-            self.now += seconds
-
-
-def planted_build_seconds(left_out):
-    """The planted time of a build that leaves out left_out blocks, the start's included."""
-    return 0.1 - 0.01 * (left_out - 1)
-
-
-@contextlib.contextmanager
-def planted_clock(sleeps="every"):
-    """causal_tools on a PlantedClock, every Models.without_longest moving it by its planted time."""
-    clock, original = PlantedClock(sleeps), fitted_models.Models.without_longest
-
-    def without_longest(self, start, also_without):
-        fits = original(self, start, also_without)
-        clock.now += planted_build_seconds(1 + len({tuple(h) for h in also_without} - {tuple(start)}))
-        return fits
-
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(causal_tools_module, "time", clock)
-        mp.setattr(fitted_models.Models, "without_longest", without_longest)
-        yield clock
-
+# ----- one server over several released readings, through CausalTools -----
 
 def never_played(blocks):
     """Development combinations beside the start, enough for every number of blocks left out, which no episode here plays."""
@@ -1379,141 +1314,26 @@ def versions(tmp_path_factory, world):
     return out
 
 
-def belief_spans(fits, folder, released_versions, served, sleeps):
-    """The planted clock's time of CausalTools._belief_model on one CausalTools at each released version in turn, the first on a
-    fresh CausalTools, which also times its reference build, with Models.served_blocks returning the blocks of served."""
-    folder.mkdir(parents=True)
-    path, spans = folder / "released.json", []
-    with planted_clock(sleeps) as clock, pytest.MonkeyPatch.context() as mp:
-        mp.setattr(fitted_models.Models, "served_blocks", lambda self, observations: list(served))
-        tools = CausalTools(fits, path)
-        for version in released_versions:
-            path.write_text(version, encoding="utf-8")
-            released = tools._released(note=False)
-            started = clock.now
-            tools._belief_model(released)
-            spans.append(clock.now - started)
-    return spans
-
-
-def test_every_build_of_the_belief_takes_one_budget_whatever_the_blocks_left_out(tmp_path, world, models, versions):
-    """On the planted clock, whatever the load of the machine: the first build of a CausalTools with its reference, and the next
-    build at a new reading, each take one time for every number of blocks left out; the planted variant without the padding and
-    the planted padding of the first build alone give next builds that follow the blocks left out."""
-    fits, others = start_only(models, DEV_START), never_played(world[1])
-    spans = {mode: [belief_spans(fits, tmp_path / f"{mode}_{k}", versions[:2], [DEV_START, *others[:k - 1]], mode) for k in TIMING_SIZES]
-             for mode in ("every", "never", "first")}
-    print({mode: [[round(x, 6) for x in pair] for pair in pairs] for mode, pairs in spans.items()})
-    assert len({round(first, 9) for first, _ in spans["every"]}) == 1 and len({round(nxt, 9) for _, nxt in spans["every"]}) == 1
-    assert len({round(nxt, 9) for _, nxt in spans["never"]}) == len(TIMING_SIZES)
-    assert len({round(first, 9) for first, _ in spans["first"]}) == 1 and len({round(nxt, 9) for _, nxt in spans["first"]}) == len(TIMING_SIZES)
-
-
-class CountedClock:
-    """The clock of causal_tools in the counted time tests: perf_counter reads the Python and C calls that count has seen as the
-    profile function of the thread, and sleep moves it by its argument (never for the planted variant without padding), so that a
-    span counts the work done in it, inside the padded window and outside it, and the padding, whatever the load of the machine."""
-
-    def __init__(self, sleeps=True):
-        self.calls, self.slept, self.sleeps = 0, 0.0, sleeps
-
-    def count(self, frame, event, arg):
-        if event in ("call", "c_call"):
-            self.calls += 1
-
-    def perf_counter(self):
-        return self.calls + self.slept
-
-    def sleep(self, seconds):
-        if self.sleeps:
-            self.slept += seconds
-
-    def span(self, work):
-        """The counted time of work(), with count as the profile function of the thread while it runs."""
-        profile = sys.getprofile()
-        sys.setprofile(self.count)
-        try:
-            started = self.perf_counter()
-            work()
-            return self.perf_counter() - started
-        finally:
-            sys.setprofile(profile)
-
-
-def counted_spans(fits, folder, released_versions, served, sleeps):
-    """The counted time of CausalTools._belief_model on one CausalTools at each released version in turn, the first on a fresh
-    CausalTools, which also counts its reference build, with Models.served_blocks returning the blocks of served."""
-    folder.mkdir(parents=True)
-    path, spans, clock = folder / "released.json", [], CountedClock(sleeps)
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(causal_tools_module, "time", clock)
-        mp.setattr(fitted_models.Models, "served_blocks", lambda self, observations: list(served))
-        tools = CausalTools(fits, path)
-        for version in released_versions:
-            path.write_text(version, encoding="utf-8")
-            released = tools._released(note=False)
-            spans.append(clock.span(lambda: tools._belief_model(released)))
-    return spans
-
-
-def test_the_padded_build_does_not_follow_the_number_of_blocks_left_out_in_counted_work(tmp_path, world, models, versions):
-    """On the clock of the calls made, whatever the load of the machine, at the boundary of the build where the padding sits, on
-    the real builds of the belief's fits: the planted build without the padding does not give the next build one time for every
-    number of blocks left out, without which the clean verdict carries no information and the test fails; then the first build
-    of a CausalTools with its reference, and the next build at a new reading, each take one time for every number of blocks left
-    out. A first pass at the largest number warms the process, so that no count holds work done once per process."""
-    fits, others = start_only(models, DEV_START), never_played(world[1])
-    counted_spans(fits, tmp_path / "warm", versions[:2], [DEV_START, *others], True)
-    spans = {sleeps: [counted_spans(fits, tmp_path / f"{sleeps}_{k}", versions[:2], [DEV_START, *others[:k - 1]], sleeps) for k in TIMING_SIZES]
-             for sleeps in (True, False)}
-    print({("server" if sleeps else "unpadded"): pairs for sleeps, pairs in spans.items()})
-    assert len({nxt for _, nxt in spans[False]}) > 1, ("the planted build without the padding was not caught, so the clean verdict "
-                                                       "is inconclusive", spans[False])
-    assert len({first for first, _ in spans[True]}) == 1 and len({nxt for _, nxt in spans[True]}) == 1, spans[True]
-
-
-class LeftOutCache(CausalTools):
-    """The planted leak of a persistent server: the fits of the belief are built again only when the blocks left out change, so
-    a call is faster when a new reading leaves them unchanged."""
-
-    def _belief_model(self, released):
-        served = tuple(self.models.source.served_blocks(released.raw.get("observations", [])))
-        if getattr(self, "_planted_served", None) == served and self._belief_backend is not None:
-            return self._belief_backend
-        self._planted_served, self._belief_key = served, None
-        return super()._belief_model(released)
-
-
-def persistent_rankings(fits, folder, released_versions, sleeps="every", tools_class=CausalTools, fresh=False):
-    """[(raw answer, planted clock time)] of a ranking at each released version in one folder, by one CausalTools, or by a fresh
-    one per call with fresh, as a server started for each call; the predictions each ranking stores carry over to the next."""
+def persistent_rankings(fits, folder, released_versions, fresh=False):
+    """[raw answer] of a ranking at each released version in one folder, by one CausalTools, or by a fresh one per call with
+    fresh, as a server started for each call; the predictions each ranking stores carry over to the next."""
     folder.mkdir(parents=True)
     path, out = folder / "released.json", []
-    with planted_clock(sleeps) as clock:
-        tools = tools_class(fits, path)
-        for version in released_versions:
-            path.write_text(version, encoding="utf-8")
-            tools = tools_class(fits, path) if fresh else tools
-            started = clock.now
-            result = tools.rank_root_causes(200, "summary")
-            out.append((result.model_dump(mode="json"), clock.now - started))
+    tools = CausalTools(fits, path)
+    for version in released_versions:
+        path.write_text(version, encoding="utf-8")
+        tools = CausalTools(fits, path) if fresh else tools
+        out.append(tools.rank_root_causes(200, "summary").model_dump(mode="json"))
     return out
 
 
-def test_a_persistent_server_answers_as_one_per_call_and_pads_every_build(tmp_path, models, versions):
+def test_a_persistent_server_answers_as_one_per_call(tmp_path, models, versions):
     """One CausalTools that serves four rankings, as the one server process of an episode of the model agents' rows does: its
-    answers equal those of a fresh CausalTools per call, and every ranking after a new reading builds the belief's fits again
-    and takes the same padded time, whether the reading left the blocks left out unchanged or added one. The planted cache keyed
-    by the blocks left out and the planted padding of the first build alone are caught."""
+    answers equal those of a fresh CausalTools per call."""
     fits = start_only(models, DEV_START)
     one = persistent_rankings(fits, tmp_path / "one", versions)
     per_call = persistent_rankings(fits, tmp_path / "per_call", versions, fresh=True)
-    cached = persistent_rankings(fits, tmp_path / "cached", versions, tools_class=LeftOutCache)
-    first_only = persistent_rankings(fits, tmp_path / "first_only", versions, sleeps="first")
-    spans = {name: [round(span, 9) for _, span in runs] for name, runs in (("one", one), ("cached", cached), ("first_only", first_only))}
-    assert [answer for answer, _ in one] == [answer for answer, _ in per_call]
-    assert len(set(spans["one"][1:])) == 1 and spans["one"][1] > 0 and spans["one"][0] > spans["one"][1]
-    assert len(set(spans["cached"][1:])) > 1 and len(set(spans["first_only"][1:])) > 1
+    assert one == per_call
 
 
 def session_records(tmp, released_versions, plant):
@@ -1540,398 +1360,23 @@ def session_records(tmp, released_versions, plant):
     return [json.loads(p.read_text(encoding="utf-8")) for p in sorted(records.glob("*.json"))], (records / "plant_fired").exists()
 
 
-def test_one_server_per_episode_answers_as_one_per_call_and_builds_at_every_new_reading(tmp_path, models, versions):
+def test_one_server_per_episode_answers_as_one_per_call(tmp_path, models, versions):
     """Through open_sessions, as the model agents' rows start the servers: one process answers the four rankings as a fresh
-    CausalTools per call answers them from what each read, and builds the belief's fits after every new reading, its reference
-    with the first; the planted server that builds again only when the blocks left out change skips the builds of the readings
-    that left them unchanged."""
+    CausalTools per call answers them from what each read."""
     records, _ = session_records(tmp_path / "server", versions, "none")
     assert len(records) == len(versions) and len({r["pid"] for r in records}) == 1
-    assert [r["builds"] for r in records] == [2, 1, 1, 1], [r["builds"] for r in records]
     again = [replay(r, tmp_path / "again" / f"{i:03d}", models, DEV_START) for i, r in enumerate(records)]
     assert [r["result"] for r in records] == [a["result"] for a in again]
-    planted, fired = session_records(tmp_path / "planted", versions, "left_out_cache")
-    assert fired and [r["builds"] for r in planted] != [2, 1, 1, 1], [r["builds"] for r in planted]
 
 
-# the wall clock: the time of an estimate at the boundary of the tool, and of the build of the belief's fits on a primed server
-
-
-def incremental_without_longest(self, start, also_without):
-    """The planted build of the time test at the boundary of the tool: the fits of the belief built by leaving the blocks out one
-    at a time, one build per block, so that the build takes longer the more blocks it leaves out."""
-    also = [tuple(h) for h in also_without if tuple(h) != tuple(start)]
-    fits = self.without(start)
-    for k in range(1, len(also) + 1):
-        fits = self.without(start, also[:k])
-    return fits
-
-
-def call_seconds(fits, released_path, served, variant):
-    """Seconds of one estimate of monitor, the cheapest tool that builds the fits of the belief, by a fresh CausalTools on the
-    same fits of the start, as a server started for each call meets it, with Models.served_blocks returning the blocks of served;
-    variant incremental builds the fits of the belief one block at a time."""
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(fitted_models.Models, "served_blocks", lambda self, observations: list(served))
-        if variant == "incremental":
-            mp.setattr(fitted_models.Models, "without_longest", incremental_without_longest)
-        tools = CausalTools(fits, released_path)
-        started = time.perf_counter()
-        tools.estimate_intervention_effect("monitor")
-        return time.perf_counter() - started, tools._pad_seconds
-
-
-def build_seconds(tools, path, released_version, served, variant):
-    """Seconds of the build of the belief's fits at the boundary of CausalTools._belief_model, where the padding sits, on a
-    primed CausalTools whose last build read the other released version, so that it builds again and its reference is behind
-    it; variant unpadded makes the sleep of the padding a no-op."""
-    path.write_text(released_version, encoding="utf-8")
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(fitted_models.Models, "served_blocks", lambda self, observations: list(served))
-        if variant == "unpadded":
-            mp.setattr(causal_tools_module, "time", SimpleNamespace(perf_counter=time.perf_counter, sleep=lambda seconds: None))
-        released = tools._released(note=False)
-        started = time.perf_counter()
-        tools._belief_model(released)
-        return time.perf_counter() - started, tools._pad_seconds
-
-
-@pytest.fixture(scope="module")
-def timing(tmp_path_factory, world, models, versions):
-    """({(variant, boundary): (blocks, sizes) seconds}, the same of the pad target): per boundary, TIMING_BLOCKS randomized
-    complete blocks, each timing the server and the planted variant of that boundary at every number of blocks left out in
-    TIMING_SIZES, in an order the seed shuffles. At the tool every estimate runs in a folder of its own on three readings of the
-    start's block; at the build one primed CausalTools per variant alternates between two released versions."""
-    cycles, blocks = world
-    tmp = tmp_path_factory.mktemp("timing")
-    episode = FixtureEpisode(tmp / "episode", cycles, blocks, DEV_START, seed=0)
-    for group in ("tier1", "tier3", "tier1"):
-        episode.read(group)
-    released = episode.released_path.read_text(encoding="utf-8")
-    others, fits, rng, seconds, pads, n = never_played(blocks), start_only(models, DEV_START), random.Random(1), {}, {}, 0
-
-    def folder():
-        nonlocal n
-        n += 1
-        path = tmp / f"{n:05d}"
-        path.mkdir()
-        (path / "released.json").write_text(released, encoding="utf-8")
-        return path / "released.json"
-
-    primed = {}
-    for variant in ("server", "unpadded"):
-        (tmp / variant).mkdir()
-        primed[variant] = (CausalTools(fits, tmp / variant / "released.json"), tmp / variant / "released.json", [0])
-        build_seconds(primed[variant][0], primed[variant][1], versions[0], [DEV_START], variant)
-    call_seconds(fits, folder(), [DEV_START], "server")  # the first call of a process pays for its imports
-    for boundary, planted_variant in (("call", "incremental"), ("build", "unpadded")):
-        for variant in ("server", planted_variant):
-            seconds[(variant, boundary)] = np.zeros((TIMING_BLOCKS[boundary], len(TIMING_SIZES)))
-            pads[(variant, boundary)] = np.zeros((TIMING_BLOCKS[boundary], len(TIMING_SIZES)))
-        for b in range(TIMING_BLOCKS[boundary]):
-            cells = [(variant, j) for variant in ("server", planted_variant) for j in range(len(TIMING_SIZES))]
-            rng.shuffle(cells)
-            for variant, j in cells:
-                served = [DEV_START, *others[:TIMING_SIZES[j] - 1]]
-                if boundary == "call":
-                    timed = call_seconds(fits, folder(), served, variant)
-                else:
-                    tools, path, last = primed[variant]
-                    last[0] = 1 - last[0]
-                    timed = build_seconds(tools, path, versions[last[0]], served, variant)
-                seconds[(variant, boundary)][b, j], pads[(variant, boundary)][b, j] = timed
-    return seconds, pads
-
-
-def report(timing, variant, boundary):
-    seconds, pads = timing[0][(variant, boundary)], timing[1][(variant, boundary)]
-    p, slope = trend_p(seconds)
-    print(f"{variant} at the {boundary}: p {p:.4g}, slope {slope * 1000:.3f} ms per block, median ms by blocks left out "
-          f"{[round(float(m) * 1000, 2) for m in np.median(seconds, axis=0)]}, median pad target by blocks left out "
-          f"{[round(float(m) * 1000, 2) for m in np.median(pads, axis=0)]} ms")
-    return p, slope
-
-
-def trend_p(seconds, seed=2):
-    """(two sided p, slope in seconds per block) of the trend of the seconds over the number of blocks left out, within the
-    randomized blocks: the statistic is the slope on the times centred per block, and the null draws permute the sizes within
-    every block."""
-    sizes = np.array(TIMING_SIZES, dtype=float) - np.mean(TIMING_SIZES)
-    centred = seconds - seconds.mean(axis=1, keepdims=True)
-    observed = float((centred * sizes).sum())
-    rng = np.random.default_rng(seed)
-    permuted = sizes[np.argsort(rng.random((PERMUTATIONS, *seconds.shape)), axis=2)]
-    null = np.abs((centred[None] * permuted).sum(axis=(1, 2)))
-    return (1 + int((null >= abs(observed)).sum())) / (PERMUTATIONS + 1), observed / (seconds.shape[0] * float((sizes ** 2).sum()))
-
-
-def within_block_ranks(seconds):
-    """The times of every randomized block replaced by their ranks within the block, 1 for the shortest."""
-    return np.argsort(np.argsort(seconds, axis=1), axis=1).astype(float) + 1
-
-
-def rank_trend_p(seconds):
-    """The two sided p of the trend over the number of blocks left out on the ranks within every block, by the permutation test
-    of trend_p, so that a few slow calls cannot carry the statistic."""
-    return trend_p(within_block_ranks(seconds))[0]
-
-
-def median_block_slope(seconds):
-    """The median over the randomized blocks of the least squares slope of a block's times on the number of blocks left out, in
-    seconds per block."""
-    sizes = np.array(TIMING_SIZES, dtype=float) - np.mean(TIMING_SIZES)
-    return float(np.median((seconds - seconds.mean(axis=1, keepdims=True)) @ sizes / float((sizes ** 2).sum())))
-
-
-def rank_report(timing, variant, boundary):
-    """(rank p, median slope) of the variant at the boundary, printed beside the mean statistics of report."""
-    report(timing, variant, boundary)
-    seconds = timing[0][(variant, boundary)]
-    p, slope = rank_trend_p(seconds), median_block_slope(seconds)
-    print(f"{variant} at the {boundary}: rank p {p:.4g}, median slope {slope * 1000:.3f} ms per block")
-    return p, slope
-
-
-def inconclusive_unless_caught(planted_p, plant):
-    """Skips the timing test, with the reason, when the plant timed in the same blocks shows no trend at ALPHA: the load of the
-    machine then leaves the run no power to see a leak, so it carries no verdict, which a failure would report as a leak.
-
-    Why a timing test can skip under load, and why no change of the test makes it decide there: its power rests on the trend
-    that the plant adds over the blocks left out against the spread of the times within a block, and the load of the machine
-    sets that spread, since other work on the cores, their caches and their memory slows the same call by more or less from
-    call to call, on the wall clock and in process time alike. The work of a call outside the padded window runs on the calling
-    thread alone, so its process time is already the time of that thread, and neither another clock nor fewer numpy threads
-    narrow the spread. The planted lazy E6 draw changes that work by little with each block left out: its cost follows a pool
-    that loses one block of many, and the redraws of the resampler, which follow the pools of the blocks left out in their
-    order, make it not even monotone, so that its trend is small beside the spread, under load always and on a quiet machine in
-    some runs. The blocks a run needs grow with the square of the spread, so drawing enough of them under load would make one
-    run take many times longer and still leave its power to the load of the moment. The plants at the wall clock move the time
-    of a build or a call by far more than the spread under load and keep their power there. A verdict of the work outside the
-    padded window thus needs a quiet machine, and there it may take more than one run."""
-    if planted_p > ALPHA:
-        pytest.skip(f"inconclusive: {plant} was not caught (rank p {planted_p:.4g} above ALPHA {ALPHA}), so this run carries no verdict")
-
-
-def test_the_padded_build_does_not_follow_the_number_of_blocks_left_out(timing):
-    """On the wall clock, at the boundary of the build where the padding sits, by the rank test within blocks: the planted
-    unpadded build timed in the same blocks shows its trend at ALPHA, without which the clean verdict carries no information and
-    the test is skipped as inconclusive; then the padded build shows none at ALPHA, and its median slope per block is at most
-    half the planted one."""
-    planted_p, planted_slope = rank_report(timing, "unpadded", "build")
-    inconclusive_unless_caught(planted_p, "the planted unpadded build")
-    p, slope = rank_report(timing, "server", "build")
-    assert p > ALPHA and abs(slope) <= abs(planted_slope) / 2, (p, slope, planted_slope)
-
-
-def test_the_time_of_a_call_does_not_follow_the_number_of_blocks_left_out(timing):
-    """On the wall clock, at the boundary of the tool, by the rank test within blocks: the planted build one block at a time shows
-    its trend at ALPHA, without which the clean verdict carries no information and the test is skipped as inconclusive; then the
-    estimate shows none at ALPHA. The test sets no bound on the size of the slope at this boundary."""
-    planted_p, planted_slope = rank_report(timing, "incremental", "call")
-    inconclusive_unless_caught(planted_p, "the planted build one block at a time")
-    p, slope = rank_report(timing, "server", "call")
-    assert p > ALPHA, (p, slope)
-
-
-
-# the process time of a call outside the padded window
+# the planted variant of the check of state built after the build
 
 def lazy_e6_timed_build(self, source, blocks):
-    """The planted variant of the work outside the padded window: the build as the server made it before the E6 resampled tables
-    were drawn inside it, so that the replay draws them after the padded build, and their cost, which follows the blocks the fits
-    keep, falls outside the window."""
+    """The planted variant of state built after the build: the build as the server made it before the E6 resampled tables were
+    drawn inside it, so that the replay draws them after the build."""
     started = causal_tools_module.time.perf_counter()
     backend = diagnostics_backend(EffectDiagnostics(source.without_longest(self.models.start, blocks), block=self.ranking_model != "joint"))
     return backend, causal_tools_module.time.perf_counter() - started
-
-
-def outside_seconds(fits, released_path, served, variant, call):
-    """Process seconds of call(tools), one tool call by a fresh CausalTools, outside CausalTools._belief_model, the padded window
-    with its reference build, with Models.served_blocks returning the blocks of served. The sleep of the padding, which lies
-    inside the window and takes no process time, is a no-op here to save wall time. Variant lazy_e6 builds as the server did
-    before the E6 tables moved into the build."""
-    inside, belief_model = [0.0], CausalTools._belief_model
-
-    def timed_belief_model(self, released):
-        started = time.process_time()
-        try:
-            return belief_model(self, released)
-        finally:
-            inside[0] += time.process_time() - started
-
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(fitted_models.Models, "served_blocks", lambda self, observations: list(served))
-        mp.setattr(CausalTools, "_belief_model", timed_belief_model)
-        mp.setattr(causal_tools_module, "time", SimpleNamespace(perf_counter=time.perf_counter, sleep=lambda seconds: None))
-        if variant == "lazy_e6":
-            mp.setattr(CausalTools, "_timed_build", lazy_e6_timed_build)
-        tools = CausalTools(fits, released_path)
-        started = time.process_time()
-        call(tools)
-        return time.process_time() - started - inside[0]
-
-
-def outside_cells(tmp, files, fits, others, rng, call):
-    """{variant: (blocks, sizes) process seconds of call outside the padded window}: TIMING_BLOCKS["outside"] randomized complete
-    blocks, each timing the server and the planted variant at every number of blocks left out in TIMING_SIZES, in an order rng
-    shuffles, every call in a folder of its own that holds files {name: text}."""
-    n = 0
-
-    def folder():
-        nonlocal n
-        n += 1
-        path = tmp / f"{n:05d}"
-        path.mkdir()
-        for name, text in files.items():
-            (path / name).write_text(text, encoding="utf-8")
-        return path / "released.json"
-
-    outside_seconds(fits, folder(), [DEV_START], "server", call)  # the first call of a process pays for its imports
-    seconds = {variant: np.zeros((TIMING_BLOCKS["outside"], len(TIMING_SIZES))) for variant in ("server", "lazy_e6")}
-    for b in range(TIMING_BLOCKS["outside"]):
-        cells = [(variant, j) for variant in seconds for j in range(len(TIMING_SIZES))]
-        rng.shuffle(cells)
-        for variant, j in cells:
-            seconds[variant][b, j] = outside_seconds(fits, folder(), [DEV_START, *others[:TIMING_SIZES[j] - 1]], variant, call)
-    return seconds
-
-
-@pytest.fixture(scope="module")
-def outside_timing(tmp_path_factory, world, models):
-    """The process seconds of outside_cells for estimates of monitor, the seed 3 shuffling the cells, every estimate on three
-    readings of the start's block."""
-    cycles, blocks = world
-    tmp = tmp_path_factory.mktemp("outside")
-    episode = FixtureEpisode(tmp / "episode", cycles, blocks, DEV_START, seed=0)
-    for group in ("tier1", "tier3", "tier1"):
-        episode.read(group)
-    files = {"released.json": episode.released_path.read_text(encoding="utf-8")}
-    return outside_cells(tmp, files, start_only(models, DEV_START), never_played(blocks), random.Random(3),
-                         lambda tools: tools.estimate_intervention_effect("monitor"))
-
-
-def test_the_work_of_a_call_outside_the_padded_window_does_not_follow_the_number_of_blocks_left_out(outside_timing):
-    """The process time of an estimate outside the padded window, by the rank test within blocks: the planted variant, whose
-    replay draws the E6 tables after the padded build, shows its trend over the number of blocks left out at ALPHA, without which
-    the clean verdict carries no information and the test is skipped as inconclusive; then the server shows none at ALPHA."""
-    found = {}
-    for variant in ("lazy_e6", "server"):
-        found[variant] = rank_trend_p(outside_timing[variant])
-        p, slope = trend_p(outside_timing[variant])
-        medians = [round(float(m) * 1000, 2) for m in np.median(outside_timing[variant], axis=0)]
-        print(f"{variant} outside the padded window: rank p {found[variant]:.4g}, p {p:.4g}, slope {slope * 1000:.3f} ms per block, "
-              f"median process ms by blocks left out {medians}")
-    inconclusive_unless_caught(found["lazy_e6"], "the planted lazy E6 draw")
-    assert found["server"] > ALPHA, found["server"]
-
-
-@pytest.fixture(scope="module")
-def verify_outside_timing(tmp_path_factory, world, models):
-    """The process seconds of outside_cells for verifications with a confirmation, the seed 4 shuffling the cells: every call
-    verifies the prediction of hand_played from the released evidence and the predictions that its verification read."""
-    tmp = tmp_path_factory.mktemp("verify_outside")
-    record = hand_played(world, models, tmp / "hand").records[-1]
-    assert record["tool"] == "verify_outcome" and record["result"]["confirmed"] is not None, record["result"]["status"]
-    files = {"released.json": record["released"], "predictions.json": record["predictions_before"]}
-    return outside_cells(tmp, files, start_only(models, DEV_START), never_played(world[1]), random.Random(4),
-                         lambda tools: tools.verify_outcome(record["args"][0]))
-
-
-def test_the_work_of_a_verification_outside_the_padded_window_is_measured(verify_outside_timing):
-    """A measurement, not a check: the trend of the process time of a verification with a confirmation outside the padded window
-    over the number of blocks left out, for the server and the planted variant whose replay draws the E6 tables after the padded
-    build, by the rank test within blocks and by the mean statistic. It asserts nothing; the deterministic check of the state
-    built after a build asserts."""
-    for variant in ("lazy_e6", "server"):
-        seconds = verify_outside_timing[variant]
-        p, slope = trend_p(seconds)
-        medians = [round(float(m) * 1000, 2) for m in np.median(seconds, axis=0)]
-        print(f"{variant} outside the padded window of a verification: rank p {rank_trend_p(seconds):.4g}, p {p:.4g}, slope "
-              f"{slope * 1000:.3f} ms per block, median process ms by blocks left out {medians}")
-
-
-# the time of a whole call and the work of a call outside the padded window, on the clock of the calls made
-
-
-def counted_call(fits, folder, files, served, variant, call):
-    """(the counted time of call(tools), one tool call by a fresh CausalTools as a server started for each call meets it, the
-    part of it inside CausalTools._belief_model, the padded window with its reference build) with Models.served_blocks returning
-    the blocks of served and every file of files {name: text} in folder; variant incremental builds the fits of the belief one
-    block at a time, and variant lazy_e6 builds as the server did before the E6 tables moved into the build."""
-    folder.mkdir(parents=True)
-    for name, text in files.items():
-        (folder / name).write_text(text, encoding="utf-8")
-    clock, inside, belief_model = CountedClock(), [0.0], CausalTools._belief_model
-
-    def counted_belief_model(self, released):
-        started = clock.perf_counter()
-        try:
-            return belief_model(self, released)
-        finally:
-            inside[0] += clock.perf_counter() - started
-
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(causal_tools_module, "time", clock)
-        mp.setattr(fitted_models.Models, "served_blocks", lambda self, observations: list(served))
-        mp.setattr(CausalTools, "_belief_model", counted_belief_model)
-        if variant == "incremental":
-            mp.setattr(fitted_models.Models, "without_longest", incremental_without_longest)
-        if variant == "lazy_e6":
-            mp.setattr(CausalTools, "_timed_build", lazy_e6_timed_build)
-        tools = CausalTools(fits, folder / "released.json")
-        return clock.span(lambda: call(tools)), inside[0]
-
-
-@pytest.fixture(scope="module")
-def counted_cases(tmp_path_factory, world, models):
-    """{case: (files {name: text} of the folder of the call, the call)}: an estimate of monitor on three readings of the start's
-    block, and the verification of hand_played from the released evidence and the predictions that its verification read."""
-    cycles, blocks = world
-    tmp = tmp_path_factory.mktemp("counted")
-    episode = FixtureEpisode(tmp / "episode", cycles, blocks, DEV_START, seed=0)
-    for group in ("tier1", "tier3", "tier1"):
-        episode.read(group)
-    record = hand_played(world, models, tmp / "hand").records[-1]
-    assert record["tool"] == "verify_outcome" and record["result"]["confirmed"] is not None, record["result"]["status"]
-    return {"estimate": ({"released.json": episode.released_path.read_text(encoding="utf-8")},
-                         lambda tools: tools.estimate_intervention_effect("monitor")),
-            "verify": ({"released.json": record["released"], "predictions.json": record["predictions_before"]},
-                       lambda tools: tools.verify_outcome(record["args"][0]))}
-
-
-def counted_by_blocks(tmp, world, models, case, variant):
-    """[counted_call of the case (files, call) at each number of blocks left out in TIMING_SIZES] on the fits of the start, after
-    a call at the largest number that warms the process, so that no count holds work done once per process."""
-    (files, call), fits, others = case, start_only(models, DEV_START), never_played(world[1])
-    counted_call(fits, tmp / f"warm_{variant}", files, [DEV_START, *others], variant, call)
-    return [counted_call(fits, tmp / f"{variant}_{k}", files, [DEV_START, *others[:k - 1]], variant, call) for k in TIMING_SIZES]
-
-
-def test_the_time_of_a_call_does_not_follow_the_number_of_blocks_left_out_in_counted_work(tmp_path, world, models, counted_cases):
-    """On the clock of the calls made, at the boundary of the tool, an estimate of monitor by a fresh CausalTools at every number
-    of blocks left out: the planted build one block at a time does not take one time for every number, without which the clean
-    verdict carries no information and the test fails; then the estimate takes one time for every number."""
-    whole = {variant: [span for span, _ in counted_by_blocks(tmp_path, world, models, counted_cases["estimate"], variant)]
-             for variant in ("server", "incremental")}
-    print(whole)
-    assert len(set(whole["incremental"])) > 1, ("the planted build one block at a time was not caught, so the clean verdict is "
-                                                "inconclusive", whole["incremental"])
-    assert len(set(whole["server"])) == 1, whole["server"]
-
-
-@pytest.mark.parametrize("case", ["estimate", "verify"])
-def test_the_work_of_a_call_outside_the_padded_window_does_not_follow_the_number_of_blocks_left_out_in_counted_work(tmp_path, world, models, counted_cases, case):
-    """On the clock of the calls made, the part of a call outside CausalTools._belief_model, the padded window with its reference
-    build, for an estimate of monitor and for a verification with a confirmation, by a fresh CausalTools at every number of
-    blocks left out: the planted variant, whose replay draws the E6 tables after the padded build, does not take one time for
-    every number, without which the clean verdict carries no information and the test fails; then the server takes one time for
-    every number. The clock counts calls, so work inside one call that grows with the arrays it is given is not in it."""
-    outside = {variant: [span - inside for span, inside in counted_by_blocks(tmp_path, world, models, counted_cases[case], variant)]
-               for variant in ("server", "lazy_e6")}
-    print(case, outside)
-    assert len(set(outside["lazy_e6"])) > 1, ("the planted lazy E6 draw was not caught, so the clean verdict is inconclusive",
-                                              outside["lazy_e6"])
-    assert len(set(outside["server"])) == 1, outside["server"]
 
 
 # ----- state of the belief's fits built after their build, during a verification -----
@@ -1976,9 +1421,9 @@ def graph(roots, skip):
 def built_after_the_build(fits, released_path, served, variant, call, skip):
     """(the E6 tables drawn on the belief's fits outside CausalTools._timed_build, [(id, signature at the end of the build,
     signature at the end of the call)] of every object of a build's fits that changed or appeared in between) of call(tools) by a
-    fresh CausalTools, with Models.served_blocks returning served and the sleep of the padding a no-op. skip holds the ids of
-    the shared objects, the models and the fits without the start's block, which no build makes. Variant lazy_e6 builds as the
-    server did before the E6 tables moved into the build."""
+    fresh CausalTools, with Models.served_blocks returning served and the sleep of the module time of causal_tools a no-op. skip
+    holds the ids of the shared objects, the models and the fits without the start's block, which no build makes. Variant lazy_e6
+    builds as the server did before the E6 tables moved into the build."""
     builds, resamplers, inside, outside = [], set(), [False], [0]
     timed_build = lazy_e6_timed_build if variant == "lazy_e6" else CausalTools._timed_build
     table = Resampler.table
@@ -2016,7 +1461,7 @@ def built_after_the_build(fits, released_path, served, variant, call, skip):
 def test_no_state_of_the_belief_fits_is_built_after_their_build_during_a_verification(world, models, tmp_path, case):
     """Each verification of the hand-played episode asked twice and of the first repairs of REPAIRS, by a fresh CausalTools at
     every number of blocks left out in TIMING_SIZES (the start and development blocks the episode never played): the planted
-    variant, whose replay draws the E6 tables after the padded build, trips both checks at every size, without which a clean
+    variant, whose replay draws the E6 tables after the build, trips both checks at every size, without which a clean
     verdict carries no information and the test fails; then the server draws no E6 table of the belief's fits outside
     CausalTools._timed_build, and no object of those fits changes or appears between the end of its build and the end of the
     call."""
@@ -2046,11 +1491,11 @@ def test_no_state_of_the_belief_fits_is_built_after_their_build_during_a_verific
 
 
 def test_no_state_of_the_belief_fits_is_built_after_their_build_during_an_estimate(world, models, tmp_path):
-    """The estimate of the timing test of the work outside the padded window, on the same episode, by a fresh CausalTools at every
-    number of blocks left out in TIMING_SIZES: the planted variant, whose replay draws the E6 tables after the padded build, trips
-    both checks at every size, without which a clean verdict carries no information and the test fails; then the server draws no
-    E6 table of the belief's fits outside CausalTools._timed_build, and no object of those fits changes or appears between the end
-    of its build and the end of the call. Unlike the timing test, it reads no clock, so it decides at any load."""
+    """An estimate, on the same episode, by a fresh CausalTools at every number of blocks left out in TIMING_SIZES: the planted
+    variant, whose replay draws the E6 tables after the build, trips both checks at every size, without which a clean verdict
+    carries no information and the test fails; then the server draws no E6 table of the belief's fits outside
+    CausalTools._timed_build, and no object of those fits changes or appears between the end of its build and the end of the call.
+    It reads no clock, so it decides at any load."""
     cycles, blocks = world
     episode = FixtureEpisode(tmp_path / "episode", cycles, blocks, DEV_START, seed=0)
     for group in ("tier1", "tier3", "tier1"):
@@ -2073,3 +1518,164 @@ def test_no_state_of_the_belief_fits_is_built_after_their_build_during_an_estima
     assert all(found[key][0] and found[key][1] for key in planted), (("the planted lazy E6 draw was not caught at every size, so the "
                                                                      "clean verdict is inconclusive"), {key: found[key][0] for key in planted})
     assert all(found[key] == (0, []) for key in found if key[0] == "server"), {key: found[key] for key in found if key[0] == "server"}
+
+
+# ----- one build of the belief's fits per sequence of served blocks -----
+
+def test_one_server_per_episode_builds_the_belief_fits_once_per_sequence_of_served_blocks(tmp_path, models, versions):
+    """Through open_sessions, one process over the four released versions: a call builds the belief's fits when the sequence of
+    blocks that its readings come from is new to the process, once, and not at all otherwise."""
+    records, _ = session_records(tmp_path / "server", versions, "none")
+    sequences = [tuple(models.served_blocks(released_of(r)["observations"])) for r in records]
+    assert len(records) == len(versions) and len({r["pid"] for r in records}) == 1
+    assert 1 < len(set(sequences)) < len(sequences), sequences  # a new sequence and a repeated one, so that both cases are met
+    assert [r["builds"] for r in records] == [int(s not in sequences[:i]) for i, s in enumerate(sequences)], [r["builds"] for r in records]
+
+
+def recorded_builds(monkeypatch):
+    """The blocks of every build of the belief's fits in this process, in order, through CausalTools._timed_build."""
+    built, timed_build = [], CausalTools._timed_build
+
+    def recorded_build(self, source, blocks):
+        built.append(tuple(blocks))
+        return timed_build(self, source, blocks)
+    monkeypatch.setattr(CausalTools, "_timed_build", recorded_build)
+    return built
+
+
+def processes_of(episode):
+    """{server process: [record]} of the calls of an episode, each list in the order of its calls."""
+    out = {}
+    for record in episode.records:
+        out.setdefault(record["pid"], []).append(record)
+    return out
+
+
+def recorded_lookups(monkeypatch):
+    """The sequence of served blocks of every lookup of the belief's fits in this process, in order, through
+    CausalTools._belief_model, for fits read from their models file."""
+    looked, belief_model = [], CausalTools._belief_model
+
+    def recorded_lookup(self, released):
+        source = getattr(self.models, "source", None)
+        if source is not None:
+            looked.append(tuple(source.served_blocks(released.raw.get("observations", []))))
+        return belief_model(self, released)
+    monkeypatch.setattr(CausalTools, "_belief_model", recorded_lookup)
+    return looked
+
+
+@pytest.mark.parametrize("row", sorted(ROWS))
+def test_each_server_process_of_the_driver_rows_builds_once_per_sequence_of_served_blocks(episodes, models, tmp_path, monkeypatch, row):
+    """Every server process of the row's episode, its calls made again in their order by one CausalTools on the files each call
+    read: each call builds as often as the process recorded, the process builds exactly the sequences of served blocks that its
+    lookups of the belief's fits meet, each once and in the order first met, and the sequence of every ranking and estimate is
+    among them."""
+    built, looked, episode = recorded_builds(monkeypatch), recorded_lookups(monkeypatch), episodes(row)
+    for pid, records in processes_of(episode).items():
+        folder = tmp_path / str(pid)
+        folder.mkdir()
+        built[:], looked[:] = [], []
+        tools = CausalTools(start_only(models, episode.start), folder / "released.json")
+        for record in records:
+            (folder / "released.json").write_text(record["released"], encoding="utf-8")
+            predictions = folder / "predictions.json"
+            if record["predictions_before"] is None:
+                predictions.unlink(missing_ok=True)
+            else:
+                predictions.write_text(record["predictions_before"], encoding="utf-8")
+            before = len(built)
+            result = getattr(tools, record["tool"])(*record["args"], **record["kwargs"])
+            assert len(built) - before == record["builds"], (pid, record["tool"], built[before:], record["builds"])
+            if record["tool"] in ("rank_root_causes", "estimate_intervention_effect") and type(result).__name__ != "ErrorResult":
+                assert tuple(models.served_blocks(released_of(record)["observations"])) in built, (pid, record["tool"], built)
+        assert built == list(dict.fromkeys(looked)), (pid, built, looked)
+
+
+def test_one_server_over_several_released_readings_never_sleeps(tmp_path, models, versions, monkeypatch):
+    """One CausalTools ranks at each of the four released versions with the module time of causal_tools replaced by a recorder:
+    it builds the belief's fits and never sleeps."""
+    built, slept = recorded_builds(monkeypatch), []
+    monkeypatch.setattr(causal_tools_module, "time", SimpleNamespace(perf_counter=time.perf_counter, sleep=slept.append))
+    folder = tmp_path / "episode"
+    folder.mkdir()
+    tools = CausalTools(start_only(models, DEV_START), folder / "released.json")
+    for version in versions:
+        (folder / "released.json").write_text(version, encoding="utf-8")
+        tools.rank_root_causes(200, "summary")
+    assert built and slept == [], slept
+
+
+class SortedKey(CausalTools):
+    """The planted key that forgets the order of the served blocks: one model per sorted tuple, built for the order met first."""
+
+    def _belief_model(self, released):
+        blocks = tuple(self.models.source.served_blocks(released.raw.get("observations", [])))
+        planted = self.__dict__.setdefault("_planted", {})
+        if tuple(sorted(blocks)) not in planted:
+            planted[tuple(sorted(blocks))] = self._timed_build(self.models.source, blocks)[0]
+        return planted[tuple(sorted(blocks))]
+
+
+def one_level_of_the_first_component(models, start):
+    """Every recorded block of the lowest level of the first component other than the start's, in the order of the models file:
+    a set that the model cannot spare whole, so that the fits keep out a prefix of it, which follows the order."""
+    level = min(h[0] for h in models.recorded.combos if h[0] != start[0])
+    return tuple(h for h in models.recorded.combos if h[0] == level)
+
+
+def keyed(tools, key, released_version):
+    """(digest of the belief's fits, raw answer of a ranking) of tools with Models.served_blocks returning the blocks of key, on
+    the released version and no stored prediction, the files that a fresh process reads: a ranking stores the predictions of its
+    branches beside the released evidence and numbers them after those stored before it."""
+    tools.released_path.write_text(released_version, encoding="utf-8")
+    tools.released_path.with_name("predictions.json").unlink(missing_ok=True)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(fitted_models.Models, "served_blocks", lambda self, observations: list(key))
+        answer = tools.rank_root_causes(200, "summary").model_dump(mode="json")
+        effect = tools._belief_model(tools._released(note=False)).models.effect
+    return hashlib.sha256(np.ascontiguousarray(effect.mu_table).tobytes()).hexdigest(), answer
+
+
+@pytest.fixture(scope="module")
+def keyed_builds(tmp_path_factory, episodes, models, versions):
+    """The domain of the history test and, per server class, {key: (digest, answer)} of one process that builds the domain in its
+    listed order, of a second that builds it in reverse, and of a fresh process per key. The domain holds every distinct sequence
+    of served blocks that the calls of the rows read, the reverse of each one with two blocks or more, and every block of one
+    level of the first component that the model cannot spare whole, in its listed order and in reverse."""
+    sequences = [tuple(models.served_blocks(released_of(r)["observations"])) for row in sorted(ROWS) for r in episodes(row).records]
+    level = one_level_of_the_first_component(models, DEV_START)
+    domain = list(dict.fromkeys([*sequences, *(s[::-1] for s in sequences if len(s) >= 2), level, level[::-1]]))
+    # neighbouring keys read different released versions, so that a server that builds again at every change of the released
+    # readings builds at every key
+    released = {key: versions[-1 - i % 2] for i, key in enumerate(domain)}
+    tmp, fits, out = tmp_path_factory.mktemp("keyed"), start_only(models, DEV_START), {}
+    for name, tools_class in (("server", CausalTools), ("sorted_key", SortedKey)):
+        runs = {}
+        for order, keys in (("listed", domain), ("reverse", domain[::-1])):
+            (tmp / name / order).mkdir(parents=True)
+            tools = tools_class(fits, tmp / name / order / "released.json")
+            runs[order] = {key: keyed(tools, key, released[key]) for key in keys}
+        runs["alone"] = {}
+        for i, key in enumerate(domain):
+            (tmp / name / f"alone_{i:03d}").mkdir(parents=True)
+            runs["alone"][key] = keyed(tools_class(fits, tmp / name / f"alone_{i:03d}" / "released.json"), key, released[key])
+        out[name] = runs
+    return domain, level, out
+
+
+def test_the_fits_of_a_sequence_of_served_blocks_follow_its_order_and_no_sequence_built_before_it(keyed_builds):
+    """Every key of the domain gives the same fits and the same ranking in a process that built the domain in its listed order,
+    in one that built it in reverse and in a fresh process, and the two orders of the level that the model cannot spare whole
+    give different fits when each is built fresh, so that a key that forgot the order would be seen."""
+    domain, level, out = keyed_builds
+    alone = out["server"]["alone"]
+    assert alone[level][0] != alone[level[::-1]][0], "the two orders of the level give the same fits, so the order goes unchecked"
+    for key in domain:
+        assert out["server"]["listed"][key] == out["server"]["reverse"][key] == alone[key], key
+
+
+def test_a_planted_key_that_forgets_the_order_of_the_served_blocks_is_caught(keyed_builds):
+    domain, _level, out = keyed_builds
+    planted = out["sorted_key"]
+    assert any(not planted["listed"][key] == planted["reverse"][key] == planted["alone"][key] for key in domain)

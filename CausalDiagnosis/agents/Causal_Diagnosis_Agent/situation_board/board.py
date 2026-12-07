@@ -768,6 +768,10 @@ class Board:
         self._release_refuted()
         self.retire_notes("candidates")
 
+    def reading_newer_than_candidates(self):
+        """Whether the board absorbed an observation after the model listed its latest candidates, so a reading is newer than that list."""
+        return self.candidates_seen < self.observations
+
     def candidate(self, rank):
         return next((c for c in self.candidates() if c.get("rank") == rank), None)
 
@@ -1320,8 +1324,13 @@ class Board:
         own = [c for c in self.candidates() if c.get("own")]
         rows = [(c["rank"], text_formatting.combination_text(c["combination"]), ", ".join(f"{f['component']} {f['level']}" for f in c["faults"]) or "none",
                  ", ".join(c.get("failure_mode_ids") or []) or "none") for c in own]
-        heading = ("## Your candidates (from your latest plan that listed them, in your order, and a diagnosis names a rank of this list)" if not self.server
-                   else "## Your candidates (from your latest plan that listed them, in your order after the ranked candidates, and a diagnosis may name their rank)")
+        if self.server:
+            heading = "## Your candidates (from your latest plan that listed them, in your order after the ranked candidates, and a diagnosis may name their rank)"
+        elif self.reading_newer_than_candidates():
+            heading = ("## Your candidates (from your latest plan that listed them, in your order; a reading is newer than this list, so list your candidates "
+                       "again before a diagnosis names a rank)")
+        else:
+            heading = "## Your candidates (from your latest plan that listed them, in your order, and a diagnosis names a rank of this list)"
         return heading + "\n" + text_formatting.table(["rank", "combination", "faulty", "failure modes cited"], rows)
 
     def _render_refuted(self):

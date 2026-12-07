@@ -10,7 +10,7 @@ every call runs through the meter, so the text the agent reads is the text the l
 the databases, and after the last, to export the documents and drop the databases.
 """
 from contextlib import contextmanager
-from datetime import datetime, timedelta
+from functools import cached_property
 from pathlib import Path
 
 import mcp.types as types
@@ -22,27 +22,17 @@ from CausalDiagnosis.datasets.dataset_loader.profile_registry import get_profile
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import EpisodeConfig
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import bind_episode_databases as binding, aob_tool_contract as layer_contract, episode_start_and_replay as rows
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.in_memory_couchdb import MemoryServer
-from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.metering_layer import Meter, StateFileSessions, meter_config
+from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.aob_briefing import span_loop
+from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.metering_layer import SPAN_TOOL, Meter, StateFileSessions, meter_config
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.episode_documents import Producer
-from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.cycle_timestamps import Timeline
+from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.cycle_timestamps import EPOCH, episode_timeline
 from CausalDiagnosis.mcp_servers.utils import ready_line as ready
 from CausalDiagnosis.mcp_servers.Environment_Actions_MCP import episode_state as episode
 from CausalDiagnosis.mcp_servers.utils.service_loop import ServiceLoop
 from CausalDiagnosis.mcp_servers.utils.transcript_hooks import transcribed
+from CausalDiagnosis.utils.atomic_writes_and_locks import locked
 
-EPOCH = datetime(2026, 1, 1)  # the timestamp of cycle 0 in every episode without an anchor, so that two runs of one seed write the same documents
 STORE_NAME = "aob_store.json"  # the memory store of an episode between two server processes, beside its state file
-
-
-def episode_timeline(config):
-    """The timeline of the records of an episode: cycle 0 at EPOCH, and on a configuration with an anchor at the last cycle of
-    the day of cycle 0 (EpisodeConfig.date_of), the last minute of that day at one minute per cycle, so that the timestamps fall
-    on the day that the clock and the question name, cycle 1 opens the next day, and a window of whole days up to and including
-    that day ends with cycle 0."""
-    if config.anchors is None:
-        return Timeline(EPOCH, config.seconds_per_cycle)
-    next_day = datetime.fromisoformat(config.date_of(0)) + timedelta(days=1)
-    return Timeline(next_day - timedelta(seconds=config.seconds_per_cycle), config.seconds_per_cycle)
 
 
 class EpisodeStore:
@@ -77,6 +67,13 @@ class EpisodeStore:
         self.producer.reset(self._replay(episode.load_state(self.state_path)))
         if self.store_path:
             self.store.dump(self.store_path)
+
+    def span_readings_loop(self):
+        """The loop of the readings of the episode's engine from which the span of the telemetry is stated
+        (aob_briefing.span_loop), the state file replayed under its lock as every call replays it."""
+        with locked(self.state_path):
+            engine = self._replay(episode.load_state(self.state_path))
+        return span_loop(self.config, engine.readings_loop())
 
     def export(self, folder):
         if self.store_path:
@@ -143,13 +140,20 @@ class EpisodeServer:
 
     def __init__(self, state_path, server, settings, service=None, **sessions):
         self.server = server
-        self.meter = EpisodeStore(state_path, settings, **sessions).meter()
+        self.store = EpisodeStore(state_path, settings, **sessions)
+        self.meter = self.store.meter()
         self._service = service
 
+    @cached_property
+    def _span_loop(self):
+        """The loop from which the server of SPAN_TOOL states the span of the telemetry, one replay per process."""
+        return self.store.span_readings_loop() if self.server == SPAN_TOOL[0] else None
+
     async def list_tools(self):
-        """AssetOpsBench's tool definitions as the meter lists them, without the output schema FastMCP adds to them, since
-        the layer serves AssetOpsBench's text with its receipt line and a client refuses text under an output schema."""
-        return [tool.model_copy(update={"outputSchema": None}) for tool in await self.meter.listed_tools(self.server)]
+        """AssetOpsBench's tool definitions as the meter lists them, with the paragraph of the span of the telemetry on the
+        server of SPAN_TOOL, without the output schema FastMCP adds to them, since the layer serves AssetOpsBench's text with
+        its receipt line and a client refuses text under an output schema."""
+        return [tool.model_copy(update={"outputSchema": None}) for tool in await self.meter.listed_tools(self.server, self._span_loop)]
 
     async def call(self, name, arguments):
         served = self.meter.call(self.server, name, arguments or {})
@@ -159,7 +163,8 @@ class EpisodeServer:
 
 def build_server(state_path, server, store, service=None):
     """The low level MCP server of one AssetOpsBench server behind the meter. The tools and their schemas are
-    AssetOpsBench's own and the layer checks the arguments as AssetOpsBench does, so the server validates nothing itself.
+    AssetOpsBench's own, the description of history with the paragraph of the span (Meter.listed_tools), and the layer
+    checks the arguments as AssetOpsBench does, so the server validates nothing itself.
     service is the service loop of a server process (ServiceLoop), None in a caller's own process."""
     served = EpisodeServer(state_path, server, store, service=service)
     app = Server(server)
