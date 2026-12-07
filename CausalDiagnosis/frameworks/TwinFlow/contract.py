@@ -83,13 +83,16 @@ class DiagnosisWalk(Walk):
         return 0, 0, self.calls
 
 
-def declaration():
+def declaration(*, analysis_tools=True):
     rows = [ToolRow("get_task", "twinflow", "knowledge", facts=True),
             ToolRow("list_signals", "twinflow", "knowledge", after=("get_task",)),
             ToolRow("read_knowledge", "twinflow", "knowledge", after=("get_task",)),
             ToolRow("read_measurements", "twinflow", "observe", after=("get_task",)),
             ToolRow("submit_answer", "twinflow", "task", write="answer", commits=True,
                     ends=True, after=("read_measurements",), requires_observation=True, candidate=("answer",))]
+    if analysis_tools:
+        rows.extend([ToolRow("summarize_evidence", "twinflow", "knowledge", after=("read_measurements",)),
+                     ToolRow("check_hypotheses", "twinflow", "knowledge", after=("read_measurements",))])
     return Declaration("twinflow", "recorded_diagnosis", None,
                        Vocabulary("recorded diagnosis", "diagnosis",
                                   identifiers=(("evidence/table/<sha256>", "the exact served measurement selection"),)),

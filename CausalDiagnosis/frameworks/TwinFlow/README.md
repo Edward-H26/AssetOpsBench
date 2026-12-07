@@ -69,7 +69,9 @@ The evaluator loads fault labels. The MCP launcher loads only a generated
 the public task. It receives no raw input path, labels, expected answers or
 scenario action schedule. This is an API information boundary, not an OS sandbox
 against arbitrary filesystem access. Tools are `get_task`, `list_signals`,
-`read_knowledge`, `read_measurements` and `submit_answer`. Reads do not advance
+`read_knowledge`, `read_measurements`, `summarize_evidence`, `check_hypotheses`
+and `submit_answer`. Analysis tools operate on already read evidence and expose
+no reference labels. Reads do not advance
 time. The last tool requires an answered measurement read and accepts any
 structurally valid answer independently of correctness. No correctness signal
 is sent back to the agent. The run's explicit model request limit bounds work;
@@ -142,3 +144,7 @@ cases unfinished, and those cases must remain in the selected denominator.
 
 See [the next-work plan](../../docs/dataset-generalization-next.md) for ADAPT and
 Tennessee Eastman decisions and manual acquisition instructions.
+
+[The evidence-analysis pilot](../../docs/hypothesis-evidence-pilot.md) provides
+the model-free development check and a paired raw/assisted tools experiment.
+Preparation is available without an endpoint; it creates no model scores.

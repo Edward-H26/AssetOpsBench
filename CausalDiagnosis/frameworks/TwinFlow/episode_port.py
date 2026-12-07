@@ -11,8 +11,9 @@ class TwinFlowPort:
     server = "twinflow"
     publication = "aggregate_only"
 
-    def __init__(self, inputs):
+    def __init__(self, inputs, *, analysis_tools=True):
         self.data = TwinFlowData(inputs["root"])
+        self.analysis_tools = analysis_tools
 
     def case_ids(self, subset):
         if subset not in self.data.partitions:
@@ -44,7 +45,7 @@ class TwinFlowPort:
 
     def declaration(self, case_id):
         from .contract import declaration
-        return declaration()
+        return declaration(analysis_tools=getattr(self, "analysis_tools", True))
 
     def launch(self, case_id, folder, limits):
         self.task(case_id, limits)
@@ -58,7 +59,7 @@ class TwinFlowPort:
         # No raw dataset root, label path, selected target or evaluation function reaches this process.
         return (f"import sys\nsys.path[:0] = {paths!r}\n"
                 "from CausalDiagnosis.frameworks.TwinFlow.server import serve\n"
-                f"serve({str(path)!r}, {str(folder)!r})\n")
+                f"serve({str(path)!r}, {str(folder)!r}, analysis_tools={getattr(self, 'analysis_tools', True)!r})\n")
 
     def evaluate(self, case_id, episode, folder):
         held = episode.board.get("commitment")
@@ -70,8 +71,13 @@ class TwinFlowPort:
         return {"revision": self.data.manifest["revision"], "scope": self.data.manifest["scope"],
                 "files": {row["path"]: row["sha256"] for row in self.data.manifest["files"]},
                 "split": getattr(self.data, "split", None),
+                "analysis_tools": getattr(self, "analysis_tools", True),
                 "protocol": "unique event-end alerts, all active pairs, 64-sample causal window"}
 
 
 def load(inputs):
     return TwinFlowPort(inputs)
+
+
+def load_raw(inputs):
+    return TwinFlowPort(inputs, analysis_tools=False)

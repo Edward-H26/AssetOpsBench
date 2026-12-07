@@ -8,14 +8,16 @@ from mcp.types import ToolAnnotations
 
 from CausalDiagnosis.mcp_servers.utils.transcript_hooks import transcribed
 from CausalDiagnosis.agents.utils.table_evidence import table_observation
+from CausalDiagnosis.agents.utils.evidence_analysis import summarize_table, assess_hypotheses
 
 
-def build_server(public, folder=None):
+def build_server(public, folder=None, *, analysis_tools=True):
     # Import structural checking alone. It does not read data or references.
     from .data import answer_pairs
 
     app = FastMCP("twinflow")
     observed, over = False, False
+    evidence = {}
     table = public["measurements"]
 
     @app.tool(annotations=ToolAnnotations(readOnlyHint=True))
@@ -73,7 +75,43 @@ def build_server(public, folder=None):
         observed = True
         observation = table_observation(columns, result["simulationTime"], result["values"],
                                         source=f"{public.get('case_id', 'case')}/measurements", time_unit="seconds")
+        evidence[observation["id"]] = observation
         return {"result": result, "observations": [observation]}
+
+    if analysis_tools:
+        @app.tool(annotations=ToolAnnotations(readOnlyHint=True))
+        def summarize_evidence(evidence_id: str) -> dict:
+            """Summarize an exact measurement read by its evidence ID.
+
+            Returns observed extrema, first/last observed changes, categorical
+            transitions and missingness. Missing gaps are not filled. This does
+            not read more data, advance time, or provide normality/fault labels.
+            """
+            if over:
+                return {"refused": "the episode is over"}
+            if evidence_id not in evidence:
+                return {"refused": "cite an evidence ID returned by read_measurements"}
+            return {"result": summarize_table(evidence[evidence_id])}
+
+        @app.tool(annotations=ToolAnnotations(readOnlyHint=True))
+        def check_hypotheses(hypotheses: list[dict]) -> dict:
+            """Compare candidate predictions against already read evidence.
+
+            Each hypothesis has candidate_id and nonempty claims. Each claim
+            has evidence_id, field, metric, operator and value. Metrics are
+            minimum, maximum, change, first, last, observed, missing, transitions.
+            Operators are eq, ne, lt, le, gt, ge. State candidate predictions
+            before interpreting their checks. Every claim must cite a read ID
+            and field. Unavailable metrics stay undetermined. Consistency is
+            not root-cause correctness; no confidence or diagnosis score is given.
+            """
+            if over:
+                return {"refused": "the episode is over"}
+            try:
+                summaries = {identifier: summarize_table(row) for identifier, row in evidence.items()}
+                return {"result": assess_hypotheses(summaries, hypotheses)}
+            except ValueError as error:
+                return {"refused": str(error)}
 
     @app.tool(annotations=ToolAnnotations(readOnlyHint=False))
     def submit_answer(answer: dict) -> dict:
@@ -97,5 +135,6 @@ def build_server(public, folder=None):
     return transcribed(app, folder, "twinflow", keep_text=True)
 
 
-def serve(path, folder):
-    build_server(json.loads(Path(path).read_text(encoding="utf-8")), Path(folder)).run(transport="stdio")
+def serve(path, folder, *, analysis_tools=True):
+    build_server(json.loads(Path(path).read_text(encoding="utf-8")), Path(folder),
+                 analysis_tools=analysis_tools).run(transport="stdio")

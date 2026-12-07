@@ -55,11 +55,14 @@ selection on development scenarios. Never choose from private active-fault
 columns or test labels. Without model runs, the current changes establish usable
 retrieval and citations, not better choices of measurements.
 
-A next tool can provide deterministic window summaries such as missingness,
-observed extrema, first-to-last changes and categorical state transitions. Each
-summary must cite the underlying evidence and preserve units. It must not invent
-normal ranges or call a trend causal. Fit any statistical reference on training
-data alone and keep its source identity; use development data for selection.
+Deterministic summaries and explicit candidate-prediction checks are now
+implemented. Each summary cites the underlying evidence and preserves units;
+neither tool invents normal ranges or calls a trend causal. A paired development
+runner compares tool availability with the same cases and model-call limits.
+See [the evidence pilot](hypothesis-evidence-pilot.md) for semantics, controls and
+commands. Choosing informative signals remains a model-policy question. Fit any
+later statistical reference on training data alone and use development data for
+selection.
 
 ### Task capabilities and uncertainty
 

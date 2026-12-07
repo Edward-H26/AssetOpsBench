@@ -207,3 +207,9 @@ mixed-type table evidence, coverage and missingness, idempotent memory, paged
 signal discovery, and proposed model ablations. The core names no dataset and
 uses the existing normalized answer envelope. Source-specific repair semantics
 and fault dictionaries remain in adapters. No served-model improvement is claimed.
+
+The next dependency now has [deterministic evidence summaries, explicit
+prediction checks and a paired development runner](hypothesis-evidence-pilot.md).
+Their model-free checks exercise served evidence, not root-cause quality. The
+paired protocol compares analysis-tool availability on the same development
+windows; an isolated adaptive signal-selection policy remains future work.
