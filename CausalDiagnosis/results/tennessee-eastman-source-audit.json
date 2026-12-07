@@ -1,0 +1,20 @@
+{
+  "revision": "fde08b233c4673392a4cfdd9521804196bece8cf",
+  "checksums_verified": true,
+  "model_output_path_verified": true,
+  "measured_channels": 41,
+  "time_unit_in_model": "hours",
+  "save_period_hours": 0.016666666666666666,
+  "candidate_disturbance_delay_hours": 10,
+  "delay_path_verified": true,
+  "workbook_model_provenance_verified": false,
+  "workbook_fault_onset_verified": false,
+  "fault_21_mapping_verified": false,
+  "scored_port_ready": false,
+  "blockers": [
+    "Workbook batches are not linked to the checked model by generation provenance.",
+    "The README fault 21 description differs from the C source disturbance 21.",
+    "The current generation script names different fault/batch ranges from the released files."
+  ],
+  "model_calls": 0
+}

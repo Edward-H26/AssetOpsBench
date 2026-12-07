@@ -69,6 +69,9 @@ def audit(root):
             totals["samples"] += len(measurements)
     totals["valid"] = totals["label_parity"] and totals["event_endpoint_parity"]
     totals["revision"] = port.data.manifest["revision"]
+    totals["partitions"] = {name: {"scenarios": len(port.data.split[name]), "cases": len(port.case_ids(name))}
+                            for name in ("train", "dev", "test")}
+    totals["scenario_disjoint"] = not bool(set(port.data.split["train"]) & set(port.data.split["dev"]))
     return port, totals
 
 

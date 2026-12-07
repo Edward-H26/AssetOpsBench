@@ -30,14 +30,19 @@ The port preserves source scenario partitions:
 
 | Partition | Scenarios | Diagnosis windows |
 | --- | --- | --- |
-| training | All 9 repetitions across the source 0%, 1% and 10% groups | 18 |
+| train | Repetitions 1 and 2 of the three source training groups | 13 |
+| dev | Repetition 3 of the three source training groups | 5 |
+| training | Source training union for input audits | 18 |
 | test | All 10 single/multiple-fault scenarios across AMR, PAR, VZ, WA and WE | 200 |
 
-Nominal scenarios are checked but create no fault-alert windows. No development
-partition, nominal detection score or fitted diagnostic model is supplied. Choose
-and reserve complete **training** repetitions for development before tuning;
-never split overlapping windows from a single scenario between development and
-test. Further source releases require a deliberate manifest and scope update.
+Nominal scenarios are checked but create no fault-alert windows. `split.json`
+reserves repetition 3 of each source training group as `dev`; repetitions 1 and 2
+form `train`. This choice is independent of labels and preserves official `test`.
+The legacy `training` selector is the complete source training union, for source
+audits. Use `train` and `dev` separately for development. No nominal detection
+score or fitted diagnostic model is supplied. Never divide overlapping windows
+of one scenario across partitions. The split revision is checked and its file
+is included in adapter identity.
 
 ## Data and information boundary
 
@@ -70,10 +75,11 @@ structurally valid answer independently of correctness. No correctness signal
 is sent back to the agent. The run's explicit model request limit bounds work;
 action-count and price budgets are refused because this port defines neither.
 
-The full source audit covers 684,000 sampling times across the 19 scenarios.
-173 focused regression tests passed across shards, including 11 new port tests.
-The regression runs explicitly disable unrelated hydraulic recording fixtures;
-real TwinFlow input checks are separate.
+Measurement observations have immutable identifiers for the exact served
+selection, plus time-unit, coverage and missingness metadata. Identical reads
+retain their identifier and distinct reads no longer collide in agent memory.
+Signal discovery is paged and prefix-filtered; knowledge can be read by public
+component type. See [the shared update](../../docs/general-agent-dataset-updates.md).
 
 ## Reproduce offline
 
@@ -92,7 +98,10 @@ python -m CausalDiagnosis.datasets.twinflow.download_and_build --download
 python -m CausalDiagnosis experiments run-declared-episodes --list
 python -m CausalDiagnosis experiments run-declared-episodes \
   --dataset twinflow --input root=CausalDiagnosis/datasets/twinflow/data \
-  --split training --validate
+  --split train --validate
+python -m CausalDiagnosis experiments run-declared-episodes \
+  --dataset twinflow --input root=CausalDiagnosis/datasets/twinflow/data \
+  --split dev --validate
 python -m CausalDiagnosis experiments run-declared-episodes \
   --dataset twinflow --input root=CausalDiagnosis/datasets/twinflow/data \
   --split test --validate
@@ -120,13 +129,13 @@ pilot before evaluating test:
 ```bash
 python -m CausalDiagnosis experiments run-declared-episodes \
   --dataset twinflow --input root=CausalDiagnosis/datasets/twinflow/data \
-  --split training --limit 3 --max-turns 8 \
+  --split dev --limit 3 --max-turns 8 \
   --model "$MODEL_NAME" --base-url "$MODEL_BASE_URL" --api-key-env API_KEY \
   --out CausalDiagnosis/results/runs/twinflow-training-pilot
 ```
 
 Inspect completion and measurement citations locally. Freeze the prompt, window
-length and tool policy before replacing `--split training` with `--split test`
+length and tool policy before replacing `--split dev` with `--split test`
 and removing the limit. Publish only aggregate `summary.json`; keep run folders,
 prompts, measurements and case answers local. A model request cap can still leave
 cases unfinished, and those cases must remain in the selected denominator.

@@ -16,7 +16,7 @@ class TwinFlowPort:
 
     def case_ids(self, subset):
         if subset not in self.data.partitions:
-            raise ValueError("TwinFlow preserves training and test scenario partitions; no dev split is declared")
+            raise ValueError("unknown split; use train, dev, test or source training")
         return list(self.data.partitions[subset])
 
     def task(self, case_id, limits):
@@ -69,6 +69,7 @@ class TwinFlowPort:
     def identity(self):
         return {"revision": self.data.manifest["revision"], "scope": self.data.manifest["scope"],
                 "files": {row["path"]: row["sha256"] for row in self.data.manifest["files"]},
+                "split": getattr(self.data, "split", None),
                 "protocol": "unique event-end alerts, all active pairs, 64-sample causal window"}
 
 

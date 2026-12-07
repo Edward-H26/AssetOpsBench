@@ -1,0 +1,30 @@
+{
+  "format": 1,
+  "source_revision": "d8c623bbf3866b6edef4ef3f3b160229fd5c46f4",
+  "rule": "Hold out repetition 3 from source training for development, independently of labels. Keep official test unchanged.",
+  "train": [
+    "0_0pct_faults_rep_1",
+    "0_0pct_faults_rep_2",
+    "1_0pct_faults_rep_1",
+    "1_0pct_faults_rep_2",
+    "10_0pct_faults_rep_1",
+    "10_0pct_faults_rep_2"
+  ],
+  "dev": [
+    "0_0pct_faults_rep_3",
+    "1_0pct_faults_rep_3",
+    "10_0pct_faults_rep_3"
+  ],
+  "test": [
+    "AMR_30pct_faults",
+    "AMR_multi_2_30pct_faults",
+    "PAR_30pct_faults",
+    "PAR_multi_2_30pct_faults",
+    "VZ_30pct_faults",
+    "VZ_multi_2_30pct_faults",
+    "WA_30pct_faults",
+    "WA_multi_2_30pct_faults",
+    "WE_30pct_faults",
+    "WE_multi_2_30pct_faults"
+  ]
+}

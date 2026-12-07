@@ -92,5 +92,5 @@ def declaration():
                     ends=True, after=("read_measurements",), requires_observation=True, candidate=("answer",))]
     return Declaration("twinflow", "recorded_diagnosis", None,
                        Vocabulary("recorded diagnosis", "diagnosis",
-                                  identifiers=(("measurements/window", "recorded measurements"),)),
+                                  identifiers=(("evidence/table/<sha256>", "the exact served measurement selection"),)),
                        {row.name: row for row in rows}, {}, {}, (), {}, (), DiagnosisRules(), None)

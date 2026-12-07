@@ -29,6 +29,30 @@ def record(memory, tool, args=None, result=None, observations=None, refused=None
     memory.record_call(item, ("server", tool, args), answer, observations)
 
 
+def test_distinct_table_reads_remain_citable_and_identical_reads_do_not_conflict():
+    from CausalDiagnosis.agents.utils.table_evidence import table_observation
+    memory = board()
+    first = table_observation(["speed"], [1, 2], [[None], [2]], source="stream", time_unit="seconds")
+    second = table_observation(["state"], [1, 2], [[False], ["Idle"]], source="stream", time_unit="seconds")
+    record(memory, "read_sensors", {"sensor_group": "all"}, observations=[first])
+    record(memory, "read_sensors", {"sensor_group": "all"}, observations=[second])
+    record(memory, "read_sensors", {"sensor_group": "all"}, observations=[first])
+    assert {first["id"], second["id"]} <= memory.known_ids()
+    assert len(memory.observations) == 2 and memory.notes == []
+    assert memory.observations[0]["coverage"] == first["coverage"]
+    assert memory.observations[1]["coverage"]["columns"] == ["state"]
+
+
+def test_reused_identifier_still_reports_changed_content_and_explicit_source_numbers():
+    memory = board()
+    record(memory, "read_sensors", observations=[{"id": "stable", "text": "same"}])
+    record(memory, "read_sensors", observations=[{"id": "stable", "text": "changed"}])
+    assert "conflicts" in memory.notes[-1]["text"]
+    record(memory, "read_sensors", observations=[{"id": "numbered", "n": 5, "text": "same"}])
+    record(memory, "read_sensors", observations=[{"id": "numbered", "n": 6, "text": "same"}])
+    assert "numbered conflicts" in memory.notes[-1]["text"]
+
+
 def test_facts_knowledge_repeated_calls_and_refusals_have_distinct_status():
     memory = board()
     assert memory.reply_schema is None

@@ -61,9 +61,12 @@ DX scores. Official metric equivalence remains unclaimed.
 1. Completed acquisition: all nine source training repetitions and all ten
    test scenarios are pinned. The full-release audit repeats checksum, label
    and endpoint checks. Preserve scenario-level splits.
-2. Define a development split before adjusting prompts or fitting any profiles.
-   The initial 9 training windows were a plumbing pilot, not evidence of
-   broad fault coverage. Keep the official test recordings held out from tuning.
+2. Completed: `datasets/twinflow/split.json` reserves source training repetition
+   3 for `dev`, and repetitions 1 and 2 for `train`. The rule is independent of
+   labels. The legacy `training` selector remains the source union for audits.
+   Keep official test recordings out of prompt or policy tuning. The current
+   [development audit](../results/twinflow-development-audit.json) records
+   source validation, partition counts and the real MCP check.
 3. Completed acquisition: non-AMR test areas are also pinned, without tuning
    any model on them. Freeze the protocol before running model evaluation. Publish
    aggregate coverage and missingness, not source rows or case answers.
@@ -75,14 +78,15 @@ DX scores. Official metric equivalence remains unclaimed.
 
 **Acceptance:** frozen scenario-level development/test split, no tuning on test,
 several equipment families, explicit coverage counts, and a repeated input audit.
-Acquisition and offline coverage are complete. Reserving development scenarios
-and freezing model settings remain prerequisites for a formal model experiment.
+Acquisition, offline coverage and the scenario-level development partition are
+complete. Model settings still need to be selected on development and frozen
+before a formal test experiment.
 
 ## Step 4: model pilot — waiting for a supplied endpoint
 
 The user selected offline work for now. No external model API was called.
 Once an OpenAI-compatible endpoint and model are available, run the three-case
-training command in [the port guide](../frameworks/TwinFlow/README.md). Check
+development command in [the port guide](../frameworks/TwinFlow/README.md). Check
 measurement use, refusals, completion, invalid output and context size locally.
 Freeze settings before test evaluation. Retain all selected cases in aggregates,
 including incomplete ones. Publish completion separately from exact-match and
@@ -107,9 +111,14 @@ sampling, onset index or column mapping.
 
 Next steps and acceptance:
 
-1. Trace `MultiLoop_mode1.mdl` and `temexd_mod.c` to the exported output order,
-   units and disturbance timing. Confirm the script/model revision that produced
-   batches 1–5 with the publisher or accompanying documentation.
+1. Model tracing is complete: the checked model exports 41 measured outputs
+   through `xmeas` to `simout`, uses hours with a save period of `1/60`, and
+   routes disturbance flags through a delay controlled by a constant of 10.
+   This is a candidate model delay, not a verified onset for the workbooks.
+   A further discrepancy remains: C source disturbance 21 is random feed-A
+   temperature, while the README describes a fixed stream-4 valve.
+   Confirm the actual generator/model and fault dictionary for batches 1–5
+   with the publisher or accompanying provenance before assigning scored labels.
 2. Only if confirmed, create a checked channel dictionary and a per-run fault
    timing manifest from that source evidence. Unknown faults 16–20 can be
    evaluated by fault ID, but cannot be assigned invented physical root causes.
@@ -120,6 +129,11 @@ Next steps and acceptance:
 4. Add a separate port only after those checks. If onset cannot be established,
    restrict any experiment to clearly named **file-level fault classification**;
    do not publish pointwise detection or onset localization scores.
+
+The reproducible [TEP source audit](../frameworks/TennesseeEastman/README.md)
+checks pinned files, traces model connections and exports a public model-channel
+dictionary. Its [aggregate report](../results/tennessee-eastman-source-audit.json)
+keeps workbook provenance and fault-onset verification explicitly false.
 
 No MATLAB installation is needed to read the existing workbooks. MATLAB/Simulink
 may be needed to reproduce the original generator; do not install it just to
@@ -185,3 +199,11 @@ Manual steps if the legacy host works on your network:
 documented use terms; reproducible sensor/log alignment; validated labels and
 scenario-level splits. Until then, ADAPT remains a candidate rather than a
 registered benchmark.
+
+## Shared agent continuation
+
+[The cross-dataset update](general-agent-dataset-updates.md) documents immutable
+mixed-type table evidence, coverage and missingness, idempotent memory, paged
+signal discovery, and proposed model ablations. The core names no dataset and
+uses the existing normalized answer envelope. Source-specific repair semantics
+and fault dictionaries remain in adapters. No served-model improvement is claimed.

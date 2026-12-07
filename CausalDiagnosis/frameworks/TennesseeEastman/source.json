@@ -1,0 +1,46 @@
+{
+  "revision": "fde08b233c4673392a4cfdd9521804196bece8cf",
+  "repository": "https://github.com/Blound04/tennessee-eastman-dataset",
+  "files": [
+    {
+      "path": "MultiLoop_mode1.mdl",
+      "url": "https://raw.githubusercontent.com/Blound04/tennessee-eastman-dataset/fde08b233c4673392a4cfdd9521804196bece8cf/simulator/MultiLoop_mode1.mdl",
+      "sha256": "d2f6659f65935021d4b1813e7189be02e7ae9f5639b794e8edc4f2f3c5cddba8"
+    },
+    {
+      "path": "temexd_mod.c",
+      "url": "https://raw.githubusercontent.com/Blound04/tennessee-eastman-dataset/fde08b233c4673392a4cfdd9521804196bece8cf/simulator/temexd_mod.c",
+      "sha256": "0da41d939e5ab7ba122d7b70c124368ee0882fce40e775dba5d180e7a7e24e5e"
+    },
+    {
+      "path": "Mode_1_Init.m",
+      "url": "https://raw.githubusercontent.com/Blound04/tennessee-eastman-dataset/fde08b233c4673392a4cfdd9521804196bece8cf/simulator/Mode_1_Init.m",
+      "sha256": "9dfb4e404c8c982c035fe47472020443b0a1d3f37b55425219968489d92d8933"
+    },
+    {
+      "path": "auto_run.m",
+      "url": "https://raw.githubusercontent.com/Blound04/tennessee-eastman-dataset/fde08b233c4673392a4cfdd9521804196bece8cf/simulator/auto_run.m",
+      "sha256": "5b33275db0ade521e9e746a5e5a99edea6acbe45942f2831ab65808eaf16883f"
+    },
+    {
+      "path": "TEplot.m",
+      "url": "https://raw.githubusercontent.com/Blound04/tennessee-eastman-dataset/fde08b233c4673392a4cfdd9521804196bece8cf/simulator/TEplot.m",
+      "sha256": "f10cc8751c1dd99c2efe989460871e701704bc8bde901d83a13834327e75b1be"
+    },
+    {
+      "path": "mode1_1_1.xlsx",
+      "url": "https://media.githubusercontent.com/media/Blound04/tennessee-eastman-dataset/fde08b233c4673392a4cfdd9521804196bece8cf/simulations/mode_1/faults/mode1_1_1.xlsx",
+      "sha256": "e613c788649dcf8efb87e6b47c573c512cad9ed25690293e66f3e80d5c418cdb"
+    },
+    {
+      "path": "README.md",
+      "url": "https://raw.githubusercontent.com/Blound04/tennessee-eastman-dataset/fde08b233c4673392a4cfdd9521804196bece8cf/README.md",
+      "sha256": "4af77df94d861e690725a647a889757bf765e53863424c616f00d4f82a3f167b"
+    },
+    {
+      "path": "LICENSE",
+      "url": "https://raw.githubusercontent.com/Blound04/tennessee-eastman-dataset/fde08b233c4673392a4cfdd9521804196bece8cf/LICENSE",
+      "sha256": "cbe1b2f19614691e7518f5e2df47519a798ea4deddb63b7abcfe007938463b99"
+    }
+  ]
+}

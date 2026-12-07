@@ -7,6 +7,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 
 from CausalDiagnosis.mcp_servers.utils.transcript_hooks import transcribed
+from CausalDiagnosis.agents.utils.table_evidence import table_observation
 
 
 def build_server(public, folder=None):
@@ -23,14 +24,34 @@ def build_server(public, folder=None):
         return {"result": public["task"]}
 
     @app.tool(annotations=ToolAnnotations(readOnlyHint=True))
-    def list_signals(prefix: str = "") -> dict:
-        """List available measurement names, optionally filtered by component prefix."""
-        return {"result": [column for column in table["columns"] if column.startswith(prefix)]}
+    def list_signals(prefix: str = "", offset: int = 0, limit: int = 32) -> dict:
+        """List a page of measurement names filtered by component prefix.
+
+        Start with a component prefix from public knowledge. Default page size is
+        32, matching one measurement read; follow next_offset for further pages.
+        """
+        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+            return {"refused": "offset must be a nonnegative integer"}
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+            return {"refused": "limit must be a positive integer"}
+        names = [column for column in table["columns"] if column.startswith(prefix)]
+        end = min(offset + limit, len(names))
+        return {"result": names[offset:end], "total": len(names), "offset": offset,
+                "next_offset": end if end < len(names) else None}
 
     @app.tool(annotations=ToolAnnotations(readOnlyHint=True))
-    def read_knowledge() -> dict:
-        """Read public component types, possible fault types and structural hierarchy, with no active fault labels."""
-        return {"result": public["knowledge"]}
+    def read_knowledge(component_type: str = "") -> dict:
+        """Read public component types, possible fault types and structural hierarchy.
+
+        Use a component_type key such as AMR to read only that type's definition.
+        Empty text returns all public knowledge. Neither form exposes active faults.
+        """
+        if not component_type:
+            return {"result": public["knowledge"]}
+        types = public["knowledge"].get("component_type_knowledge", {})
+        if component_type not in types:
+            return {"refused": "unknown component_type", "available": sorted(types)}
+        return {"result": {"component_type": component_type, "definition": types[component_type]}}
 
     @app.tool(annotations=ToolAnnotations(readOnlyHint=True))
     def read_measurements(columns: list[str], last_rows: int = 8) -> dict:
@@ -50,7 +71,9 @@ def build_server(public, folder=None):
         result = {"columns": columns, "simulationTime": table["index"][-last_rows:],
                   "values": [[row[index] for index in indices] for row in table["data"][-last_rows:]]}
         observed = True
-        return {"result": result, "observations": [{"id": "measurements/window", "text": json.dumps(result, allow_nan=False)}]}
+        observation = table_observation(columns, result["simulationTime"], result["values"],
+                                        source=f"{public.get('case_id', 'case')}/measurements", time_unit="seconds")
+        return {"result": result, "observations": [observation]}
 
     @app.tool(annotations=ToolAnnotations(readOnlyHint=False))
     def submit_answer(answer: dict) -> dict:

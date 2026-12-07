@@ -156,6 +156,7 @@ class Board:
             self.observation_count += 1
         retained = []
         for item in rows:
+            explicit_number = "n" in item
             item.setdefault("n", self.observation_count)
             if "text" in item:
                 item.setdefault("id", f"obs/{item['n']}")
@@ -167,7 +168,11 @@ class Board:
                 self.observation_count = max(self.observation_count, item["n"])
             existing = next((old for old in (*self._observations, *self.collapsed_rows) if old.get("id") == item.get("id")), None)
             if existing is not None:
-                if existing != item:
+                # A board-assigned read number is not part of immutable evidence.
+                # Explicit source numbers still participate in conflict checks.
+                old_value = existing if explicit_number else {key: value for key, value in existing.items() if key != "n"}
+                new_value = item if explicit_number else {key: value for key, value in item.items() if key != "n"}
+                if old_value != new_value:
                     self.add_note(f"{step.tool}: observation {item.get('id')} conflicts with its retained value")
                 continue
             self._observations.append(copy_json(item))

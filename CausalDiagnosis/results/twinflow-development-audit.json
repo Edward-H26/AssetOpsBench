@@ -1,0 +1,54 @@
+{
+  "scenarios": 19,
+  "samples": 684000,
+  "label_parity": true,
+  "event_endpoint_parity": true,
+  "cases": {
+    "training": 18,
+    "test": 200
+  },
+  "model_calls": 0,
+  "semantic_quality": null,
+  "official_metric_parity": null,
+  "chronological_sort_scenarios": 14,
+  "raw_endpoint_time_parity": true,
+  "valid": true,
+  "revision": "d8c623bbf3866b6edef4ef3f3b160229fd5c46f4",
+  "partitions": {
+    "train": {
+      "scenarios": 6,
+      "cases": 13
+    },
+    "dev": {
+      "scenarios": 3,
+      "cases": 5
+    },
+    "test": {
+      "scenarios": 10,
+      "cases": 200
+    }
+  },
+  "scenario_disjoint": true,
+  "mcp_smoke": {
+    "passed": true,
+    "listed_tools": 5,
+    "model_calls": 0,
+    "synthetic_answer": true,
+    "semantic_quality": null
+  },
+  "development_validation": {
+    "selected": 5,
+    "validated": 5,
+    "valid": true,
+    "errors": {},
+    "unsupported": {},
+    "model_calls": 0,
+    "semantic_quality": null
+  },
+  "regression": {
+    "passed": 244,
+    "hydraulic_recording_fixtures": "disabled",
+    "served_model": false,
+    "framework_boundary_passed": 6
+  }
+}

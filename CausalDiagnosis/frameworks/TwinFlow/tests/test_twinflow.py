@@ -79,6 +79,7 @@ def test_registry_finds_port_and_fingerprints_manifest():
     assert descriptor.inputs == ("root",)
     identity = descriptor.source_identity()
     assert "CausalDiagnosis/datasets/twinflow/source.json" in identity
+    assert "CausalDiagnosis/datasets/twinflow/split.json" in identity
     with pytest.raises(ValueError, match="missing input"):
         descriptor.load({"root": "nonexistent-twinflow-input"})
 
@@ -108,7 +109,7 @@ def test_partition_and_budget_contracts():
     port.data = SimpleNamespace(partitions={"training": ["a"], "test": ["b"]}, cases={"a": (), "b": ()})
     assert port.case_ids("training") == ["a"]
     assert port.case_ids("test") == ["b"]
-    with pytest.raises(ValueError, match="no dev"):
+    with pytest.raises(ValueError, match="unknown split"):
         port.case_ids("dev")
     with pytest.raises(ValueError, match="budget"):
         port.task("a", {"budget": 1})
@@ -139,6 +140,46 @@ def test_source_verification_rejects_changed_files(monkeypatch, tmp_path):
     (tmp_path / "input").write_bytes(b"changed")
     with pytest.raises(ValueError, match="changed pinned"):
         download.verify(tmp_path)
+
+
+def test_development_partition_is_scenario_disjoint_and_source_bound(monkeypatch, tmp_path):
+    from CausalDiagnosis.frameworks.TwinFlow import data
+    manifest = json.loads(data.SPLIT_FILE.read_text())
+    split = data.read_split(manifest["source_revision"])
+    assert not set(split["train"]) & set(split["dev"])
+    assert len(split["train"]) == 6 and len(split["dev"]) == 3
+    assert all(name.endswith("_rep_3") for name in split["dev"])
+    with pytest.raises(ValueError, match="source revision"):
+        data.read_split("changed-source")
+    manifest["dev"].append(manifest["train"][0])
+    path = tmp_path / "split.json"
+    path.write_text(json.dumps(manifest))
+    monkeypatch.setattr(data, "SPLIT_FILE", path)
+    with pytest.raises(ValueError, match="partition"):
+        data.read_split(manifest["source_revision"])
+
+
+def test_public_discovery_paginates_and_different_measurement_reads_have_distinct_ids():
+    public = {"task": {}, "knowledge": {"component_type_knowledge": {"A": {"possible": "Fault"}}},
+              "measurements": {"columns": ["A.Speed", "B.State"], "index": [0., 1.], "data": [[None, False], [2., "Idle"]]}}
+    async def run():
+        app = build_server(public)
+        async def call(tool, args):
+            result = await app.call_tool(tool, args)
+            return json.loads((result[0] if isinstance(result, tuple) else result)[0].text)
+        page = await call("list_signals", {"limit": 1})
+        assert page["result"] == ["A.Speed"] and page["next_offset"] == 1 and page["total"] == 2
+        page = await call("list_signals", {"limit": 1, "offset": 1})
+        assert page["result"] == ["B.State"] and page["next_offset"] is None
+        assert "refused" in await call("list_signals", {"limit": 0})
+        assert (await call("read_knowledge", {"component_type": "A"}))["result"]["definition"] == {"possible": "Fault"}
+        assert "refused" in await call("read_knowledge", {"component_type": "unknown"})
+        first = await call("read_measurements", {"columns": ["A.Speed"]})
+        second = await call("read_measurements", {"columns": ["B.State"]})
+        repeated = await call("read_measurements", {"columns": ["A.Speed"]})
+        assert first["observations"][0]["id"] != second["observations"][0]["id"]
+        assert first["observations"] == repeated["observations"]
+    asyncio.run(run())
 
 
 def test_shared_agent_runs_the_new_port_and_keeps_completion_separate_from_quality(monkeypatch, tmp_path):

@@ -17,6 +17,22 @@ SCENARIOS = {
                   for multi in ("", "_multi_2")),
 }
 WINDOW_ROWS = 64
+SPLIT_FILE = Path(__file__).resolve().parents[2] / "datasets/twinflow/split.json"
+
+
+def read_split(revision):
+    """A source-bound scenario partition chosen without inspecting case labels."""
+    split = json.loads(SPLIT_FILE.read_text(encoding="utf-8"))
+    if split.get("format") != 1 or split.get("source_revision") != revision:
+        raise ValueError("split source revision does not match pinned data")
+    for name in ("train", "dev", "test"):
+        rows = split.get(name)
+        if not isinstance(rows, list) or not rows or not all(isinstance(row, str) for row in rows) or len(set(rows)) != len(rows):
+            raise ValueError(f"invalid scenario split: {name}")
+    train, dev, test = (set(split[name]) for name in ("train", "dev", "test"))
+    if train & dev or (train | dev) != set(SCENARIOS["training"]) or test != set(SCENARIOS["test"]):
+        raise ValueError("train/dev must partition source training and preserve official test")
+    return split
 
 
 def fault_labels(faults, scenario):
@@ -63,6 +79,7 @@ class TwinFlowData:
     def __init__(self, root):
         self.root = Path(root)
         self.manifest = verify(root)
+        self.split = read_split(self.manifest["revision"])
         self.knowledge = {name: json.loads((self.root / "prior_knowledge" / f"{name}.json").read_text(encoding="utf-8"))
                           for name in ("component_type_knowledge", "structural_hierarchy")}
         self.cases, self.partitions = {}, {}
@@ -76,6 +93,9 @@ class TwinFlowData:
                     case = hashlib.sha256(f"{split}/{scenario}/{position}".encode()).hexdigest()[:24]
                     self.cases[case] = (split, scenario, position)
                     self.partitions[split].append(case)
+        for subset in ("train", "dev"):
+            scenarios = set(self.split[subset])
+            self.partitions[subset] = [case for case in self.partitions["training"] if self.cases[case][1] in scenarios]
 
     def frames(self, split, scenario):
         key = (split, scenario)
