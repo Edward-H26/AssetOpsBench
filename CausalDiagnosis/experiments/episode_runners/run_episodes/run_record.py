@@ -68,7 +68,8 @@ def refuse_unlisted(run_dir):
 
 
 # the settings of the process that the AssetOpsBench servers read, recorded with their values in run.json server_env
-SERVER_ENV_RECORDED = ("AOB_READONLY", "FMSR_MODEL_ID", "IOT_DBNAME", "ASSET_DBNAME", "WO_DBNAME", "FAILURE_CODE_DBNAME", "FAILURE_MODE_DBNAME")
+SERVER_ENV_RECORDED = ("AOB_READONLY", "FMSR_MODEL_ID", "IOT_DBNAME", "ASSET_DBNAME", "WO_DBNAME", "FAILURE_CODE_DBNAME", "FAILURE_MODE_DBNAME",
+                       "CD_GUIDED_NO_MCP")  # the switch of the guide tools of the rows without the MCP, unset = on (guide_tools.enabled)
 
 
 def refuse_untracked(run_dir, meta):

@@ -120,3 +120,10 @@ def test_the_tool_check_of_the_driver_expects_the_guide_tools_only_without_the_m
     assert set(meter.tools_of(TASK_SERVER)) == AOB.contract_tools(TASK_SERVER, config=config)
     monkeypatch.setenv("CD_GUIDED_NO_MCP", "0")
     assert not set(guide.GUIDE_TOOLS) & AOB.contract_tools(TASK_SERVER, config=config)
+
+
+async def test_the_harness_finish_is_never_refused(world):
+    meter, engine, *_ = guided(world)
+    meter.harness = True
+    reply = await meter.call(TASK_SERVER, "finish", {"summary": "the runner left it open"})
+    assert not reply.is_error, reply.text

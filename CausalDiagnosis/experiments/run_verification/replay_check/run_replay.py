@@ -26,7 +26,27 @@ def score_problems(run_dir, ep_dir, row, label):
     return [f"{label}: the cells {', '.join(differing)} differ from scores.csv"] if differing else []
 
 
+GUIDE_SWITCH = "CD_GUIDED_NO_MCP"
+
+
 def replay_run(run_dir, scratch_root=None, root=ROOT):
+    """The replay of a run under the switch of the guide tools the run played (_replay_run): the value its run.json records in
+    server_env, unset meaning on, and off for a run made before the record held it, which predates the guide tools."""
+    import os
+    recorded = (read_json(Path(run_dir) / "run.json", {}) or {}).get("server_env") or {}
+    value = (recorded[GUIDE_SWITCH] or "1") if GUIDE_SWITCH in recorded else "0"
+    before = os.environ.get(GUIDE_SWITCH)
+    os.environ[GUIDE_SWITCH] = value
+    try:
+        return _replay_run(run_dir, scratch_root=scratch_root, root=root)
+    finally:
+        if before is None:
+            os.environ.pop(GUIDE_SWITCH, None)
+        else:
+            os.environ[GUIDE_SWITCH] = before
+
+
+def _replay_run(run_dir, scratch_root=None, root=ROOT):
     """The replay of every episode folder of a run: {"state", "episodes", "lines", "passed", "problems", "scoring_problems",
     "table_problems", "answers_equal", "advisory", "changed", "agent_files_equal", "loaded_changed", "listings_equal", "data_equal",
     "data_differences", "config_equal", "store", "platform", "transcripts", "warnings"}. The state is replayed, no transcript for a run made
