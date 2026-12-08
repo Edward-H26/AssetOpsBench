@@ -303,7 +303,8 @@ def _task_lines(profile, config):
         lines.append(f"  {guide.SITUATION_TOOL}() (read, 0, free) explains in plain words the goal, what is done, the next step and every channel "
                      f"you have read, with the parts it points to and evidence identifiers you can cite. {guide.EXAMPLES_TOOL}() (read, 0, free) "
                      "returns the typical reading of every condition level of every component and solved past cases with their levels and "
-                     "work orders. A diagnosis or a declaration must cite at least one reading you read, and finish waits for one.")
+                     f"work orders. A diagnosis or a declaration must cite at least one reading you read, a diagnosis waits for {guide.SITUATION_TOOL} "
+                     "after your latest read, finish waits for a diagnosis or a declaration, and after a diagnosis for its work orders.")
     diagnosis = " ".join(part for part in (f"submit_diagnosis({components}, evidence_ids) (write, 0, free) records one condition level "
                                            "per component, accepted once and never after a declaration.",
                                            misdiagnosis_sentence(profile["prices"]), *revision_sentences(config)) if part)

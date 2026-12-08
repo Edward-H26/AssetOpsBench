@@ -410,14 +410,19 @@ class Meter:
 
     def _guide_rule(self, engine, tool, action):
         """The refusal of a guided row's rule for a task call, or None (guide_tools): a diagnosis or a declaration that cites no
-        reading the agent read, and a finish before any diagnosis or declaration. A call the engine refuses anyway, after the
+        reading the agent read, a diagnosis before explain_situation follows the latest read, a finish before any diagnosis or
+        declaration, and a finish whose diagnosis lacks its work orders (at most guide.ORDER_REFUSALS times). A call the engine refuses anyway, after the
         lock or with arguments of the wrong form, is left to the engine."""
-        if not guide.guided(self.config) or engine.diagnosed or engine.declared:
+        if not guide.guided(self.config) or (tool == "finish" and self.harness):
             return None
+        if engine.diagnosed or engine.declared:
+            return guide.orders_refusal(engine, self.config) if tool == "finish" and engine.diagnosed else None
         if tool in ("submit_diagnosis", "declare_insufficient_evidence") and isinstance(action.get("evidence_ids"), list):
             if not guide.cites_a_reading(action["evidence_ids"]):
                 return guide.evidence_refusal(_observations(engine), self.config)
-        if tool == "finish" and not self.harness:
+            if tool == "submit_diagnosis" and not guide.situation_after_last_read(engine):
+                return guide.SITUATION_REFUSAL
+        if tool == "finish":
             return guide.FINISH_REFUSAL
         return None
 
