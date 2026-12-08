@@ -18,7 +18,7 @@ The two rules: a diagnosis or a declaration must cite at least one reading the a
 until a diagnosis or a declaration is recorded. Each refusal names what to do instead and counts as a step. The scoring does
 not change.
 
-GUIDED switches all of it; CD_GUIDED_NO_MCP=0 turns it off, which gives the paper baseline of these rows again.
+enabled() switches all of it; CD_GUIDED_NO_MCP=0 turns it off, which gives the paper baseline of these rows again.
 """
 import json
 import os
@@ -29,7 +29,9 @@ from mcp.types import Tool, ToolAnnotations
 from CausalDiagnosis.datasets.dataset_loader.evidence_source import band_field
 from CausalDiagnosis.datasets.splits.development_split import starts_of_test_set
 
-GUIDED = os.environ.get("CD_GUIDED_NO_MCP", "1") != "0"
+def enabled():
+    """The switch, read at each call so that a test or a run can set CD_GUIDED_NO_MCP after the import."""
+    return os.environ.get("CD_GUIDED_NO_MCP", "1") != "0"
 SITUATION_TOOL, EXAMPLES_TOOL = "explain_situation", "get_worked_examples"
 GUIDE_TOOLS = (SITUATION_TOOL, EXAMPLES_TOOL)
 WORKED_CASES = 4  # the recorded conditions get_worked_examples shows, one per number of faulty parts where it can
@@ -40,7 +42,7 @@ SIGNIFICANT = 4  # the digits of every value the tools show
 def guided(config):
     """Whether the episode of the meter configuration plays the guide tools and their rules: a row without the MCP."""
     episode = getattr(config, "episode", None)
-    return GUIDED and episode is not None and not episode.diagnostics_server
+    return enabled() and episode is not None and not episode.diagnostics_server
 
 
 def _short(value):

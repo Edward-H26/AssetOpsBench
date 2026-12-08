@@ -47,6 +47,13 @@ from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.metering_receipts imp
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import sub_agent_runtime
 
 
+
+@pytest.fixture(autouse=True)
+def _driver_mechanics_on_the_paper_baseline(monkeypatch):
+    """These scripted runs check the driver's mechanics, whose scripts end a row without the MCP with a bare finish: they play the
+    paper baseline of the rows (CD_GUIDED_NO_MCP=0). tool_servers/tests/test_guide_tools.py covers the guide tools and their rules."""
+    monkeypatch.setenv("CD_GUIDED_NO_MCP", "0")
+
 @pytest.fixture(autouse=True)
 def _scripted_plays_without_the_handoff(monkeypatch):
     """The scripted runs of this file play the requests and the plans of the model as they are: the ranking that a request of the

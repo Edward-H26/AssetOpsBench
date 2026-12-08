@@ -38,7 +38,7 @@ async def test_the_guide_tools_are_listed_without_the_mcp_and_never_with_it(worl
 
 
 async def test_the_switch_turns_the_guide_off(world, monkeypatch):
-    monkeypatch.setattr(guide, "GUIDED", False)
+    monkeypatch.setenv("CD_GUIDED_NO_MCP", "0")
     meter, *_ = guided(world)
     assert not set(guide.GUIDE_TOOLS) & set(meter.tools_of(TASK_SERVER))
     reply = await meter.call(TASK_SERVER, "finish", {"summary": "done"})
@@ -110,3 +110,13 @@ async def test_the_worked_examples_come_from_development_conditions_alone(world)
         assert set(answer["typical_reading_by_level"][c]) == {str(level) for level in engine.config.levels[c]}
     library = guide.library_of(engine)
     assert not set(library.development) & test and library.development
+
+
+def test_the_tool_check_of_the_driver_expects_the_guide_tools_only_without_the_mcp(world, monkeypatch):
+    from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.tool_surface import AOB
+    meter, engine, *_ = guided(world)
+    config = engine.config
+    assert set(guide.GUIDE_TOOLS) <= AOB.contract_tools(TASK_SERVER, config=config)
+    assert set(meter.tools_of(TASK_SERVER)) == AOB.contract_tools(TASK_SERVER, config=config)
+    monkeypatch.setenv("CD_GUIDED_NO_MCP", "0")
+    assert not set(guide.GUIDE_TOOLS) & AOB.contract_tools(TASK_SERVER, config=config)
