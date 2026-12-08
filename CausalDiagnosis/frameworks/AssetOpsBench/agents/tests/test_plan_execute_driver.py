@@ -46,6 +46,13 @@ from CausalDiagnosis.utils.paths import preset_path
 from CausalDiagnosis.experiments.episode_runners.run_configuration import load_config
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.metering_receipts import split_receipt
 
+
+@pytest.fixture(autouse=True)
+def _driver_mechanics_on_the_paper_baseline(monkeypatch):
+    """These scripted runs check the driver's mechanics, whose scripts end a row without the MCP with a bare finish: they play the
+    paper baseline of the rows (CD_GUIDED_NO_MCP=0). tool_servers/tests/test_guide_tools.py covers the guide tools and their rules."""
+    monkeypatch.setenv("CD_GUIDED_NO_MCP", "0")
+
 MODEL = "granite-stand-in"
 END_TASK = react_tool_adapter.agent_name("finish")  # the name under which the agents see the task tool finish
 PLAN = plan(("List the IoT sites.", "IoT Data Download", "None"), ("End the task with the summary no repair was made.", "TaskAgent", "None"))

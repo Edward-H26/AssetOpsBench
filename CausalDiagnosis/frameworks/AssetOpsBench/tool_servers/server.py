@@ -13,6 +13,8 @@ from contextlib import contextmanager
 from functools import cached_property
 from pathlib import Path
 
+import os
+
 import mcp.types as types
 from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
@@ -173,10 +175,13 @@ def build_server(state_path, server, store, service=None):
     return transcribed(app, Path(state_path).parent, server)
 
 
-def main(state_path, server, store, started=None):
+def main(state_path, server, store, started=None, guided=None):
     """The server process: the service loop is started before the ready line, so no request can reach the meter before it,
     and the ready line goes out immediately before the stdio loop (CausalDiagnosis/mcp_servers/utils/ready_line.py). started is the launcher's stamp."""
     import anyio
+
+    if guided is not None:  # the run's switch of the guide tools (guide_tools.enabled), passed by the launcher
+        os.environ["CD_GUIDED_NO_MCP"] = "1" if guided else "0"
 
     service = ServiceLoop()
     app = build_server(state_path, server, store, service=service)

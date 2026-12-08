@@ -58,13 +58,19 @@ class AobToolSurface:
         row or of every row."""
         from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import aob_tool_contract as layer_contract
         if config is not None:
-            return frozenset(layer_contract.tools_for(server, config))
+            from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import guide_tools as guide
+            extra = guide.GUIDE_TOOLS if (server == layer_contract.TASK_SERVER and guide.enabled() and not config.diagnostics_server) else ()
+            return frozenset(layer_contract.tools_for(server, config)) | frozenset(extra)
         return frozenset(layer_contract.tools_of(server, row) if row else layer_contract.tools_of(server))
 
     def launch_options(self, server, store):
         """The options of a server's launcher beyond the core's: its name and the store, since its process gets no environment
         of its own."""
-        return {"server": server, "store": dict(store)}
+        options = {"server": server, "store": dict(store)}
+        if server == "task":  # the switch of the guide tools (guide_tools.enabled), which the task server's process cannot read from the run's environment
+            from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import guide_tools as guide
+            options["guided"] = guide.enabled()
+        return options
 
     @property
     def agent_surface(self):
