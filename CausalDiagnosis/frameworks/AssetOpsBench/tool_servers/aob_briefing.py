@@ -19,6 +19,7 @@ procedure. No level states the fault rule of the starts. A sensor group that hol
 group and its other fields, so the question lists no field twice. The wording is part of the environment, so BRIEFING_VERSION
 changes with it.
 """
+from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import guide_tools as guide
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment import layers
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import aob_tool_contract as layer_contract
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.aob_tool_contract import TASK_SERVER
@@ -298,6 +299,11 @@ def _task_lines(profile, config):
         lines.append(f"  summarize_changes_since(cycle) (read, 0, free) returns the cycles elapsed since a past cycle, the channel "
                      f"{profile['statistics'][0]}s of the sensor groups already read in this episode that left their normal range, "
                      "with the first such cycle, and the work orders closed since then.")
+    if guide.GUIDED and not config.diagnostics_server:
+        lines.append(f"  {guide.SITUATION_TOOL}() (read, 0, free) explains in plain words the goal, what is done, the next step and every channel "
+                     f"you have read, with the parts it points to and evidence identifiers you can cite. {guide.EXAMPLES_TOOL}() (read, 0, free) "
+                     "returns the typical reading of every condition level of every component and solved past cases with their levels and "
+                     "work orders. A diagnosis or a declaration must cite at least one reading you read, and finish waits for one.")
     diagnosis = " ".join(part for part in (f"submit_diagnosis({components}, evidence_ids) (write, 0, free) records one condition level "
                                            "per component, accepted once and never after a declaration.",
                                            misdiagnosis_sentence(profile["prices"]), *revision_sentences(config)) if part)
