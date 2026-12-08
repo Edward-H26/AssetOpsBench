@@ -31,6 +31,7 @@ from CausalDiagnosis.mcp_servers.utils import transcript
 from CausalDiagnosis.utils import episode_trace, outside_calls
 from CausalDiagnosis.utils.json_files import read_json
 
+
 DELAY = 0.3  # seconds slept inside every append to trace.jsonl, far above the time of an append and of a service's credit
 SLACK = 1e-5  # the rounding of the stored sums of the charge and of the recomputation, far below DELAY
 TRACE = "trace"  # the kind of line as a literal, so that the file runs on a tree without it and fails there by its values
@@ -55,6 +56,7 @@ def plays(tmp_path_factory):
 
         def bare_port():
             patch.setenv("API_KEY", "stand-in-key")
+            patch.setenv("CD_GUIDED_NO_MCP", "0")  # the scripts end a row without the MCP with a bare finish: the paper baseline
             patch.setenv("NO_PROXY", "127.0.0.1,localhost")
             driver_clock._healthy_endpoint(patch)
             with ScriptedEndpoint(_script("plan_execute", BARE_TASKS), model=MODEL) as endpoint:

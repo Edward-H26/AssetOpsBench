@@ -67,9 +67,9 @@ class AobToolSurface:
         """The options of a server's launcher beyond the core's: its name and the store, since its process gets no environment
         of its own."""
         options = {"server": server, "store": dict(store)}
-        if server == "task":  # the switch of the guide tools (guide_tools.enabled), which the task server's process cannot read from the run's environment
-            from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import guide_tools as guide
-            options["guided"] = guide.enabled()
+        from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import guide_tools as guide
+        if server == "task" and not guide.enabled():  # the guide tools turned off (guide_tools.enabled), which the task server's
+            options["guided"] = False                 # process cannot read from the run's environment; on by default
         return options
 
     @property

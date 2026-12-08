@@ -179,6 +179,8 @@ class Reply:
 
 
 class Meter:
+    harness = False  # True on the meter of the driver's own finish of an episode its runner left open, which no guide rule refuses
+
     def __init__(self, config, sessions, producer):
         self.config = config
         self._sessions = sessions
@@ -402,7 +404,7 @@ class Meter:
         if tool in ("submit_diagnosis", "declare_insufficient_evidence") and isinstance(action.get("evidence_ids"), list):
             if not guide.cites_a_reading(action["evidence_ids"]):
                 return guide.evidence_refusal(_observations(engine), self.config)
-        if tool == "finish":
+        if tool == "finish" and not self.harness:
             return guide.FINISH_REFUSAL
         return None
 

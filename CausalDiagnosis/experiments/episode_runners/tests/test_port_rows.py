@@ -64,6 +64,13 @@ from CausalDiagnosis.frameworks.AssetOpsBench.LLM_Judges.tests.test_episode_judg
 
 DEMO, BENCH = "demo_1", "bench_1"
 CausalDiagnosis_PORTS = Path(__file__).resolve().parent / "ports"  # bench_1, beside this file
+
+@pytest.fixture(autouse=True)
+def _scripted_rows_on_the_paper_baseline(monkeypatch):
+    """These scripted runs end a row without the MCP with a bare finish, so they play the paper baseline of the AssetOpsBench rows
+    (CD_GUIDED_NO_MCP=0); tool_servers/tests/test_guide_tools.py covers the guide tools and their rules."""
+    monkeypatch.setenv("CD_GUIDED_NO_MCP", "0")
+
 MODEL = "granite-stand-in"
 CACHED = 4  # the cached prompt tokens that the stand-in endpoints report on every model reply of the six rows
 END_TASK = react_tool_adapter.agent_name("finish")  # the name under which the agents see the task tool finish

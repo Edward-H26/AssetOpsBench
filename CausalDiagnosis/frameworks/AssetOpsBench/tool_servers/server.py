@@ -159,10 +159,13 @@ class EpisodeServer:
         return types.CallToolResult(content=[types.TextContent(type="text", text=reply.text)], isError=reply.is_error)
 
 
-def build_server(state_path, server, store, service=None):
+def build_server(state_path, server, store, service=None, guided=None):
     """The low level MCP server of one AssetOpsBench server behind the meter. The tools and their schemas are
     AssetOpsBench's own and the layer checks the arguments as AssetOpsBench does, so the server validates nothing itself.
-    service is the service loop of a server process (ServiceLoop), None in a caller's own process."""
+    service is the service loop of a server process (ServiceLoop), None in a caller's own process. guided=False turns the
+    guide tools off (guide_tools.enabled) where the launcher says so."""
+    if guided is not None:
+        os.environ["CD_GUIDED_NO_MCP"] = "1" if guided else "0"
     served = EpisodeServer(state_path, server, store, service=service)
     app = Server(server)
     app.list_tools()(served.list_tools)
@@ -175,11 +178,9 @@ def main(state_path, server, store, started=None, guided=None):
     and the ready line goes out immediately before the stdio loop (CausalDiagnosis/mcp_servers/utils/ready_line.py). started is the launcher's stamp."""
     import anyio
 
-    if guided is not None:  # the run's switch of the guide tools (guide_tools.enabled), passed by the launcher
-        os.environ["CD_GUIDED_NO_MCP"] = "1" if guided else "0"
 
     service = ServiceLoop()
-    app = build_server(state_path, server, store, service=service)
+    app = build_server(state_path, server, store, service=service, guided=guided)
     ready.announce(Path(state_path).parent, server, started)
 
     async def serve():

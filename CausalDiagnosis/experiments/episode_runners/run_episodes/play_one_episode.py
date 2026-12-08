@@ -303,6 +303,7 @@ class EpisodeRunner:
             async def finish():
                 # the meter holds a lock of the loop it runs on, so it is built and awaited inside one loop
                 meter = self.episode_store(ep_dir).meter(wall_clock=lambda: stamp, monotonic_clock=lambda: monotonic)
+                meter.harness = True  # the harness ends the episode whatever the rules of the row ask of the agent
                 return await meter.call(self.surface.harness_server, "finish", {"summary": answer})
             reply = asyncio.run(finish())
             refusal = reply.text if reply.is_error else None
