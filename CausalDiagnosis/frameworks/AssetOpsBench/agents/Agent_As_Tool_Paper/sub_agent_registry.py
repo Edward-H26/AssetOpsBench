@@ -218,6 +218,10 @@ def _task_description(names):
     and on the level without the CausalDiagnosis MCP it names the profile, the diagnosis and the end of the task alone."""
     text = ("The TaskAgent works on the task itself. It reads the asset profile with the rules of the task, records a diagnosis of the asset"
             + (" or a declaration that the evidence is insufficient" if DECLARATION_TOOL in names else "") + ", and ends the task.")
+    if "explain_situation" in names:
+        text += (" It explains the situation in plain words with explain_situation (the goal, what is done, the next step and the "
+                 "readings with the parts they point to) and gives worked examples of every condition level with get_worked_examples; "
+                 "ask it for both after the telemetry is read and before the diagnosis.")
     also = (["Where the task has a clock it also reads the clock and waits for notifications"] if all(t in names for t in CLOCK_TOOLS) else [])         + (["where repair rules hold it looks up the repair manual"] if MANUAL_TOOL in names else [])
     if also:
         sentence = ", and ".join(also)

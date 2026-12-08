@@ -36,6 +36,7 @@ import servers.iot.main as iot_server
 import servers.wo.main as wo_server
 from CausalDiagnosis.mcp_servers.utils import profile_levels, response_levels, transcript
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import aob_tool_contract as layer_contract, episode_start_and_replay as rows
+from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import guide_tools as guide
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.aob_tool_contract import AOB_SERVERS, TASK_SERVER, WORK_TYPE_MODES, history_order_id
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.in_memory_couchdb import SOURCE_AGENTS, SOURCE_TRIGGERS
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import EpisodeConfig
@@ -189,7 +190,7 @@ class Meter:
         which the two time tools join where the real-time clock lists them and the repair manual where the repair rules run
         on a clock."""
         if server == TASK_SERVER:
-            return self.config.task_tools
+            return self.config.task_tools + (guide.GUIDE_TOOLS if guide.guided(self.config) else ())
         return TOOLS.get(server, ())
 
     async def listed_tools(self, server):
@@ -201,6 +202,8 @@ class Meter:
         app = (build_rig_server(DEFINITIONS_ONLY, self.config.asset_id, record=False, config=self.config.episode) if server == TASK_SERVER
                else SERVERS[server].mcp)
         listed = [_with_levels(t) if server == TASK_SERVER and t.name == PROFILE_TOOL else t for t in await app.list_tools() if t.name in self.tools_of(server)]
+        if server == TASK_SERVER and guide.guided(self.config):
+            listed += guide.tool_definitions(get_profile(self.config.asset_id).text["short_noun"])
         if server == "iot":
             return [_with_site(_with_record_span(t, self.config), self.config) for t in listed]
         return [_with_site_id(t, self.config) for t in listed] if server == "wo" else listed
@@ -260,6 +263,8 @@ class Meter:
             # a tool the row does not list is a refused call of the engine, which counts it as a step as the briefing says
             envelope, refusal = await self._step(session, {"type": UNLISTED_ACTION, "server": server, "tool": tool})
             return self._close(session, server, tool, arguments, before, envelope, None, 0, {}, refusal)
+        if server == TASK_SERVER and tool in guide.GUIDE_TOOLS:
+            return await self._guide(session, tool, arguments, before)
         if server == TASK_SERVER:
             return await self._task(session, tool, arguments, before)
         if tool in READS:
@@ -370,6 +375,10 @@ class Meter:
         action = action_of(tool, arguments, engine.config.components)
         if isinstance(action.get("evidence_ids"), list):
             action["evidence_ids"] = rewrite_evidence(action["evidence_ids"], _observations(engine), self.config)
+        rule = self._guide_rule(engine, tool, action)
+        if rule is not None:
+            envelope, refusal = await self._step(session, {"type": "aob_read", "server": TASK_SERVER, "tool": tool})
+            return self._close(session, TASK_SERVER, tool, arguments, before, envelope, None, 0, {}, refusal or rule)
         envelope, refusal = await self._step(session, action)
         if refusal:
             return self._close(session, TASK_SERVER, tool, arguments, before, envelope, None, 0, {}, refusal)
@@ -383,6 +392,33 @@ class Meter:
             reply = Reply(json.dumps(result, indent=2, ensure_ascii=False))
         written = layer_contract.entries(TASK_SERVER)[tool]["class"] == "write"
         return self._close(session, TASK_SERVER, tool, arguments, before, envelope, reply, 0, result if written else _count_summary(reply))
+
+    def _guide_rule(self, engine, tool, action):
+        """The refusal of a guided row's rule for a task call, or None (guide_tools): a diagnosis or a declaration that cites no
+        reading the agent read, and a finish before any diagnosis or declaration. A call the engine refuses anyway, after the
+        lock or with arguments of the wrong form, is left to the engine."""
+        if not guide.guided(self.config) or engine.diagnosed or engine.declared:
+            return None
+        if tool in ("submit_diagnosis", "declare_insufficient_evidence") and isinstance(action.get("evidence_ids"), list):
+            if not guide.cites_a_reading(action["evidence_ids"]):
+                return guide.evidence_refusal(_observations(engine), self.config)
+        if tool == "finish":
+            return guide.FINISH_REFUSAL
+        return None
+
+    async def _guide(self, session, tool, arguments, before):
+        """A guide tool: a free read of the engine, which counts toward the step cap, answered from what the episode released and
+        the development conditions of the asset (guide_tools)."""
+        envelope, refusal = await self._step(session, {"type": "aob_read", "server": TASK_SERVER, "tool": tool})
+        if refusal:
+            return self._close(session, TASK_SERVER, tool, arguments, before, envelope, None, 0, {}, refusal)
+        engine = session.engine
+        if tool == guide.SITUATION_TOOL:
+            answer = guide.situation(engine, self.config, _observations(engine))
+        else:
+            answer = guide.worked_examples(engine, self.config)
+        reply = Reply(guide.reply_text(answer))
+        return self._close(session, TASK_SERVER, tool, arguments, before, envelope, reply, 0, _count_summary(reply))
 
     @staticmethod
     def _profile(session, view, response_format):

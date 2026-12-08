@@ -13,6 +13,7 @@ repair manual, the failure modes and the examples of the CausalDiagnosis MCP are
 probabilities, recovery and recovery posterior illustrative), and every check above holds for them too. A number that an example
 derives from another example or from the asset follows from them as the MCP or the asset derives it, on a run with the
 CausalDiagnosis MCP and among the made-up examples."""
+from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import guide_tools as guide
 from CausalDiagnosis.utils.paths import PACKAGE
 import ast
 import asyncio
@@ -215,6 +216,12 @@ async def test_every_task_tool_example_shows_only_keys_of_the_task_servers_answe
     reply = await meter.call(TASK_SERVER, "declare_insufficient_evidence", {"sensor_group": group, "cycles": 1, "evidence_ids": ""})
     assert not reply.is_error, reply.text
     answers["declare_insufficient_evidence"] = harness.body(reply)
+    # the guide tools, which only a row without the CausalDiagnosis MCP lists (guide_tools)
+    meter, engine, *_ = harness.memory_engine_episode(world, "repair_rules", diagnostics_server=False)
+    for tool in guide.GUIDE_TOOLS:
+        reply = await meter.call(TASK_SERVER, tool, {})
+        assert not reply.is_error, reply.text
+        answers[tool] = harness.body(reply)
     task = dict(zip(examples.TASK_TOOLS, port_examples(rig_start)["TASK_TOOLS"]))  # the diagnosis example as written for the rig's example start
     assert {SERVER_NAME.get(name, name) for name in task} == set(answers)
     for name, example in task.items():

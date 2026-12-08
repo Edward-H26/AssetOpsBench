@@ -670,6 +670,22 @@ Observation 1: {"separating_test": {"sensor_group": "tier2", "cycles": 2}, "evid
 Thought 2: The declaration is recorded.
 Action 2: Finish
 Action Input 2: The evidence is declared insufficient, naming 2 cycles of tier2, with the evidence obs/2025-04-02T00:15:00/Supply Temperature.""",
+    'explain_situation': """Question: explain the situation and the next step
+Thought 1: I need the situation in plain words before I decide.
+Action 1: explain_situation
+Action Input 1: {}
+Observation 1: {"goal": "Find the condition level of each part (compressor, condenser, evaporator, fan) ...", "done": {"telemetry_rows_read": 5, "diagnosis": null}, "next_step": "Compare your readings with get_worked_examples, then call submit_diagnosis with one level per part from its list of levels and evidence_ids from evidence_ids_you_can_cite.", "parts": {"compressor": {"levels": [0, 1], "healthy_level": 0, "read_channels_out_of_range": ["Supply Temperature"], "closest_typical_level": 1}}, "evidence_ids_you_can_cite": ["obs/2025-04-02T00:30:00/Supply Temperature"]}
+Thought 2: I now have the situation and the next step.
+Action 2: Finish
+Action Input 2: Five telemetry rows are read and no diagnosis is recorded. Supply Temperature is out of its normal range and points to the compressor, whose closest typical level is 1 against a healthy level of 0. The next step is to compare the readings with get_worked_examples and submit the diagnosis citing obs/2025-04-02T00:30:00/Supply Temperature.""",
+    'get_worked_examples': """Question: show the worked examples of the condition levels
+Thought 1: I need the typical reading of each level to judge my readings.
+Action 1: get_worked_examples
+Action Input 1: {}
+Observation 1: {"healthy_levels": {"compressor": 0}, "typical_reading_by_level": {"compressor": {"0": {"Supply Temperature": 6.1}, "1": {"Supply Temperature": 8.4}}}, "solved_cases": [{"readings_mean_of_5_rows": {"Supply Temperature": 8.3}, "correct_diagnosis": {"compressor": 1, "condenser": 0, "evaporator": 0, "fan": 0}, "work_orders_that_restored_it": ["CHL-A100_compressor"]}]}
+Thought 2: I now have the typical readings.
+Action 2: Finish
+Action Input 2: The compressor reads a Supply Temperature of about 6.1 at its healthy level 0 and about 8.4 at level 1. A solved case with Supply Temperature 8.3 was compressor 1 with the other parts healthy, restored by one work order on CHL-A100_compressor.""",
     'end_episode': """Question: end the task with the summary inspection complete
 Thought 1: I need to end the task with the summary the question gives.
 Action 1: end_episode
