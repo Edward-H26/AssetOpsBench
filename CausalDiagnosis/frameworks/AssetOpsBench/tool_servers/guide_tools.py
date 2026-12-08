@@ -24,6 +24,8 @@ import json
 import os
 import statistics
 
+import numpy as np
+
 from mcp.types import Tool, ToolAnnotations
 
 from CausalDiagnosis.datasets.dataset_loader.evidence_source import band_field
@@ -70,6 +72,9 @@ def tool_definitions(noun="rig"):
 
 # ----- the development data -----
 
+LDA_RIDGE = 1e-6  # chosen by five-fold cross-validation over the development conditions alone
+
+
 class Library:
     """What the guide tools show of an asset, from its development conditions alone: the typical reading of every level of
     every part on the channels that indicate the part, and the worked cases."""
@@ -96,6 +101,7 @@ class Library:
         self.points_to = {s: list(indicates.get(s, ())) for s in self.channels}
         self.levels = {c: list(profile.levels[c]) for c in self.components}
         self.healthy = {c: profile.healthy[c] for c in self.components}
+        self._fit_classifier(rows)
         self.typical = {}  # (component, level) -> {channel: median of the plain statistic}
         for i, c in enumerate(self.components):
             for level in self.levels[c]:
@@ -103,18 +109,42 @@ class Library:
                 if chosen:
                     self.typical[(c, level)] = {s: statistics.median(r[self.fields[s]] for r in chosen) for s in self.indicating[c]}
 
-    def closest_level(self, component, means):
-        """The level of the part whose typical reading is closest to the read means on the channels that indicate the part and
-        were read, with the channels compared; None where none of them was read."""
-        read = [s for s in self.indicating[component] if self.fields[s] in means]
+    def _fit_classifier(self, rows):
+        """One linear discriminant per part over every served statistic of every channel: the mean of each level and the pooled
+        covariance within the levels, on the standardized readings of the development conditions (LDA_RIDGE keeps it invertible)."""
+        first = next(iter(rows.values()))[0]
+        self.all_fields = sorted(f for f, v in first.items() if isinstance(v, (int, float)))
+        keys = [k for k, rs in rows.items() for _ in rs]
+        X = np.array([[r[f] for f in self.all_fields] for rs in rows.values() for r in rs], dtype=float)
+        self._mu, self._sd = X.mean(0), X.std(0) + 1e-9
+        Z = (X - self._mu) / self._sd
+        self._centroids, self._covariance, self._inverses = {}, {}, {}
+        for i, c in enumerate(self.components):
+            labels = np.array([k[i] for k in keys])
+            present = [level for level in self.levels_of(c) if (labels == level).any()]
+            self._centroids[c] = {level: Z[labels == level].mean(0) for level in present}
+            within = sum((Z[labels == level] - self._centroids[c][level]).T @ (Z[labels == level] - self._centroids[c][level])
+                         for level in present) / len(Z)
+            self._covariance[c] = within + LDA_RIDGE * np.eye(len(self.all_fields))
+
+    def levels_of(self, component):
+        return list(self.profile.levels[component])
+
+    def likely_level(self, component, means):
+        """The most likely level of the part from the read means (the part's discriminant on the fields that were read), with
+        the number of fields it used; None where no field was read."""
+        read = tuple(j for j, f in enumerate(self.all_fields) if f in means)
         if not read:
-            return None, []
+            return None, 0
+        key = (component, read)
+        if key not in self._inverses:
+            self._inverses[key] = np.linalg.inv(self._covariance[component][np.ix_(read, read)])
+        inverse = self._inverses[key]
+        z = (np.array([means[self.all_fields[j]] for j in read]) - self._mu[list(read)]) / self._sd[list(read)]
         def distance(level):
-            typical = self.typical.get((component, level))
-            if typical is None:
-                return float("inf")
-            return sum(((means[self.fields[s]] - typical[s]) / self.spread[self.fields[s]]) ** 2 for s in read)
-        return min(self.levels[component], key=distance), read
+            d = z - self._centroids[component][level][list(read)]
+            return float(d @ inverse @ d)
+        return min(self._centroids[component], key=distance), len(read)
 
     def cases(self):
         """Up to WORKED_CASES development conditions, the healthy one first where it is a development condition, then one with
@@ -200,6 +230,48 @@ FINISH_REFUSAL = (f"finish waits for a diagnosis or a declaration of insufficien
                   f"{SITUATION_TOOL} says what is left")
 
 
+SITUATION_REFUSAL = (f"submit_diagnosis waits for {SITUATION_TOOL} after your latest telemetry read: call it, check the "
+                     "most_likely_level and the out-of-range channels of each part against the levels you chose, then submit")
+ORDER_REFUSALS = 2  # the finishes refused for missing work orders, after which a finish ends the episode as the agent asks
+
+
+def situation_after_last_read(engine):
+    """Whether the agent called explain_situation after its latest telemetry read (the engine's read and aob_read entries)."""
+    seen = False
+    for entry in engine.log:
+        if entry.get("event") == "read":
+            seen = False
+        elif entry.get("event") == "aob_read" and entry.get("tool") == SITUATION_TOOL:
+            seen = True
+    return seen
+
+
+def ordered_components(engine):
+    """The parts a work order of the episode named, open or already closed (the engine's work_order_created entries)."""
+    return {e.get("component") for e in engine.public_events() if e.get("event") == "work_order_created"}
+
+
+def missing_orders(engine):
+    """The parts the recorded diagnosis puts below their healthy level that no work order names yet."""
+    diagnosis = _recorded_diagnosis(engine)
+    if not diagnosis:
+        return []
+    lib = library_of(engine)
+    ordered = ordered_components(engine)
+    return [c for c in lib.components if diagnosis.get(c) != lib.healthy[c] and c not in ordered]
+
+
+def orders_refusal(engine, config):
+    """The refusal of a finish whose diagnosis still lacks work orders, at most ORDER_REFUSALS times, else None."""
+    missing = missing_orders(engine)
+    refused = sum(1 for e in engine.log if e.get("event") == "aob_read" and e.get("tool") == "finish")
+    if not missing or refused >= ORDER_REFUSALS:
+        return None
+    return ("finish waits for the work orders of your diagnosis: "
+            + "; ".join(f"generate_work_order with asset_num {config.child_asset(c)}, site_id {config.site}, work_type CM" for c in missing)
+            + ". Order nothing for a healthy part, then finish.")
+
+
 # ----- the answers -----
 
 def situation(engine, config, observations):
@@ -230,16 +302,16 @@ def situation(engine, config, observations):
                 out_of_range[c].append(name)
     parts = {}
     for c in lib.components:
-        closest, compared = lib.closest_level(c, means)
+        likely, used = lib.likely_level(c, means)
         part = {"levels": lib.levels[c], "healthy_level": lib.healthy[c], "child_asset": config.child_asset(c),
                 "read_channels_out_of_range": out_of_range[c]}
-        if closest is not None:
-            part["closest_typical_level"] = closest
-            part["compared_on"] = [agent_field(lib.fields[s], plain) for s in compared]
+        if likely is not None:
+            part["most_likely_level"] = likely
         parts[c] = part
+    fields_read = sum(1 for f in lib.all_fields if f in means)
     diagnosis = _recorded_diagnosis(engine)
-    orders = [o for o in engine.public_work_orders()]
-    ordered = {o.get("component") for o in orders}
+    orders = [{"component": e.get("component"), "status": "created"} for e in engine.public_events() if e.get("event") == "work_order_created"]
+    ordered = ordered_components(engine)
     done = {"telemetry_rows_read": len({o["t"] for o in observations}), "fields_read": len(means),
             "diagnosis": diagnosis, "declared_insufficient_evidence": bool(getattr(engine, "declared", False)),
             "work_orders": [{"component": o.get("component"), "status": o.get("status")} for o in orders],
@@ -249,9 +321,10 @@ def situation(engine, config, observations):
                      "healthy level and on no other part, then finish."),
             "done": done, "next_step": _next_step(lib, means, diagnosis, ordered, engine, config),
             "read_channels": channels, "parts": parts,
-            "how_to_read_this": ("closest_typical_level compares your readings with the typical reading of each level of the part in past "
-                                 f"recorded conditions ({EXAMPLES_TOOL} shows them). It is a hint, not a verdict: the valve, pump and "
-                                 "accumulator share channels, so check the hint against the worked examples."),
+            "how_to_read_this": ("most_likely_level is the level whose past recorded conditions read most like your readings, over "
+                                 f"the {fields_read} of {len(lib.all_fields)} reading fields you have read: read every sensor of the "
+                                 "asset for the best estimate. It is right for most parts in most past conditions, least often for "
+                                 f"the accumulator; check it against the out-of-range channels and {EXAMPLES_TOOL}."),
             "evidence_ids_you_can_cite": citable(observations, config)}
 
 

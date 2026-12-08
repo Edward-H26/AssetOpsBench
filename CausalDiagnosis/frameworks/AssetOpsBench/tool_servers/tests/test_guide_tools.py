@@ -64,7 +64,7 @@ async def test_after_a_read_the_situation_names_the_readings_and_its_identifiers
     assert answer["done"]["telemetry_rows_read"] == len(rows) and answer["done"]["diagnosis"] is None
     assert "submit_diagnosis" in answer["next_step"]
     for part in answer["parts"].values():
-        assert part["closest_typical_level"] in part["levels"]
+        assert part["most_likely_level"] in part["levels"]
     cited = answer["evidence_ids_you_can_cite"]
     assert cited
     reply = await meter.call(TASK_SERVER, "submit_diagnosis", {**HEALTHY, "evidence_ids": ",".join(cited[:2])})
@@ -126,4 +126,37 @@ async def test_the_harness_finish_is_never_refused(world):
     meter, engine, *_ = guided(world)
     meter.harness = True
     reply = await meter.call(TASK_SERVER, "finish", {"summary": "the runner left it open"})
+    assert not reply.is_error, reply.text
+
+
+async def _diagnosed_with_a_cooler_fault(meter, engine, store):
+    await read_prehistory(meter, store)
+    cited = body(await meter.call(TASK_SERVER, guide.SITUATION_TOOL, {}))["evidence_ids_you_can_cite"]
+    await read_prehistory(meter, store)  # a newer read: the diagnosis waits for the situation again
+    reply = await meter.call(TASK_SERVER, "submit_diagnosis", {**HEALTHY, "cooler": 3, "evidence_ids": cited[0]})
+    assert reply.is_error and guide.SITUATION_TOOL in reply.text and not engine.diagnosed
+    await meter.call(TASK_SERVER, guide.SITUATION_TOOL, {})
+    reply = await meter.call(TASK_SERVER, "submit_diagnosis", {**HEALTHY, "cooler": 3, "evidence_ids": cited[0]})
+    assert not reply.is_error, reply.text
+
+
+async def test_a_diagnosis_waits_for_the_situation_and_finish_waits_for_its_orders_twice_at_most(world):
+    meter, engine, store, sessions = guided(world)
+    await _diagnosed_with_a_cooler_fault(meter, engine, store)
+    for _ in range(guide.ORDER_REFUSALS):
+        reply = await meter.call(TASK_SERVER, "finish", {"summary": "done"})
+        assert reply.is_error and "hyd_1_cooler" in reply.text and not engine.done
+    reply = await meter.call(TASK_SERVER, "finish", {"summary": "done"})
+    assert not reply.is_error, reply.text
+    assert engine.done
+
+
+async def test_finish_follows_the_orders_of_the_diagnosis_at_once(world):
+    meter, engine, store, sessions = guided(world)
+    await _diagnosed_with_a_cooler_fault(meter, engine, store)
+    with bound(store, NAMES):
+        reply = await meter.call("wo", "generate_work_order", {"description": "replace the cooler", "asset_num": "hyd_1_cooler", "site_id": "MAIN"})
+    assert not reply.is_error, reply.text
+    assert guide.missing_orders(engine) == []
+    reply = await meter.call(TASK_SERVER, "finish", {"summary": "done"})
     assert not reply.is_error, reply.text
