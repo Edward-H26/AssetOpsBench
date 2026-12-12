@@ -1,12 +1,15 @@
 import json
 from collections import Counter
 from statistics import median
+from pathlib import Path
 from CausalDiagnosis.utils.csv_rows import as_bool, as_float
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment import verifier  # the verifier's reading of the log, which the time to repair in declared cycles shares
 from CausalDiagnosis.evaluation.metrics import mcp_metrics
 from CausalDiagnosis.experiments.table_definitions.experiment_tables import AS_RELEASED, HEALTHY_CONTROL_PRESET, HEALTHY_CONTROL_ROWS, HYPOTHESIS_MEASURES, TRAINING_PRESET, row_label
 from CausalDiagnosis.evaluation.metrics.table_statistics import rounded as _r  # the one rounding rule of a table cell, which mcp_metrics shares
-from . import episode_files, cell_statistics, declaration_cells, family_correction, episode_selection, episode_fields, training_tables
+from CausalDiagnosis.evaluation.metrics import table_statistics  # the paired bootstrap of the flag of SERVICE_CUTS
+from CausalDiagnosis.utils.json_files import read_json
+from . import episode_files, cell_statistics, declaration_cells, family_correction, episode_selection, episode_fields, training_tables, service_events
 
 
 # the strata of STRATA.csv: the separable starts under the reference policy's separability and under E18 beside the inseparable
@@ -17,6 +20,9 @@ EFFICIENCY_METRICS = ("tool_invocations", "wall_s")
 # included, per episode that passes, and the share of the input tokens that the server reported as cached
 EFFICIENCY_RATIOS = {"tokens_per_solved": ("tokens", "pass"), "seconds_per_solved": ("wall_s", "pass"),
                      "cached_share": ("cached_tokens", "input_tokens")}
+# the column of scores.csv that is one for an episode cut at the wall limit, which EFFICIENCY sums beside the ratios: a call without
+# a reply adds no tokens, so the tokens of a row with cut episodes are a lower bound
+EFFICIENCY_CUTS = "wall_limit"
 FAILURE_END = "failure"  # the end reason of an episode that a failure of the failure card ended
 # the steps of FUNNEL, each the share of the episodes of a row that reached it, and the counters of the harness from the columns it writes
 FUNNEL_STEPS = ("diagnosis_accepted", "faulty_set_right", "diagnosis_all_correct", "orders_on_every_faulty", "no_order_on_healthy", "finished")
@@ -99,6 +105,179 @@ def table_funnel(episodes, ctx):
     episode is never a failure."""
     return [cell_statistics.trace(ctx, {**dict(zip(episode_selection.CONDITION, condition)), "n": len(eps), "status": cell_statistics.row_status(eps, ctx), **cell_statistics.completeness(eps, ctx), **funnel_row(eps)}, eps)
             for condition, eps in cell_statistics.groups(episode_selection.agent_episodes(episodes, every_clock_mode=True), *episode_selection.CONDITION).items()]
+
+
+# the columns of SERVICE_CUTS after the counts of the counting rule: the share of the episodes cut by the model service with its
+# interval and their count, the unclassed episodes, the count of every class of service_events.py beside the exposures of its unit,
+# the queue times of the answered requests from the request file of each run, the runs in flight of its runs, and the flag with the
+# one comparison that decides it
+SERVICE_CUT = "service_cut"
+SERVICE_CUT_MARK = "service_cut_mark"  # the key under which a comparison hands cell_statistics.matched the mark of an episode
+SERVICE_CUT_EXPOSURES = ("model_request_attempts", "model_calls", "episode_attempts")
+SERVICE_CUT_QUEUE = ("requests_with_queue", "requests_without_file", "requests_without_line", "queue_s_sum", "queue_s_median", "queue_s_max")
+SERVICE_CUT_COMPARISON = ("compared_rows", "compared_design", "service_cut_diff", "service_cut_diff_low", "service_cut_diff_high", "pairs", "clusters")
+SERVICE_CUT_COLUMNS = (SERVICE_CUT, f"{SERVICE_CUT}_low", f"{SERVICE_CUT}_high", f"{SERVICE_CUT}_k", "unclassed_episodes",
+                       *service_events.CLASS_NAMES, *SERVICE_CUT_EXPOSURES, *SERVICE_CUT_QUEUE, "runs_in_flight",
+                       *SERVICE_CUT_COMPARISON, "service_cut_flag")
+FLAGGED, NOT_JUDGED = "flagged", "not judged"
+
+
+def service_cut_facts(episode, flagged):
+    """The facts of one episode for SERVICE_CUTS: the events of every class summed over its attempts, the one set aside among them
+    (episode_files.attempt_records), each None when a record that it needs is missing in every attempt; its mark, 1 when an attempt
+    holds an event of a class of flagged, the registered set, 0 when every attempt is classed on that set and holds none, and None
+    otherwise, unclassed; the exposures of the units of the classes; and the places of its answered generation calls as
+    (attempt, call), the call counted among the generation calls of its attempt, which the request file of the run names."""
+    attempts = episode_files.attempt_records(episode)
+    per = [service_events.events(a["calls"], a["failed_lines"], a["harness_part"]) for a in attempts]
+    summed = {name: (None if all(p[name] is None for p in per) else sum(p[name] or 0 for p in per)) if per else None
+              for name in service_events.CLASS_NAMES}
+    if any((p[name] or 0) > 0 for p in per for name in flagged):
+        mark = 1
+    elif per and all(p[name] is not None for p in per for name in flagged):
+        mark = 0
+    else:
+        mark = None
+    answered, calls_n, requests = [], 0, 0
+    for a in attempts:
+        generation = [call for call in a["calls"] or [] if call.get("kind") != service_events.TOKEN_COUNT]
+        calls_n += len(a["calls"] or [])
+        requests += len(a["failed_lines"])
+        for place, call in enumerate(generation):
+            if not call.get("error"):
+                answered.append((a["attempt"], place))
+                requests += 1
+    return {"events": summed, "mark": mark, "model_request_attempts": requests, "model_calls": calls_n, "episode_attempts": len(attempts),
+            "answered": answered}
+
+
+def _queue_cells(episodes, facts):
+    """The queue columns of a row: its answered generation calls with a queue time in the request file of their run, those without
+    one because the run folder holds no request file and those without one although it does, and the sum, the median and the
+    largest of the queue seconds that it holds. A request without a queue time is counted and never read as zero."""
+    files, seconds, without_file, without_line = {}, [], 0, 0
+    for e, f in zip(episodes, facts):
+        run_dir = e.get("run_dir")
+        if run_dir not in files:
+            rows = episode_files.engine_requests(run_dir) if run_dir is not None else []
+            exists = run_dir is not None and (Path(run_dir) / episode_files.REQUESTS_FILE).is_file()
+            files[run_dir] = (exists, {tuple(row.get(key) for key in episode_files.REQUEST_KEYS): as_float(row.get(episode_files.REQUEST_QUEUE))
+                                       for row in rows})
+        exists, queue = files[run_dir]
+        name = Path(e["episode_dir"]).name if e.get("episode_dir") is not None else None
+        for attempt, place in f["answered"]:
+            found = queue.get((name, str(attempt), str(place)))
+            if not exists:
+                without_file += 1
+            elif found is None:
+                without_line += 1
+            else:
+                seconds.append(found)
+    return {"requests_with_queue": len(seconds), "requests_without_file": without_file, "requests_without_line": without_line,
+            "queue_s_sum": _r(sum(seconds)) if seconds else "", "queue_s_median": _r(median(seconds)) if seconds else "",
+            "queue_s_max": _r(max(seconds)) if seconds else ""}
+
+
+def _runs_in_flight(episodes):
+    """The values of runs_in_flight of the runs of the episodes of a row, from their run.json, as a JSON list in sorted order."""
+    values = {read_json(Path(run_dir) / "run.json", {}).get("runs_in_flight") for run_dir in {e.get("run_dir") for e in episodes} if run_dir is not None}
+    return json.dumps(sorted(values, key=str)) if values else ""
+
+
+def service_cut_row(episodes, ctx):
+    """The cells of one row of SERVICE_CUTS over its episodes, without the flag: the share of the classed episodes that are cut by
+    the model service, an episode cut when any of its attempts holds an event of the registered classes (registered_of, key
+    descriptive.service_cuts.classes), with the interval of every proportion of the tables, the unclassed episodes left out of it
+    and counted, the counts of every class beside the exposures of their units, the queue columns and the runs in flight. Returns
+    (cells, marks), marks being the mark of each episode in its order."""
+    flagged = cell_statistics.registered_of(ctx)["descriptive"]["service_cuts"]["classes"]
+    facts = [service_cut_facts(e, flagged) for e in episodes]
+    classed = [(e, f["mark"]) for e, f in zip(episodes, facts) if f["mark"] is not None]
+    row = {SERVICE_CUT: "", f"{SERVICE_CUT}_low": "", f"{SERVICE_CUT}_high": "", f"{SERVICE_CUT}_se": ""}
+    if classed:
+        boot = cell_statistics.proportion_cells([float(mark) for _, mark in classed], [cell_statistics.cluster_of(e) for e, _ in classed], ctx)
+        row.update(cell_statistics.interval_cells(SERVICE_CUT, boot, ctx, estimate="proportion"))
+    row[f"{SERVICE_CUT}_k"] = sum(mark for _, mark in classed)
+    row["unclassed_episodes"] = len(episodes) - len(classed)
+    for name in service_events.CLASS_NAMES:
+        counted = [f["events"][name] for f in facts if f["events"][name] is not None]
+        row[name] = sum(counted) if counted else ""
+    for name in SERVICE_CUT_EXPOSURES:
+        row[name] = sum(f[name] for f in facts)
+    row.update(_queue_cells(episodes, facts))
+    row["runs_in_flight"] = _runs_in_flight(episodes)
+    return row, [f["mark"] for f in facts]
+
+
+def _design(episode_or_row):
+    return "/".join(str(episode_or_row.get(field, "")) for field in episode_selection.AGENT_KEY)
+
+
+def service_cut_comparison(row_episodes, other_episodes, ctx):
+    """The cells of the comparison of a row with another row of its group, from (episode, mark) of each: the pairs of
+    cell_statistics.matched on the episodes that carry a mark, with episode_selection.AGENT_KEY left out of the key, so that a pair is
+    one start of the configuration; the difference of the marks of the row less those of the other row over the pairs, with the
+    percentile interval of table_statistics.paired_cluster_bootstrap over the clusters of the pairs, emptied under the cluster floor
+    (cell_statistics.interval_cells); and the counts of the pairs and of their clusters. No test is run."""
+    def marked(pairs):
+        return [{**e, SERVICE_CUT_MARK: "" if mark is None else float(mark)} for e, mark in pairs]
+
+    pairs = cell_statistics.matched(marked(row_episodes), marked(other_episodes), episode_selection.AGENT_KEY, SERVICE_CUT_MARK)
+    if not pairs:
+        return {"service_cut_diff": "", "service_cut_diff_low": "", "service_cut_diff_high": "", "service_cut_diff_se": "", "pairs": 0, "clusters": 0}
+    row_marks = [cell_statistics.value(a, SERVICE_CUT_MARK) for a, _ in pairs]
+    other_marks = [cell_statistics.value(b, SERVICE_CUT_MARK) for _, b in pairs]
+    boot = table_statistics.paired_cluster_bootstrap(row_marks, other_marks, [cell_statistics.cluster_of(a) for a, _ in pairs], ctx["resamples"], ctx["seed"])
+    return {**cell_statistics.interval_cells("service_cut_diff", boot, ctx, estimate="difference"), "pairs": boot["episodes"], "clusters": boot["clusters"]}
+
+
+def service_cut_flag(comparisons):
+    """(printed, flag) of a row from its comparisons [(design of the other row, cells)]: the comparison that decides the cell, the
+    first of a comparison without a pair, then one that prints no interval, then the one with the smallest lower bound, among equals
+    the first by the design of the other row; and the cell of the flag, flagged when the printed comparison holds a lower bound above
+    zero, which is every comparison holding one above zero, else empty, or not judged with its reason when the group has one row or
+    the printed comparison holds no lower bound. printed is None for a group of one row."""
+    if not comparisons:
+        return None, f"{NOT_JUDGED}: the group has one row"
+
+    def order(item):
+        design, cells = item
+        if not cells["pairs"]:
+            return (0, 0.0, design)
+        if cells["service_cut_diff_low"] == "":
+            return (1, 0.0, design)
+        return (2, float(cells["service_cut_diff_low"]), design)
+
+    printed = min(comparisons, key=order)
+    low = printed[1]["service_cut_diff_low"]
+    if low == "":
+        return printed, f"{NOT_JUDGED}: the comparison with {printed[0]} holds no lower bound"
+    return printed, FLAGGED if float(low) > 0 else ""
+
+
+def table_service_cuts(episodes, ctx):
+    """SERVICE_CUTS: one row per condition of the agents tables, the rows of FUNNEL, with the share of the episodes cut by the model
+    service and its interval, the counts of the classes beside their exposures, the queue times of the answered requests, the runs in
+    flight, and the flag of the registered rule (descriptive.service_cuts): a design is flagged when the paired difference of its share
+    against each other design of its configuration, paired by start, has a percentile bootstrap lower bound above zero. A row that is
+    incomplete or refused enters its comparisons with no episode, so no row of its group is judged. No test."""
+    rows, marks = [], []
+    for condition, eps in cell_statistics.groups(episode_selection.agent_episodes(episodes, every_clock_mode=True), *episode_selection.CONDITION).items():
+        row = {**dict(zip(episode_selection.CONDITION, condition)), "n": len(eps), "status": cell_statistics.row_status(eps, ctx), **cell_statistics.completeness(eps, ctx)}
+        cells, marked = service_cut_row(eps, ctx)
+        row.update(cells)
+        rows.append(cell_statistics.trace(ctx, row, eps))
+        marks.append([] if row["status"] else list(zip(eps, marked)))
+    configuration = [field for field in episode_selection.CONDITION if field not in episode_selection.AGENT_KEY]
+    for i, row in enumerate(rows):
+        others = [j for j, other in enumerate(rows) if j != i and all(other.get(f) == row.get(f) for f in configuration)]
+        comparisons = sorted(((_design(rows[j]), service_cut_comparison(marks[i], marks[j], ctx)) for j in others), key=lambda item: item[0])
+        printed, flag = service_cut_flag(comparisons)
+        row["compared_rows"] = len(comparisons)
+        row["compared_design"] = printed[0] if printed else ""
+        row.update({key: (printed[1][key] if printed else "") for key in ("service_cut_diff", "service_cut_diff_low", "service_cut_diff_high", "service_cut_diff_se", "pairs", "clusters")})
+        row["service_cut_flag"] = flag
+    return rows
 
 
 # the classes of FAILURES: the taxonomy of the verifier in its order, then none, the class of a success and of a failure that no class describes
@@ -299,9 +478,10 @@ def table_efficiency(episodes, ctx):
     """One row per CONDITION of the six rows and fault count of the start, the metrics of Table 3 of AssetOpsBench with the
     single-fault and two-fault starts in the place of its single-agent and multi-agent tasks: the steps (tool_invocations) and
     the runtime per episode (wall_s, the wall clock around the agent, which stops before the verifier and the judge), each
-    with a bootstrap interval clustered by block and the standard deviation over episodes, and the ratios of EFFICIENCY_RATIOS,
-    each with such an interval and its number of episodes. A count without episodes keeps its row with empty cells, as a
-    stratum does."""
+    with a bootstrap interval clustered by block and the standard deviation over episodes, the ratios of EFFICIENCY_RATIOS,
+    each with such an interval, its number of episodes and the resamples that had a value (ratio_of_sums), and the number of
+    episodes cut at the wall limit (EFFICIENCY_CUTS), beside which the tokens of the row are a lower bound. A count without episodes
+    keeps its row with empty cells, as a stratum does."""
     rows = []
     for condition, eps in cell_statistics.groups(episode_selection.agent_episodes(episodes, every_clock_mode=True), *episode_selection.CONDITION).items():
         for faults, count in episode_selection.FAULT_COUNTS.items():
@@ -310,7 +490,8 @@ def table_efficiency(episodes, ctx):
             for m in EFFICIENCY_METRICS:
                 row.update({**cell_statistics.summary(inside, m, ctx), **cell_statistics.spread(inside, m)})
             for name, (numerator, denominator) in EFFICIENCY_RATIOS.items():
-                row.update(cell_statistics.ratio_of_sums(inside, numerator, denominator, name, ctx))
+                row.update(cell_statistics.ratio_of_sums(inside, numerator, denominator, name, ctx, with_resamples=True))
+            row[EFFICIENCY_CUTS] = int(sum(as_float(e.get(EFFICIENCY_CUTS)) or 0 for e in inside))
             rows.append(cell_statistics.trace(ctx, row, inside))
     return rows
 

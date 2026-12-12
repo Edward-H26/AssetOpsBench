@@ -36,7 +36,7 @@ from CausalDiagnosis.environment.Causal_Diagnosis_Environment import tool_contra
 from CausalDiagnosis.mcp_servers.utils import transcript
 from CausalDiagnosis.utils.public_rules.visits import keeps_run
 from CausalDiagnosis.utils import frameworks
-from CausalDiagnosis.evaluation.metrics.table_statistics import cluster_bootstrap, ratio, rounded
+from CausalDiagnosis.evaluation.metrics.table_statistics import SPREAD_CLUSTERS, cluster_bootstrap, ratio, rounded
 
 RANK, VERIFY, SUBMIT = "rank_root_causes", "verify_outcome", "submit_diagnosis"
 ORDER_ACTION = "create_work_order"
@@ -593,12 +593,13 @@ CELLS = tuple(name for name, _, _ in STATISTICS)
 DENOMINATOR_COUNTED = frozenset(name for name, _, kind in STATISTICS if kind is RATIO and name != "readings_skill")
 
 
-def row_cells(episodes, resamples, seed, cluster_of=None, min_clusters=None):
+def row_cells(episodes, resamples, seed, cluster_of=None, min_clusters=SPREAD_CLUSTERS):
     """The cells of one row: every statistic of STATISTICS over the episodes with its 95% interval and its standard error from a
     bootstrap that resamples the clusters of the episodes, cluster_of(episode) as every table of tables_from_runs/ resamples them, the block
     of the start when it is None, and the count behind it, the summed denominator of a share, the visits, the reads or the plans it
     counts, and the items of any other statistic, the plans, the answers or the episodes. Below min_clusters clusters a cell prints its
-    estimate alone, without interval and standard error, the registered intervals.min_clusters_rule."""
+    estimate alone, without interval and standard error: SPREAD_CLUSTERS by default, below which a bootstrap has no spread, the rule of
+    every table of tables_from_runs/."""
     unit = cluster_of or (lambda e: e.get("block", ""))
     out = {}
     for name, items_of, (columns_of, statistic) in STATISTICS:

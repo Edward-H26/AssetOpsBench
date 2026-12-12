@@ -14,8 +14,6 @@ recommended action); ten of them are faults, four say a component is healthy, tw
 The tables live in the asset file CausalDiagnosis/datasets/hyd_1/asset.json, and this module serves them under their former names
 to the tests of hyd_1. The lookups over them are the asset profile's own (CausalDiagnosis/datasets/dataset_loader/profile_data.py, CausalDiagnosis/datasets/dataset_loader/profile_registry.py and CausalDiagnosis/datasets/dataset_loader/profile_validation.py), which every reader calls.
 """
-import copy
-
 from CausalDiagnosis.datasets.hyd_1 import records as hyd_1
 from CausalDiagnosis.datasets.dataset_loader.recordings import REPO
 from CausalDiagnosis.datasets.hyd_1.hyd_1_tables import SENSORS
@@ -27,9 +25,6 @@ FMEA_SOURCE = _PROFILE.knowledge["fmea_source"]
 STATISTICS = tuple(_PROFILE.statistics["recorded"])
 
 INDICATES = {channel: tuple(components) for channel, components in _PROFILE.knowledge["indicates"].items()}
-# Helwig et al. 2015, Table II: the correlation of each component's condition with its most correlated features, returned
-# as an assumption because they belong to interval features of the fixed working cycle rather than to the served summaries.
-HELWIG_CORRELATIONS = copy.deepcopy(_PROFILE.knowledge["correlations"])
 
 FAILURE_CODES = tuple(dict(entry) for entry in _PROFILE.failure_modes)
 CODES = {e["code"]: e for e in FAILURE_CODES}

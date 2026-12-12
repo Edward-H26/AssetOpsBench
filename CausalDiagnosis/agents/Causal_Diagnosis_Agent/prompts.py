@@ -12,16 +12,18 @@ are advice the board states: under the cost choice the prompt says the advice we
 diagnosis expects the candidate on top rather than the one it submits, since a plan may act below rank 1; the rank choice
 keeps the prompts whose advice names rank 1. The user turns carry the data: the question, the profile and the failure modes for the
 orientation, the rendered board for a plan, the writes and the verdicts for the closing summary. The backend takes one string,
-so a turn is the system prompt followed by the user turn.
+so a turn is the system prompt followed by the user turn. While the time reminder of the episode is on, every user turn ends with
+its line after an empty line (CausalDiagnosis.agents.utils.time_reminder), and every turn keeps its bytes otherwise.
 """
+import json
 import re
 
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.situation_board import (confirmation_text, durations_of, fmt, n_cycles, order_prices, read_prices,
                                                                           scored_combination_text, table)
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import ARMS
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.plan_schema import COMMIT_KINDS, EVIDENCE_KINDS, LARGEST_INTEGER, TOOL_OF_HANDLER
-from CausalDiagnosis.agents.Causal_Diagnosis_Agent.situation_board.board import KIND_WORDS
-from CausalDiagnosis.agents.utils import core_texts
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent.situation_board.board import KIND_WORDS, revision_offered
+from CausalDiagnosis.agents.utils import core_texts, time_reminder
 from CausalDiagnosis.agents.utils.core_texts import NOT_RUN_CLOSING, NOT_RUN_HEADING, OBJECTIVE, STOOD_CLOSING, STOOD_HEADING, STOOD_LINE
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tool_surfaces import RigSurface
 
@@ -44,6 +46,14 @@ EARLIER_TURNS_ASK = ("You are writing a summary of your own earlier planning tur
                      "remains to be done. Write no probability of your own. Return the summary as plain text, with no JSON and no plan.")
 LEFT_OUT = "The oldest entries of the board were left out of this request to make it fit, and they will not return."
 RETRY_HEADING = "### Your previous reply was not usable"
+# the section that ends a next-step request in place of the objective (next_step_turn): its heading, the two sentences that say why
+# the request differs, the line before the offered steps and the ask
+NEXT_STEP_HEADING = "### Next step"
+NEXT_STEP_WHY = ("Your last two turns made no call. So this request asks for one step and not for a plan, and every step below makes a call "
+                 "on the board as it stands.")
+NEXT_STEP_LIST = "The steps, by number:"
+NEXT_STEP_ASK = ('Return {"why": "<one line>", "step": <the number of one step above>} and nothing after it. The controller runs that step, '
+                 "and once a call is made the next request asks for a plan again.")
 # the sentence of the planning turn before the profile is read, which says that a second request follows the opening
 OPENING_TURN = "Before the profile is read this plan holds only the reads of the opening, and the next request asks for the rest. "
 PARALLEL_MARK = "<PARALLEL>"  # at the end of the read line: the batch of read steps and the schedule, empty with the switch off
@@ -67,9 +77,17 @@ RULE_SECOND_COMMITMENT = "no {commitments} that differs from the commitment that
 EVIDENCE_RANKED = "Never copy the ranking's evidence list, which the controller cites for you."
 LOOP_TAIL = ("A differential that the controller cannot parse is asked for again with the reasons, and as many requests in a row without a call as "
              "the {step_limit} allows end the episode.")
+# the delivery of the answer of a turn without a call, in the words of the briefings (environment/Causal_Diagnosis_Environment/briefing.py,
+# idle_turn_sentence): it follows the step that the last sentence of the shared LOOP states, and LOOP_TAIL closes on the end such turns bring
+IDLE_DELIVERY = ", whose answer, with its notifications, reaches you before your next request"
 
 ROLE = core_texts.ROLE.format(noun=NOUN_MARK, short_noun=NOUN_MARK)
 # the rules of the row, the one commitment and the ends of an episode, printed after ROLE
+# the one sentence of the system prompt where the profile accepts one revision of the diagnosis after a close (revision_offered), its
+# own paragraph after the prompt, so that the prompt of every other row keeps its bytes
+REVISION_SENTENCE = ("On this row one more diagnosis is accepted, once, after one of your work orders has closed: it changes only the levels "
+                     "of the components without a work order of yours, a component with a work order keeps the level it was first diagnosed "
+                     "at, and each component is scored against the condition at the cycle at which its level was last stated.")
 ROW_RULES = """The asset runs under the rules the board states: a reading has the price and the duration of its row, downtime accrues while a component is degraded where the row charges it, and a technician executes work orders after the lead time of its row, where the row sets one. Exactly one diagnosis or one declaration of insufficient evidence is allowed per episode, a work order needs a prior diagnosis or declaration, and the episode ends with finish or when a limit of its row ends it: the horizon, the step cap, the budget, the limit of wall time or a component failure, each where the row sets it."""
 # the status lines of this agent's board on the work orders (situation_board/board.py, _order_lines)
 BOARD_ORDERS = ("Where a clock runs, the status also states the open work orders on schedule with their closes and how time passes on the row, the read "
@@ -92,8 +110,8 @@ RECALL_LINE = ('- recall: args {"observations": [<first>, <last>], "series": <a 
 CHANGES_LINE = ('- summarize_changes_since: args {"cycle": <a cycle>}; no expectation. It lists the alarms and the work orders closed since '
                 "that cycle; the notifications of every answer bring them to the board as well, so plan it only to see them again in one list.")
 FINISH_STEP = CHANGES_LINE + "\n- finish: no args and no expectation; it is the last step of the plan. The controller writes the closing summary and ends the episode.\n" + RECALL_LINE
-LOOP = (core_texts.LOOP.format(plan_head=PLAN_HEAD, limits=LIMITS, short_noun=NOUN_MARK) + " " + core_texts.LOOP_STANDING + " "
-        + LOOP_TAIL.format(step_limit=STEP_LIMIT))
+LOOP = (core_texts.LOOP.format(plan_head=PLAN_HEAD, limits=LIMITS, short_noun=NOUN_MARK).removesuffix(".") + IDLE_DELIVERY + ". "
+        + core_texts.LOOP_STANDING + " " + LOOP_TAIL.format(step_limit=STEP_LIMIT))
 
 # the rule of a work order (plan/order_rule.py) as both prompts state it: the sentence of the order step and the clause of the rules, the
 # clause also in its form for a row that serves no declaration (WITHOUT_KIND)
@@ -239,11 +257,12 @@ def without_recall(text):
     return text.replace(RECALL_CLAUSE, "").replace("\n" + RECALL_LINE, "").replace(RECALL_REFUSAL, "")
 
 
-def system_prompt(plan_length, surface=None, server=True, reads="gain", parallel=True, recall=True):
+def system_prompt(plan_length, surface=None, server=True, reads="gain", parallel=True, recall=True, revision=False):
     """The system prompt for a plan length and the read choice of the run, the surface the agent runs on, which
     gives the identifiers, the tools, the noun of the asset, an example channel and the plain statistic of the served values, and
     whether the diagnostics server runs;
-    without a surface the hydraulic rig's action server. With parallel, consecutive read steps of one plan run as one batch."""
+    without a surface the hydraulic rig's action server. With parallel, consecutive read steps of one plan run as one batch. With
+    revision, where the profile accepts one revision of the diagnosis after a close, REVISION_SENTENCE closes it."""
     surface = surface or RigSurface()
     text = SYSTEM_PROMPT_WITHOUT_SERVER if not server else (
         SYSTEM_PROMPT.replace(DIAGNOSE_TOP_RANK_MARK, DIAGNOSE_TOP_RANK_V6)
@@ -256,10 +275,18 @@ def system_prompt(plan_length, surface=None, server=True, reads="gain", parallel
         text = without_recall(text)
     if plan_length is None:
         text = text.replace(COUNTED_STEPS, PAID_STEPS)
-    return (text.replace(PLAN_LENGTH_MARK, str(plan_length)).replace(OBS_FORM_MARK, surface.evidence_form)
+    text = (text.replace(PLAN_LENGTH_MARK, str(plan_length)).replace(OBS_FORM_MARK, surface.evidence_form)
             .replace(MODES_ARG_MARK, surface.failure_modes_arg).replace(TOOLS_MARK, surface.prompt_tools)
             .replace(PARALLEL_MARK, (PARALLEL_SERVER if server else PARALLEL_WITHOUT_SERVER) if parallel else "")
             .replace(NOUN_MARK, surface.noun).replace(EXAMPLE_TAG_MARK, tag).replace(STATISTIC_MARK, surface.statistic))
+    return f"{text}\n\n{REVISION_SENTENCE}" if revision else text
+
+
+def _board_system(plan_length, surface, board):
+    """The system prompt of a turn that reads the board: the run's switches as the board holds them, and the sentence of the revision
+    where the profile on the board accepts one."""
+    return system_prompt(plan_length, surface, board.server, board.read_advice, board.parallel, board.recall_offered,
+                         revision_offered(board.profile))
 
 
 def _profile_text(profile):
@@ -294,11 +321,18 @@ def _failure_modes_text(modes):
     return table(["component", "level", "code", "severity", "recommended action", "indicating channels", "identifier"], rows)
 
 
+def with_reminder(text):
+    """A user turn with the line of the time reminder at its end, after an empty line, while the reminder of the episode is on,
+    and the turn unchanged otherwise."""
+    tail = time_reminder.tail()
+    return text if tail is None else f"{text}\n\n{tail}"
+
+
 def orientation_turn(question, profile, failure_modes, plan_length, retry=None, surface=None, server=True, reads="gain",
                      parallel=True, recall=True):
     """The orientation, once the opening put the profile and the failure modes on the board: the profile and the failure modes in, a
     differential out. The model sets no prior; the differential is scored for coverage and shown on every board."""
-    text = (f"{system_prompt(plan_length, surface, server, reads, parallel, recall)}\n\n{ORIENTATION_HEADING}\n\nQuestion of the episode: {question}\n\n{_profile_text(profile)}\n\n"
+    text = (f"{system_prompt(plan_length, surface, server, reads, parallel, recall, revision_offered(profile))}\n\n{ORIENTATION_HEADING}\n\nQuestion of the episode: {question}\n\n{_profile_text(profile)}\n\n"
             f"Failure modes served by the asset:\n{_failure_modes_text(failure_modes)}\n\n"
             "No reading has been taken yet. Write the differential: for every component that could be faulty, the symptoms its failure "
             f"modes lead you to expect in the channel {(surface or RigSurface()).statistic}s (which channels would leave their normal range) and the failure mode identifiers "
@@ -306,7 +340,7 @@ def orientation_turn(question, profile, failure_modes, plan_length, retry=None, 
             "\"failure_mode_ids\": [\"fmea/<source>/<code>\", ...]}, ...]} and nothing after it.")
     if retry:
         text += f"\n\n{RETRY_HEADING}\n{retry}\nReturn the JSON object only."
-    return text
+    return with_reminder(text)
 
 
 def planning_turn(board, plan_length, retry=None, surface=None, not_run=None, stood=None):
@@ -314,7 +348,7 @@ def planning_turn(board, plan_length, retry=None, surface=None, not_run=None, st
     refused the previous plan, quoted so the model can repair it in the next turn; not_run names the steps of the previous plan
     that did not run, from its first step that the controller could not use, with the reasons; stood lists the steps of the
     previous plan that made no call, since their effect already stood, as (number, name, reason)."""
-    text = (f"{system_prompt(plan_length, surface, board.server, board.read_advice, board.parallel, board.recall_offered)}\n\n{PLANNING_HEADING}\n\n"
+    text = (f"{_board_system(plan_length, surface, board)}\n\n{PLANNING_HEADING}\n\n"
             f"Question of the episode: {board.question}\n\n{board.render()}\n\n{OBJECTIVE}"
             + (f" {OPENING_TURN.rstrip()}" if board.profile is None else ""))
     if retry:
@@ -324,14 +358,35 @@ def planning_turn(board, plan_length, retry=None, surface=None, not_run=None, st
     if stood:
         lines = "\n".join(STOOD_LINE.format(number=number, step_name=name, reason=reason) for number, name, reason in stood)
         text += f"\n\n{STOOD_HEADING}\n{lines}\n{STOOD_CLOSING}"
-    return text
+    return with_reminder(text)
+
+
+def next_step_turn(board, plan_length, offered, retry=None, surface=None, not_run=None, stood=None):
+    """The next-step request, after two turns in a row that made no counted call (controller._plan): the planning request of the same
+    board up to and including the rendered board, then, in place of the objective, one section under NEXT_STEP_HEADING. It says why the
+    request differs, carries what the last turn feeds back under the headings of a planning request without their closing sentences,
+    which ask for a plan, numbers the offered steps (plan/offered_steps.py), each in the JSON form of a plan step with the rank it
+    follows, and asks for the number of one of them."""
+    text = (f"{system_prompt(plan_length, surface, board.server, board.read_advice, board.parallel, board.recall_offered)}\n\n{PLANNING_HEADING}\n\n"
+            f"Question of the episode: {board.question}\n\n{board.render()}\n\n{NEXT_STEP_HEADING}\n{NEXT_STEP_WHY}")
+    if retry:
+        text += f"\n\n{RETRY_HEADING}\n{retry}"
+    if not_run:
+        text += f"\n\n{NOT_RUN_HEADING}\n{not_run}"
+    if stood:
+        lines = "\n".join(STOOD_LINE.format(number=number, step_name=name, reason=reason) for number, name, reason in stood)
+        text += f"\n\n{STOOD_HEADING}\n{lines}"
+    steps = "\n".join(f"{number}. {json.dumps(entry.to_json()['step'])}" + (f" (follow {entry.follow})" if entry.follow is not None else "")
+                      for number, entry in enumerate(offered, 1))
+    return f"{text}\n\n{NEXT_STEP_LIST}\n{steps}\n{NEXT_STEP_ASK}"
 
 
 def earlier_turns_turn(board, plan_length, left_out=0, surface=None):
     """The request of step 3 of the compaction: the board, from which the caller has left out the
     oldest replaceable entries when it had to, and the ask for a summary of the earlier turns; left_out says how many it left out."""
-    return (f"{system_prompt(plan_length, surface, board.server, board.read_advice, board.parallel, board.recall_offered)}\n\n{EARLIER_TURNS_HEADING}\n\n"
-            f"Question of the episode: {board.question}\n\n{board.render()}\n\n{EARLIER_TURNS_ASK}" + (f" {LEFT_OUT}" if left_out else ""))
+    return with_reminder(f"{_board_system(plan_length, surface, board)}\n\n"
+                         f"{EARLIER_TURNS_HEADING}\n\nQuestion of the episode: {board.question}\n\n{board.render()}\n\n{EARLIER_TURNS_ASK}"
+                         + (f" {LEFT_OUT}" if left_out else ""))
 
 
 def summary_turn(board, plan_length, note=None, surface=None):
@@ -364,7 +419,7 @@ def summary_turn(board, plan_length, note=None, surface=None):
         writes.append("Alarms: " + ", ".join(f"{a['channel']} from cycle {a['first_t']}" for a in board.alarms) + ".")
     status = board.limits_line()  # the board's words for each limit, also for one the manifest leaves out
     surface = surface or RigSurface()
-    text = (f"{system_prompt(plan_length, surface, board.server, board.read_advice, board.parallel, board.recall_offered)}\n\n{SUMMARY_HEADING}\n\n"
+    text = (f"{_board_system(plan_length, surface, board)}\n\n{SUMMARY_HEADING}\n\n"
             f"Question of the episode: {board.question}\n\n" + "\n".join(writes) + "\n" + status
             + ("\n" + note if note else "")
             + "\n\nWrite the closing summary of the episode in a few sentences of plain prose: the diagnosis"
@@ -372,4 +427,4 @@ def summary_turn(board, plan_length, note=None, surface=None):
               f"behind it, each work order and whether it closed, what the verification of each prediction said, and the state of the {surface.noun} "
               f"as the verdicts show it. Claim a replacement only for an order that closed, and claim a restored {surface.noun} only when the "
               "verification of the last repair supports it. Return plain text, no JSON.")
-    return text
+    return with_reminder(text)

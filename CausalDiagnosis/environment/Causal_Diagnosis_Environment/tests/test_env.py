@@ -21,7 +21,7 @@ from CausalDiagnosis.environment.Causal_Diagnosis_Environment.verifier import re
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment import tool_contract as contract
 from CausalDiagnosis.datasets.hyd_1.former_field_names import HYD1_FIELDS
 
-from CausalDiagnosis.environment.Causal_Diagnosis_Environment.tests.conftest import advance, events, faulty_components, finish, keys_of, order, read, repaired, submit_truth, summary, truth, wait
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment.tests.conftest import advance, events, faulty_components, finish, keys_of, order, read, repaired, submit_truth, summary, truth, wait, WAIT_REFUSAL
 
 ENVELOPE_KEYS = {"time", "budget_left", "steps_left", "open_work_orders", "episode_over", "notifications", "result"}
 PROFILE_KEYS = {"asset_id", "asset", "components", "levels", "healthy", "sensor_groups", "statistics", "prices", "durations", "downtime_rate",
@@ -348,8 +348,9 @@ def test_malformed_and_out_of_order_actions_are_refused_without_charge_or_state_
         ({"type": "read_sensors", "sensor_group": "tier1", "cycles": "two"}, "cycles must be a positive integer"),
         ({"type": "read_sensors", "sensor_group": "tier1", "cycles": True}, "cycles must be a positive integer"),
         ({"type": "read_sensors", "sensor_group": "tier1"}, "cycles must be a positive integer"),
-        ({"type": "wait_for_notification", "timeout": 0}, "timeout must be a positive integer, or empty for the cycles left before the horizon"),
-        ({"type": "wait_for_notification", "timeout": 2.5}, "timeout must be a positive integer, or empty for the cycles left before the horizon"),
+        ({"type": "wait_for_notification", "timeout": 0}, WAIT_REFUSAL),
+        ({"type": "wait_for_notification", "timeout": 2.5}, WAIT_REFUSAL),
+        ({"type": "wait_for_notification"}, WAIT_REFUSAL),
         ({"type": "advance_time", "cycles": 2}, "unknown action type"),  # removed, since no tool may set the time
         ({"type": "summarize_changes_since", "cycle": 1}, "cycle must be an integer between 0 and the current time"),
         ({"type": "summarize_changes_since", "cycle": -1}, "cycle must be an integer between 0 and the current time"),
@@ -632,7 +633,7 @@ def test_an_integer_argument_is_read_by_its_value_whatever_type_writes_it(make_e
     """Every integer argument of a tool is read by its value (the cycles of a read and of a declaration, the timeout of a
     wait, the cycle of a change summary, the level of every component): its decimal string, its string with a zero fraction
     and its float give the same log entry and the same answer as the integer, and True, "1e2", null and a blank string are
-    refused with the sentence of the argument, null being the empty timeout of a wait."""
+    refused with the sentence of the argument."""
     def played(action, seed=5):
         env = make_env()
         env.reset(seed)
@@ -652,7 +653,7 @@ def test_an_integer_argument_is_read_by_its_value_whatever_type_writes_it(make_e
         return {"type": "declare_insufficient_evidence", "separating_test": {"sensor_group": "tier1", "cycles": value}, "evidence_ids": []}
 
     for kind, n, reason in (("read", 2, "cycles must be a positive integer"),
-                            ("wait", 2, "timeout must be a positive integer, or empty for the cycles left before the horizon"),
+                            ("wait", 2, WAIT_REFUSAL),
                             ("summary", 1, "cycle must be an integer between 0 and the current time"),
                             ("declare", 2, SEPARATING_TEST_REASON)):
         plain = played(with_value(kind, n))
@@ -663,7 +664,7 @@ def test_an_integer_argument_is_read_by_its_value_whatever_type_writes_it(make_e
             obs, entry = played(with_value(kind, wrong))
             assert entry["event"] == "refused" and entry["reason"] == reason, (kind, wrong)
         obs, entry = played(with_value(kind, None))
-        assert (entry["event"] == "refused") == (kind != "wait"), kind
+        assert entry["event"] == "refused" and entry["reason"] == reason, kind
     env = make_env()
     env.reset(5)
     right = truth(env)

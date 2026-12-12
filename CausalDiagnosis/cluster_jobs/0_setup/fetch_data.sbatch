@@ -39,7 +39,7 @@ fetch_data() {
     OPTIONAL_MISSING+=("${fetch%% *}")
   done
   local missing=${OPTIONAL_MISSING[*]+"${OPTIONAL_MISSING[*]}"}
-  echo "CD_DATA_DONE${missing:+ optional datasets missing: $missing}"
+  echo "CAUSALDIAGNOSIS_DATA_DONE${missing:+ optional datasets missing: $missing}"
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then fetch_data; exit $?; fi

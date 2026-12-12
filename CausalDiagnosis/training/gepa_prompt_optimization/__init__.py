@@ -6,7 +6,7 @@ The command runs from the fork root with the fork's virtual environment first on
 deterioration with --servers aob and, on the cluster, --store couchdb.
   python -m CausalDiagnosis.training.gepa_prompt_optimization --model NAME --base-url URL --reflection-model NAME --reflection-base-url URL
       --training-fold H [--agent plan_execute|agent_as_tool|causal] [--training-variant as_released|ft] [--card verifier|score_only]
-      [--config deterioration] [--servers rig|aob] [--store memory|couchdb] [--block 3] [--window 2] [--children 1] [--max-episodes 240]
+      [--config deterioration] [--servers rig|aob] [--store memory|couchdb] [--block 3] [--window 2] [--children 1] [--max-episodes N]
       [--first-seed 0] [--master-seed 42] [--gepa-seed 0] [--facts FILE] [--out CausalDiagnosis/results/runs]
   python -m CausalDiagnosis.training.gepa_prompt_optimization export <run folder> [--training-root DIR]
 
@@ -37,7 +37,8 @@ then keeps the candidates that lead some stratum, a stratum of tables_from_runs/
 another strictly dominates, as the Pareto selection of GEPA does over its tasks, and the incumbent is the member with the best
 mean. The reflection model then proposes --children children, each from a parent drawn from the front with weights equal to
 the strata it leads, and a parent whose episodes of the round were all left out proposes none. A child is proposed only when the
-next round can pay for it, and the loop stops before a round that the budget --max-episodes or the stream cannot pay. The gepa
+next round can pay for it, and the loop stops before a round that the budget --max-episodes or the stream cannot pay, a
+budget that defaults to the episodes of one round of the sampling of the loop's fold (loop_settings.registered_budget). The gepa
 package is not used, since its optimize call works on a fixed split of training and validation sets and cannot score a block
 before it reflects on it.
 

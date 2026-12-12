@@ -58,7 +58,7 @@ def test_every_rung_of_the_ladder_is_played_once_by_the_three_agents_with_the_mc
     assert not any(with_mcp for _agent, with_mcp, _name in design.TRAINING_BASELINES)
     baselines = [run_lines.run_line(design.TRAINING_PRESET, row) for row in design.TRAINING_BASELINES]
     assert baselines == [line for _comment, line in run_lines.ladder()[-3:]] and all(lines.count(line) == 1 for line in baselines)
-    assert len(lines) == len(set(lines)) == 107
+    assert len(lines) == len(set(lines)) == 109
 
 
 def test_every_supporting_ablation_plays_its_arms_on_the_preset_and_with_the_rows_of_its_place():
@@ -79,8 +79,11 @@ def test_every_supporting_ablation_plays_its_arms_on_the_preset_and_with_the_row
             assert arms and len(entries) == arms * len(rows) and {(agent, with_mcp) for _preset, agent, with_mcp in played} == {_row(row) for row in rows}
             assert {played_preset for played_preset, _agent, _mcp in played} == ({preset} if name in run_lines.SWITCH_ARMS else set(own))
         assert all(comment.startswith(f"{name}, ") for comment, _line in entries)
-    arms = [line for name in design.ABLATION_PLACES if name not in run_lines.APPENDED_ABLATIONS for _comment, line in run_lines.ablation(name)]
+    appended = run_lines.APPENDED_ABLATIONS + run_lines.STRUCTURED_OUTPUT_ABLATIONS + run_lines.REVISION_ABLATIONS
+    arms = [line for name in design.ABLATION_PLACES if name not in appended for _comment, line in run_lines.ablation(name)]
     assert run_lines.part("misdiagnosis_price") == [entry for name in run_lines.APPENDED_ABLATIONS for entry in run_lines.ablation(name)]
+    assert run_lines.part("structured_output") == [entry for name in run_lines.STRUCTURED_OUTPUT_ABLATIONS for entry in run_lines.ablation(name)]
+    assert run_lines.part("revise_after_repair") == [entry for name in run_lines.REVISION_ABLATIONS for entry in run_lines.ablation(name)]
     companion, rest = [line for _comment, line in run_lines.companion()], run_lines.ablations()
     assert len(set(arms)) == len(arms) and [line for _comment, line in rest if line in arms] == [line for line in arms if line not in companion]
     assert companion == [line for name, switch in run_lines.COMPANION_SWITCHES.items() for _comment, line in run_lines.ablation(name)

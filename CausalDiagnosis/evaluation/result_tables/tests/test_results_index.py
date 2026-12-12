@@ -71,7 +71,8 @@ def test_the_leaderboard_records_its_choice_the_rule_and_every_counted_run_it_le
     assert lines["the oracle policy"]["run"] == "oracle" and lines["the oracle policy"]["rule"]["cutoff"] is None
     assert {line["run"] for line in section["lines"]} == {"pe_mcp", "aat_bare", "aat_mcp", "causal_bare", "causal_mcp", "oracle", "len1"}
     assert section["left_out"] == [{"run": "aat_timed", "reason": "a run of the preset timed, which no table of the page reads since no row and no supporting ablation plays this preset"},
-                                   {"run": "pe_mcp_old", "reason": "started 2026-11-02T11:00:00, before the cutoff 2026-11-02T12:00:00 of plan_execute"}]
+                                   {"run": "pe_mcp_old", "reason": "started 2026-11-02T11:00:00, before the cutoff 2026-11-02T12:00:00 of plan_execute"},
+                                   {"run": "random_policy", "reason": "a reference policy that the page leaves out"}]
     assert {"folder": "base_causal_nobranch_m_20261102-130000", "reason": "no run.json, so the run has not finished"} in index["excluded"]
 
 
@@ -569,7 +570,7 @@ def test_a_registered_root_is_refused_under_other_resamples_or_an_open_number_un
     words = _index(tmp_path / "results" / "INDEX.json")["parameters"]["departure"]
     assert words.startswith("these tables depart from the registered analysis: 20 resamples where it registers 10000")
     data = json.loads(aggregate.registered.PATH.read_text(encoding="utf-8"))
-    data["intervals"]["min_clusters"] = None
+    data["counting"]["max_unscored_share"] = None
     (tmp_path / "open.json").write_text(json.dumps(data), encoding="utf-8")
-    with pytest.raises(SystemExit, match="intervals.min_clusters is not set"):
+    with pytest.raises(SystemExit, match="counting.max_unscored_share is not set"):
         aggregate.aggregate(runs, tmp_path / "again" / "aggregate", resamples=20, departure=True, registered_path=tmp_path / "open.json", fraction="1")

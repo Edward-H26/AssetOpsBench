@@ -77,12 +77,16 @@ def test_every_cell_of_a_registered_comparison_plays_on_the_server_of_its_family
 def test_the_part_environment_plays_the_rows_with_the_mcp_on_the_full_environment_after_every_other_line():
     """The part environment holds the three rows with the MCP on all six big layers as released, the lines that the part training
     plays without training beside the adapters, and follows every earlier line of grid_agents.txt, so every earlier line keeps its
-    place. The part follower, the MCP follower on every rung of the ladder, closes the file after it."""
+    place. The part follower, the MCP follower on every rung of the ladder, follows it, then the part structured_output, the ablation
+    Ag10, and the part revise_after_repair, the ablation L4r, closes the file after them."""
     environment = [line for _, line in run_lines.part("environment")]
     follower = [line for _, line in run_lines.part("follower")]
+    structured_output = [line for _, line in run_lines.part("structured_output")]
+    revise_after_repair = [line for _, line in run_lines.part("revise_after_repair")]
     assert environment == [run_lines.run_line(design.TRAINING_PRESET, row) for row in design.MCP_ROWS]
     assert follower == [f"--config {preset} {run_lines.SERVERS} --agent {design.MCP_FOLLOWER[0]}" for preset in design.LADDER]
-    assert _file_lines("grid_agents.txt")[-len(environment) - len(follower):] == environment + follower
+    tail = environment + follower + structured_output + revise_after_repair
+    assert revise_after_repair and _file_lines("grid_agents.txt")[-len(tail):] == tail
     assert run_lines.replicates("follower") == run_lines.replicates("main")
     assert run_lines.replicates("environment") == run_lines.replicates("main")
     released = [line for _, line in run_lines.part("training") if f"--training-variant {training.AS_RELEASED}" in line]

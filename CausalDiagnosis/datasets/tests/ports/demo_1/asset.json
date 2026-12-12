@@ -32,8 +32,7 @@
  "knowledge": {
   "fmea_source": "demo_notes",
   "association_source": "demo_notes",
-  "indicates": {"F1": ["press"], "F2": ["press"]},
-  "correlations": {"press": {"F1": 0.8, "F2": 0.6}}
+  "indicates": {"F1": ["press"], "F2": ["press"]}
  },
  "records": {
   "level_key": "press_level",

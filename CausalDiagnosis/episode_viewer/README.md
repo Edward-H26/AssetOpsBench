@@ -24,4 +24,4 @@ The pages quote sensor readings of single cycles, so they stay out of the reposi
 
 ## How to add to it
 
-A new view reads the files of a run folder, which the section What a run writes of `CausalDiagnosis/docs/experiments.md` lists. Files here are not part of the identity of an episode run, so a committed change here leaves the group of runs that the tables read as it is.
+A new view reads the files of a run folder, which the section What a run writes of `CausalDiagnosis/docs/experiments.md` lists. Files here other than the package's `__init__.py` are not part of the identity of an episode run, so a committed change to one of them leaves the group of runs that the tables read as it is.

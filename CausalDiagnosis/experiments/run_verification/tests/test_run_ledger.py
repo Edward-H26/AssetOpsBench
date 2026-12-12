@@ -445,8 +445,8 @@ def test_serving_shell_prints_one_quoted_assignment_per_field_and_exits_3_while_
     _serving_file(tmp_path, monkeypatch)
     assert ledger.main(["serving", "--shell", "--role", "agent"]) == 0
     lines = capsys.readouterr().out.splitlines()
-    assert "CD_AGENT_WEIGHTS_COMMIT=" + "a" * 40 in lines and "CD_AGENT_LAUNCH_ARGS_ALONE='--dtype bfloat16'" in lines
-    assert len(lines) == 7 and not any(line.startswith("CD_JUDGE_") for line in lines)
+    assert "CAUSALDIAGNOSIS_AGENT_WEIGHTS_COMMIT=" + "a" * 40 in lines and "CAUSALDIAGNOSIS_AGENT_LAUNCH_ARGS_ALONE='--dtype bfloat16'" in lines
+    assert len(lines) == 7 and not any(line.startswith("CAUSALDIAGNOSIS_JUDGE_") for line in lines)
     _serving_file(tmp_path, monkeypatch, dtype=None)
     assert ledger.main(["serving", "--shell"]) == 3 and "agent.dtype is missing" in capsys.readouterr().err
 

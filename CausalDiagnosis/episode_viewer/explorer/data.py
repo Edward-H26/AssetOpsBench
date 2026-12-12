@@ -5,8 +5,11 @@ the episode could see plus the public facts of every run under the runs folder, 
 episode and run folders with every machine path shortened (the raw answers, which a run keeps as gzip, as their decompressed
 lines), and only with hidden=True hidden.json and hidden_files/ hold the
 hidden side (hidden/*.json, the ledger, the score columns). A launcher (*_server.py) and a lock file are never read: a
-launcher names the hidden start. The public side reads scores.csv and ledger.json through allow lists, never deny lists,
-so a column or key a later version adds stays out until someone puts it on a list. Whether a call followed the advice is
+launcher names the hidden start. The public side reads ledger.json through allow lists, never deny lists, so a key a later
+version adds stays out until someone puts it on a list, and scores.csv by the class that run_folder_layout.py declares for
+every column beside the writer: the bookkeeping columns, less those the page keeps on the hidden side (PUBLIC_SCORE_COLUMNS),
+so a column a later version adds is shown or kept back by the class it is given where it is added, and a column without a
+class stays out. Whether a call followed the advice is
 decided by the functions the measures of the CausalDiagnosis MCP use (mcp_metrics.py), never by a rule of its own.
 
 Every answer keeps the text the agent received. An answer of the CausalDiagnosis MCP, and the profile of the task server of the
@@ -35,9 +38,11 @@ from CausalDiagnosis.environment.Causal_Diagnosis_Environment.clock import wall_
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import EpisodeConfig, cost_unit
 from CausalDiagnosis.episode_viewer.walkthrough import call_placement, controller_walk, episode_files
 from CausalDiagnosis.evaluation.metrics import mcp_metrics
+from CausalDiagnosis.experiments.episode_runners.run_folder_layout import BOOKKEEPING, COLUMNS, class_of
 from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import CAUSAL_SERVER, METERED_SERVERS
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.asset_view import profile_view
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tools.answer_levels import at_level
+from CausalDiagnosis.utils import machine_paths
 from CausalDiagnosis.mcp_servers.utils import transcript
 from CausalDiagnosis.mcp_servers.utils.profile_levels import raw_of
 from CausalDiagnosis.mcp_servers.utils.response_levels import LEVELS, level_of, text_of
@@ -50,13 +55,18 @@ KIND_OF_TOOL = {
     "create_work_order": "orders",
     "submit_diagnosis": "decide", "declare_insufficient_evidence": "decide", "finish": "decide",
 }
-# Score columns of scores.csv that the verifier computes from the hidden state; they go to hidden.json.
-PUBLIC_SCORE_COLUMNS = {"run", "seed", "scenario_id", "date", "config", "agent", "model", "clock_mode", "guidance_level",
-                        "diagnostics_server", "prices", "verifier_scope", "ranking_model", "wall_s", "error",
-                        "end_reason", "time_used", "steps", "tool_calls", "refusals", "causal_calls", "llm_calls",
-                        "input_tokens", "output_tokens", "plan_steps", "plans"}
+# The columns of scores.csv that the public side shows, every other one going to hidden.json: the bookkeeping by the class of
+# each column beside the writer (run_folder_layout.COLUMN_CLASSES), so no outcome of the verifier and no hidden fact, less the
+# bookkeeping that the page keeps on the hidden side: the planning of the CausalDiagnosis agent beyond its plans and saved steps,
+# the check of the served log of a baseline policy, the GEPA call, the ReAct counter of Agent-As-Tool, the harness rule, the
+# thinking clock and the flush of the model server's cache.
+BOOKKEEPING_LEFT_OUT = ("surprises", "revisions", "fallbacks", "first_plan_mode", "replay_matches", "gepa_call", "react_steps",
+                        "finish_by", "runner_end", "wall_limit", "error_class", "replays", "failed_calls", "cut_replies",
+                        "diagnosis_refusals", "credited_s", "uncredited_s", "failed_model_s", "failed_model_attempts",
+                        "uncharged_after_last_s", "cut_end", "clock_skew", "server_cache_flushed")
+PUBLIC_SCORE_COLUMNS = {c for c in COLUMNS if class_of(c) == BOOKKEEPING} - set(BOOKKEEPING_LEFT_OUT)
 # Allow lists of the files the page may show. scores.csv and ledger.json hold hidden columns and blocks, so they sit on the
-# hidden side whole and reach the public side only through the allow lists below.
+# hidden side whole and reach the public side only through PUBLIC_SCORE_COLUMNS and the allow lists below.
 PUBLIC_EPISODE_FILES = {"trajectory.json", "transcript.jsonl", "released.json", "predictions.json", "episode.json",
                         "question.txt", "answer.txt", "plan.txt", "report.md", "harness.json", "llm_calls.json",
                         "plans.json", "belief.json",
@@ -74,14 +84,14 @@ ESTIMATE = "estimate_intervention_effect"  # the tool of the CausalDiagnosis MCP
 THINK_KEYS = ("think_seconds", "think_cycles", "think_tokens", "think_carried_in", "think_carried_out", "think_rule_cycles")
 ORDER_EVENTS = ("work_order_executed", "work_order_closed")
 PROFILE = "get_asset_profile"
-ABS_PATH = re.compile(r"/(?:private|Users|tmp|var|home|scratch|opt)/[^\s\"',;)\]]*")
 
 
 def shorten_paths(text, run_dir):
-    """A path under the run folder becomes relative to it; any other absolute path keeps its last component, marked."""
+    """A path under the run folder becomes relative to it; any other machine path, under whatever folder (machine_paths.py), keeps
+    its last segment, marked."""
     root = str(run_dir) + "/"
     text = text.replace(root, "")
-    text = ABS_PATH.sub(lambda m: "\u2026/" + m.group(0).rstrip("/").rsplit("/", 1)[-1], text)
+    text = machine_paths.shorten(text)
     # the name of the machine that played the run identifies it as much as a path does
     return re.sub(r'("host"\s*:\s*)"[^"]*"', lambda m: m.group(1) + '"\u2026 (machine name left out)"', text)
 
@@ -396,7 +406,10 @@ def clock_of(folder):
     episode.clock_report sums them), on the token clock the tokens charged in all (the sum of think_tokens, None on every other
     clock), the credited seconds of the starts and the counted calls, which the wall clock left out, the uncredited ones,
     which it charged at the next call, the failed model requests, and the seconds of waiting for tools outside the environment
-    that it left out, None for an episode whose clock read no ledger of outside calls."""
+    that it left out, None for an episode whose clock read no such call, as on a row without a server outside the environment,
+    whose ledger of outside calls holds the writes of the trace alone. The wall clock also left out the writes of the trace
+    (trace.jsonl), which it credits whole on every episode of the generation_time mode; their seconds, trace_seconds of
+    episode.json, are not read here."""
     state = load(folder / "episode.json", {}) or {}
     clock = {k: state.get(k) for k in ("credited_seconds", "uncredited_seconds", "failed_model_seconds", "failed_model_attempts", "outside_seconds")}
     tokens = state.get("think_tokens")

@@ -167,7 +167,7 @@ def test_the_notes_line_stops_growing_once_the_reasons_of_the_plans_repeat():
         _refused(board, turn)
         lines.append(_notes_line_without_digits(board))
     assert len(board.notes) == 1 and len(set(lines[1:])) == 1
-    # the control: notes appended as they come, as before, make the line grow every turn
+    # the control: notes appended as they come make the line grow every turn
     plain = _board()
     grown = []
     for turn in range(1, 13):

@@ -19,6 +19,9 @@ from functools import lru_cache
 import numpy as np
 
 Z_95 = 1.959963984540054  # two sided 95 percent normal quantile
+# the fewest clusters whose bootstrap has a spread: every resample of one cluster draws that cluster alone, so its interval has
+# zero width, and a cell over fewer clusters prints its estimate alone
+SPREAD_CLUSTERS = 2
 
 
 # six digits, since the pages print a cell of the tables again with fewer, and four move the last printed digit of some shares of a row's episodes

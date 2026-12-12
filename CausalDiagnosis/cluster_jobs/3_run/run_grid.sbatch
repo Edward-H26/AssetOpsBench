@@ -440,4 +440,4 @@ gpu_snapshot START
 play_grid; GRID_STATUS=$?
 gpu_snapshot END
 [ "$GRID_STATUS" = 0 ] || exit "$GRID_STATUS"
-echo "CD_GRID_DONE $OUT"
+echo "CAUSALDIAGNOSIS_GRID_DONE $OUT"

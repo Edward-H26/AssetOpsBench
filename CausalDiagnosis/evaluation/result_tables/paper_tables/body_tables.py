@@ -112,8 +112,9 @@ def hypotheses_table(sheet):
                      f"The hypotheses H1 on the agent and H2 on the {MCP} as paired differences of the agents table by test combination and entry offset"
                      f"{table_cells.pairs_clause(found)}, each with its 95 percent interval from a bootstrap that resamples test combinations. H1, the "
                      f"CausalDiagnosis agent does better than each AssetOpsBench agent. H2, the {MCP} helps every agent. A comparison holds when both "
-                     "differences lie above zero and both Holm decisions reject, Holm over the 14 tests of this table. A baseline whose verified pass rate on "
-                     f"the test runs lies below {float(aggregate.registered_floor(None)):.0%} is at floor, and H1 against it is uninformative, its tests kept in the family.",
+                     "differences lie above zero and both Holm decisions reject, Holm over the 14 tests of this table. A baseline whose verified passes on "
+                     "the test runs are not separated from those of the random policy on the same episodes by an exact one-sided binomial test at the level "
+                     "of the registered tests is at floor, and H1 against it is uninformative, its tests kept in the family.",
                      ["", "Comparison", f"{table_cells.DELTA}Top-1", "Holm p", f"{table_cells.DELTA}Pass", "Holm p"], r"l>{\raggedright\arraybackslash}p{8.8cm}cccc", groups)
 
 

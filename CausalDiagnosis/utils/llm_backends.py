@@ -10,7 +10,8 @@ of a reply. EndpointChatBackend keeps that request shape and adds what a run of 
   against that room (CausalDiagnosis.utils.model_reply_room), read from the endpoint's model listing and tokenize route;
 - the engine's refusal of a prompt past the context raised as ContextEnd, the end of the context and never a failed attempt;
 - a client that sends every request once, while the benchmark's one retry policy (CausalDiagnosis.utils.model_request_retry) attempts a failed request
-  again with no count of attempts, the registered wait, the row's deadline inside an episode and the read timeout outside;
+  again with no count of attempts, the registered wait, the row's deadline inside an episode and the read timeout outside, the
+  bound of an attempt bounding its connection too;
 - the reasoning text as the reply when a server with a reasoning parser returns no content, the server's reason for the
   end of a reply, and the cached prompt tokens the reply reports;
 - the settings of the route for the record of a run.
@@ -37,8 +38,9 @@ ROUTE = "/v1/chat/completions"
 # The client sends every request once: CausalDiagnosis.utils.model_request_retry attempts a failed request again and writes each failed attempt to the
 # episode's ledger.
 CLIENT_MAX_RETRIES = 0
+# one bound for every phase of an attempt: the connection has no bound of its own, which the record states as none, and a
+# connection that is refused or never answered is a failed attempt of the policy
 CLIENT_TIMEOUT_S = READ_TIMEOUT_S
-CLIENT_CONNECT_TIMEOUT_S = 5.0
 # the policy as the record of a run states it
 CLIENT_RETRY_STATUS = "no answer, " + ", ".join(str(s) for s in STATUSES)
 CLIENT_RETRY_DELAY_S = RETRY_DELAY_S
@@ -49,12 +51,14 @@ _RENDERING_FIELDS = ("chat_template_kwargs", "tools")
 @dataclass(frozen=True)
 class ChatResult(LLMResult):
     """LLMResult with the server's reason for stopping, when it reports one ("stop", "length"), the thinking that a server
-    with a reasoning parser moved out of the text, when it reports some, and the cached prompt tokens of the reply, None when it
-    reports no count (CausalDiagnosis.utils.model_request_retry.reported_cached_tokens)."""
+    with a reasoning parser moved out of the text, when it reports some, the cached prompt tokens of the reply, None when it
+    reports no count (CausalDiagnosis.utils.model_request_retry.reported_cached_tokens), and the id of the reply, which names the
+    line of its request in the export of the engine, None when the reply carries none."""
 
     finish_reason: str | None = None
     reasoning: str | None = None
     cached_tokens: int | None = None
+    response_id: str | None = None
 
 
 class EndpointChatBackend(OpenAICompatBackend):
@@ -95,8 +99,7 @@ class EndpointChatBackend(OpenAICompatBackend):
         from openai import OpenAI
 
         base_url, api_key = self._endpoint()
-        client = OpenAI(base_url=base_url, api_key=api_key, max_retries=CLIENT_MAX_RETRIES,
-                        timeout=httpx.Timeout(CLIENT_TIMEOUT_S, connect=CLIENT_CONNECT_TIMEOUT_S))
+        client = OpenAI(base_url=base_url, api_key=api_key, max_retries=CLIENT_MAX_RETRIES, timeout=httpx.Timeout(CLIENT_TIMEOUT_S))
         extra = {"extra_body": self.extra_body} if self.extra_body else {}
         cap = {} if self.max_tokens is None else {"max_tokens": self.max_tokens}
         bound = {} if response_format is None else {"response_format": response_format}
@@ -109,9 +112,9 @@ class EndpointChatBackend(OpenAICompatBackend):
                 **cap,
                 **bound,
                 **extra,
-                # None is a read without a bound inside an episode on a row without a wall limit (CausalDiagnosis.utils.model_request_retry.attempt_timeout),
-                # with the client's own connect timeout
-                timeout=httpx.Timeout(None, connect=CLIENT_CONNECT_TIMEOUT_S) if timeout is None else timeout,
+                # the bound of the attempt (CausalDiagnosis.utils.model_request_retry.attempt_timeout) in place of the client's own, for
+                # the connection as for the read; None, inside an episode on a row without a wall limit, is an attempt without a bound
+                timeout=timeout,
             )
         try:
             response = post_with_retries(send, deadline=self.deadline if self.deadline is not None else current_deadline())
@@ -131,6 +134,7 @@ class EndpointChatBackend(OpenAICompatBackend):
             finish_reason=getattr(choice, "finish_reason", None),
             reasoning=getattr(message, "reasoning_content", None) or getattr(message, "reasoning", None),
             cached_tokens=reported_cached_tokens(usage),
+            response_id=getattr(response, "id", None),
         )
         # The longest reply counts only replies that ended on their own (finish_reason stop). A reply that ends by length was cut at
         # its room (the context less the prompt); it is a turn without a usable plan and adds nothing to the term.
@@ -168,7 +172,7 @@ class EndpointChatBackend(OpenAICompatBackend):
         return {"decoding": {"route": ROUTE, "max_tokens": self.max_tokens, "min_tokens": None, "temperature": temperature, "stop": None,
                              "no_stop_trim": None, "extra_body": self.extra_body},
                 "transport": {"retries": None, "retry_status": CLIENT_RETRY_STATUS, "retry_delay_s": CLIENT_RETRY_DELAY_S,
-                              "timeout_s": CLIENT_TIMEOUT_S, "connect_timeout_s": CLIENT_CONNECT_TIMEOUT_S}}
+                              "timeout_s": CLIENT_TIMEOUT_S, "connect_timeout_s": None}}
 
 
 def endpoint_backend(model, base_url, extra_body=None):

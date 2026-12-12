@@ -43,7 +43,8 @@ class RecordingBackend(LLMBackend):
                 call["ended_at"] = time.time()
             call.update(reply=result.text, input_tokens=result.input_tokens, output_tokens=result.output_tokens,
                         finish_reason=getattr(result, "finish_reason", None),  # a backend with the released LLMResult reports none
-                        cached_tokens=getattr(result, "cached_tokens", None))
+                        cached_tokens=getattr(result, "cached_tokens", None),
+                        response_id=getattr(result, "response_id", None))  # the id that names the export line of the request
         token_clock.add_generated(result.output_tokens)
         return result
 

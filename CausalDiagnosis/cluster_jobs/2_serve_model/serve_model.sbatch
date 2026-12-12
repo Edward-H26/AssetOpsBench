@@ -147,8 +147,8 @@ export SERVE_HOST
 free_port() { python -c 'import os, socket; s = socket.socket(); s.bind((os.environ["SERVE_HOST"], 0)); print(s.getsockname()[1])'; }
 
 # The server module starts through a one line wrapper that appends the key option from the environment variable
-# CD_ENDPOINT_KEY, which Apptainer passes into the container, so that the key stands in no argument of a process.
-SERVER_WRAPPER='import os, runpy, sys; sys.argv = ["sglang.launch_server", *sys.argv[1:], "--api-key", os.environ.pop("CD_ENDPOINT_KEY")]; runpy.run_module("sglang.launch_server", run_name="__main__", alter_sys=True)'
+# CAUSALDIAGNOSIS_ENDPOINT_KEY, which Apptainer passes into the container, so that the key stands in no argument of a process.
+SERVER_WRAPPER='import os, runpy, sys; sys.argv = ["sglang.launch_server", *sys.argv[1:], "--api-key", os.environ.pop("CAUSALDIAGNOSIS_ENDPOINT_KEY")]; runpy.run_module("sglang.launch_server", run_name="__main__", alter_sys=True)'
 
 launch_server() {
   # Starts SGLang in the background on the model folder $1 as the served name $2 at port $3 with the flags $4, logging
@@ -156,9 +156,9 @@ launch_server() {
   # the job's own shell and not in a substitution. The models another user of the cluster shares sit under SHARED, and their S may not exist, so
   # each folder is bound only when it is there.
   local binds=(--bind "$L") d
-  for d in "$S" "$SHARED"; do [ -n "$d" ] && [ -d "$d" ] && binds+=(--bind "$d"); done
+  for d in "$S" "$SHARED" "${EXPORT_DIR:-}"; do [ -n "$d" ] && [ -d "$d" ] && binds+=(--bind "$d"); done
   # shellcheck disable=SC2086
-  CD_ENDPOINT_KEY=$API_KEY apptainer exec --nv "${binds[@]}" "$SANDBOX" python3 -c "$SERVER_WRAPPER" \
+  CAUSALDIAGNOSIS_ENDPOINT_KEY=$API_KEY apptainer exec --nv "${binds[@]}" "$SANDBOX" python3 -c "$SERVER_WRAPPER" \
     --model-path "$1" --served-model-name "$2" --host "$SERVE_HOST" --port "$3" \
     --context-length "$CONTEXT_LENGTH" $4 > "$5" 2>&1 &
 }
@@ -176,8 +176,8 @@ server_up() {
 key_not_in_ps() {
   # The arguments of every process of this user on the node, searched for the key by a process that reads the key from its
   # environment, so that the search shows no key either.
-  if CD_ENDPOINT_KEY=$API_KEY python -c 'import os, subprocess, sys
-key = os.environ["CD_ENDPOINT_KEY"]
+  if CAUSALDIAGNOSIS_ENDPOINT_KEY=$API_KEY python -c 'import os, subprocess, sys
+key = os.environ["CAUSALDIAGNOSIS_ENDPOINT_KEY"]
 listing = subprocess.run(["ps", "-ww", "-u", str(os.getuid()), "-o", "args="], capture_output=True, text=True)
 sys.exit(2 if listing.returncode else 3 if key in listing.stdout else 0)'; then
     echo "KEY_NOT_IN_PS ok"
@@ -291,6 +291,16 @@ else
   # the agent model reports the cached tokens of every request, which the cache flush before a wall-clock episode reads;
   # the serving file of record declares the flag in both launch modes, before the chat template
   AGENT_FLAGS="$AGENT_FLAGS --enable-cache-report"
+  # and it writes the engine's times of every request to its export, which the command request-times of the performance package
+  # joins to the calls of the run folders; the folder is the job's own under ROOT, made before the launch, with the last part
+  # that the serving file declares, unless the flags of the job name an export folder of their own, as a measurement job does
+  case " $SGLANG_EXTRA " in
+    *" --export-metrics-to-file-dir "*|*" --export-metrics-to-file-dir="*) ;;
+    *)
+      EXPORT_DIR=$ROOT/engine_export/$SLURM_JOB_ID/request_metrics
+      mkdir -p "$EXPORT_DIR" || { echo "the export folder $EXPORT_DIR could not be made" >&2; exit 3; }
+      AGENT_FLAGS="$AGENT_FLAGS --enable-metrics --enable-request-time-stats-logging --export-metrics-to-file --export-metrics-to-file-dir $EXPORT_DIR" ;;
+  esac
 fi
 TEMPLATE_KIND=model
 if [ -n "${MODEL_ADAPTER-1}" ]; then
@@ -368,7 +378,7 @@ if [ -n "${RUN_AFTER_SERVE:-}" ]; then
   if [ -n "$WARNED" ]; then wait "$SCRIPT_PID" 2>/dev/null; AGAIN=$?; [ "$AGAIN" = 127 ] || STATUS=$AGAIN; fi
   echo "RUN_AFTER_SERVE finished with $STATUS"
   stop_servers
-  echo "CD_SERVE_DONE"
+  echo "CAUSALDIAGNOSIS_SERVE_DONE"
   exit "$STATUS"
 fi
 trap 'WARNED=1' TERM
@@ -376,4 +386,4 @@ echo "serving at $BASE_URL until the job is cancelled or until $STOP_FILE appear
 while [ -z "$WARNED" ] && [ ! -e "$STOP_FILE" ] && kill -0 "$SGL_PID" 2>/dev/null; do sleep 10; done
 if [ -e "$STOP_FILE" ]; then echo "the stop file appeared"; elif [ -n "$WARNED" ]; then echo "the time limit is near"; else echo "the server ended on its own"; fi
 stop_servers
-echo "CD_SERVE_DONE"
+echo "CAUSALDIAGNOSIS_SERVE_DONE"

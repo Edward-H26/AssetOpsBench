@@ -166,7 +166,7 @@ def test_the_walk_of_the_schema_finds_a_planted_bound_and_a_planted_keyword():
 
 def test_the_schema_requires_why_and_the_reader_still_reads_a_plan_without_it():
     """Under a grammar an optional first key may be left out, so the schema requires why; the reader stays the one way in and reads a
-    plan without why as before, as it reads every reply of a run with the schema off."""
+    plan without why, as it reads every reply of a run with the schema off."""
     plan = {"steps": [{"tool": "read_sensors", "args": {"sensor_group": "g", "cycles": 1}}]}
     with pytest.raises(jsonschema.ValidationError, match="'why' is a required property"):
         jsonschema.validate(plan, _row_schema())
@@ -569,7 +569,7 @@ def _plays_without_why(tmp_path, monkeypatch):
 
 
 def test_with_the_schema_off_a_plan_without_why_is_read_and_the_episode_plays_to_its_end(tmp_path, monkeypatch):
-    """Ag10: the schema requires why, while the reader reads a reply without it, so a run with the schema off plays as before."""
+    """Ag10: the schema requires why, while the reader reads a reply without it, so a run with the schema off plays to its end."""
     bodies, plans, row = _plays_without_why(tmp_path, monkeypatch)
     assert bodies and not any("response_format" in body for body in bodies)
     assert plans and all(p["source"] == "model" and p["plan"]["why"] == "" for p in plans) and row["end_reason"] == "finish"

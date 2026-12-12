@@ -20,7 +20,7 @@ from CausalDiagnosis.environment.Causal_Diagnosis_Environment.layers.layer_2_rea
 from CausalDiagnosis.environment.reference_policies.policies import OraclePolicy, RandomPolicy
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment import tool_contract as contract
 
-from CausalDiagnosis.environment.Causal_Diagnosis_Environment.tests.conftest import events, keys_of, order, read, submit_truth, summary, wait
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment.tests.conftest import events, keys_of, order, read, submit_truth, summary, wait, WAIT_REFUSAL
 
 HAND_START = (3, 90, 0, 130)  # the cooler at its worst level, the valve one level below healthy
 MESSAGE_EVENTS = set(NOTIFYING_EVENTS) | {"wait_timeout", "end"}
@@ -60,6 +60,34 @@ def test_a_wait_stops_at_a_work_order_close_and_at_the_horizon(make_env):
     obs, _cost, done, info = wait(env)
     assert done and info["reason"] == "horizon" and env.time == env.config.horizon and obs["result"]["ended_by"] == "timeout"
     assert [n["event"] for n in obs["notifications"]] == ["wait_timeout", "end"] and obs["notifications"][-1]["message_type"] == "ENVIRONMENT_STOP"
+
+
+def test_a_wait_without_a_positive_integer_timeout_is_refused_in_one_step_and_its_one_cycle_in_the_instant_mode(make_env):
+    """A missing, None, empty, zero, negative, fractional, text or boolean timeout is refused with the one text in every clock
+    mode, as a refusal: one step, and one cycle in the instant mode and none in the others."""
+    bad = [{}, {"timeout": None}, {"timeout": ""}, {"timeout": 0}, {"timeout": -3}, {"timeout": 2.5}, {"timeout": "two"},
+           {"timeout": True}, {"timeout": False}]
+    for mode in CLOCK_MODES:
+        env = anchored(make_env, clock_mode=mode)
+        env.reset(0)
+        for arguments in bad:
+            steps, time = env.steps, env.time
+            obs, _cost, done, info = env.step({"type": "wait_for_notification", **arguments})
+            assert obs["refused"] == info["refused"] == WAIT_REFUSAL and not done, (mode, arguments)
+            assert env.steps == steps + 1 and env.time - time == (1 if mode == "instant" else 0), (mode, arguments)
+            assert (env.log[-1]["event"], env.log[-1]["reason"]) == ("refused", WAIT_REFUSAL), (mode, arguments)
+
+
+def test_a_wait_whose_timeout_passes_the_horizon_ends_at_the_horizon(make_env):
+    """No cap: a timeout beyond the cycles left is accepted, and the horizon cuts the wait, which stops there and ends the
+    episode, in every clock mode where a wait runs more than one cycle."""
+    for mode in set(CLOCK_MODES) - {"instant"}:
+        env = anchored(make_env, clock_mode=mode, failure={**EpisodeConfig().failure, "patience": 0})  # nothing notifies
+        env.reset(0)
+        left = env.config.horizon - env.time
+        obs, _cost, done, info = wait(env, 2 * left)
+        assert "refused" not in obs and done and info["reason"] == "horizon" and env.time == env.config.horizon, mode
+        assert (obs["result"]["waited"], obs["result"]["ended_by"]) == (left, "stopped"), (mode, obs["result"])
 
 
 def test_get_current_time_takes_no_cycle_in_any_clock_mode(make_env):

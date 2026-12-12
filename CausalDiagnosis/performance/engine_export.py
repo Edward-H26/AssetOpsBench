@@ -9,15 +9,23 @@ moved by the difference that it calibrates, and queue_time is a duration in seco
 stamps of the client on the same node. A line also holds the request itself under request_parameters, with its prompt; the
 reader keeps only the keys of KEPT, so no prompt reaches an output.
 
-No response id ties a line to a call, so the join is by time: every line received while a call is open belongs to that call,
-since the client's retry policy attempts a failed request again inside one recorded call. The stage times of the attempts add,
+A line carries the id of its request, and the reply that the client receives carries the same id, which both recorders keep as
+response_id in the record of a call. The join therefore ties by id first: a call that holds a response_id takes the line with that
+id, at any number of runs in flight and with any number of requests open at once, and an id that two lines carry, or that two
+calls claim, is counted apart and taken by none. Only the ids that a call claims are read, so a line whose id no call holds goes
+on to the join by time. The join by time then runs over every call and the lines that the pass by id neither tied nor counted
+apart, and only at one run in flight: every line received while a call is open belongs to that call, since the client's retry
+policy attempts a failed request again inside one recorded call. A call without an id takes its lines from it, a call tied by
+its id takes from it the lines of its retried attempts, and a call whose id met no line or was counted apart takes none, its
+lines being counted with the lines passed over, so that no line is tied by a guess. Above one run in flight the lines that no id
+ties are counted as passed over. The stage times of the attempts add,
 the call counts its lines beyond the first, its input tokens are checked against every line and its output tokens against the
 line received last, the attempt whose answer the client kept. A line received while no call is open belongs to no call of the
 client, as the engine's warm-up at its launch, the opening call of a job and a probe of the harness at a wall cut do not, and it
 is passed over and counted; a line received while two calls are open cannot be told to one of them and is counted apart, taken
 by neither. A call without a line, or without the two stamps of its span, stays unjoined. A token count of the client leaves no
 line, since the engine writes the export only from the output of a generation. The time ties a line to its call only when one
-episode at a time reaches the server, so the calls of a job at more runs in flight than one are not joined.
+episode at a time reaches the server, so the calls of a job at more runs in flight than one are joined by their ids alone.
 
 Of a line the queue is queue_time, the prefill runs from forward_entry_time to prefill_finished_time and the decode from
 prefill_finished_time to request_finished_ts; its decode tokens are completion_tokens less the first, which the prefill gives, so
@@ -56,8 +64,9 @@ def export_files(paths):
 
 
 def read_lines(paths):
-    """(lines, unread): the lines of the export files in the order of their receipt, each with the keys of KEPT alone, and the
-    count of the lines that are no JSON object or lack a number under a key of KEPT."""
+    """(lines, unread): the lines of the export files in the order of their receipt, each with the keys of KEPT alone and the id
+    of its request under id, None where the line holds no id that is a non-empty string, and the count of the lines that are no
+    JSON object or lack a number under a key of KEPT."""
     lines, unread = [], 0
     for path in paths:
         for text in Path(path).read_text(encoding="utf-8").splitlines():
@@ -70,8 +79,17 @@ def read_lines(paths):
             if not isinstance(record, dict) or not all(isinstance(record.get(key), (int, float)) for key in KEPT):
                 unread += 1
                 continue
-            lines.append({key: record[key] for key in KEPT})
+            ident = record.get("id")
+            lines.append({**{key: record[key] for key in KEPT}, "id": ident if isinstance(ident, str) and ident else None})
     return sorted(lines, key=lambda line: line["request_received_ts"]), unread
+
+
+def read_export(paths):
+    """(files, lines, unread) of the export of one job, its folders or its files: the reader of this engine's format, which hands
+    the join its lines with the keys of KEPT and the id, so that a second engine needs a reader of its own and no other change."""
+    files = export_files(paths)
+    lines, unread = read_lines(files)
+    return files, lines, unread
 
 
 def generation_calls(calls):
@@ -97,6 +115,36 @@ def join(calls, lines):
         else:
             passed += 1
     return matched, passed, ambiguous
+
+
+def claimed_id(call):
+    """The response_id of a call record when it is a non-empty string, else None."""
+    ident = call.get("response_id")
+    return ident if isinstance(ident, str) and ident else None
+
+
+def tie_by_id(calls, lines):
+    """(tied, apart, unmet) of the pass by id over the calls and the lines: tied maps the index of a call to the index of the one
+    line that carries its response_id; apart is the set of the indexes of the lines counted apart, those whose id two lines carry
+    or two calls claim; unmet is the set of the indexes of the calls whose id met no line or was counted apart. Only the ids that a
+    call claims are read, and the result depends on neither the order of the calls nor that of the lines."""
+    claims, carried = {}, {}
+    for i, call in enumerate(calls):
+        if (ident := claimed_id(call)) is not None:
+            claims.setdefault(ident, []).append(i)
+    for j, line in enumerate(lines):
+        if line.get("id") in claims:
+            carried.setdefault(line["id"], []).append(j)
+    tied, apart, unmet = {}, set(), set()
+    for ident, holders in claims.items():
+        found = carried.get(ident, [])
+        if len(holders) == 1 and len(found) == 1:
+            tied[holders[0]] = found[0]
+            continue
+        unmet.update(holders)
+        if len(found) > 1 or len(holders) > 1:
+            apart.update(found)
+    return tied, apart, unmet
 
 
 def call_figures(call, lines):
@@ -144,23 +192,41 @@ def episode_columns(entries):
             "decode_tokens_per_s": decode[0] / decode[1] if decode[1] > 0 else None, "engine_note": "; ".join(notes)}
 
 
-def job_join(episode_calls, paths):
-    """(entries, calls, summary) of the export of one job at one run in flight: episode_calls maps (run, episode) to the calls of
-    llm_calls.json of every episode of the job's model runs, left-out and cut episodes among them, since each of their calls left
-    lines; entries maps each to its generation calls beside their figures, None for a call without a line; calls holds the figures
-    of every joined call with its place among the generation calls of its episode, a token count left out; and summary counts the
-    files, the lines read, unread, passed over and taken by no call for two open calls, the calls, the joined calls and the lines
-    of their retried attempts."""
-    files = export_files(paths)
-    lines, unread = read_lines(files)
+def job_join(episode_calls, paths, by_time=True, reader=read_export):
+    """(entries, calls, summary) of the export of one job: episode_calls maps a key, (run, episode) or (run, episode, attempt), to
+    the calls of llm_calls.json of every episode of the job's model runs, left-out and cut episodes among them, since each of their
+    calls left lines; entries maps each to its generation calls beside their figures, None for a call without a line; calls holds
+    the figures of every joined call with its place among the generation calls of its episode, a token count left out; and summary
+    counts the files, the lines read, unread, passed over and taken by no call for two open calls, the calls, the joined calls and
+    the lines of their retried attempts, and, when a call holds a response_id, the lines tied by id and those counted apart for a
+    duplicate id. The pass by id runs first (tie_by_id), and the join by time after it unless by_time is false, which the caller
+    sets at more runs in flight than one; then the lines that no id ties are counted as passed over. reader gives the files, the
+    lines and the unread count of the export (read_export)."""
+    files, lines, unread = reader(paths)
     keyed = [(key, index, call) for key, calls in episode_calls.items() for index, call in enumerate(generation_calls(calls))]
-    matched, passed, ambiguous = join([call for _key, _index, call in keyed], lines)
+    plain = [call for _key, _index, call in keyed]
+    tied, apart, unmet = tie_by_id(plain, lines)
+    taken = set(tied.values()) | apart
+    rest = [line for j, line in enumerate(lines) if j not in taken]
+    matched = [[lines[tied[i]]] if i in tied else [] for i in range(len(plain))]
+    if by_time:
+        timed, passed, ambiguous = join(plain, rest)
+        for i, found in enumerate(timed):
+            if i in unmet:
+                passed += len(found)
+            else:
+                matched[i] = sorted(matched[i] + found, key=lambda line: line["request_received_ts"])
+    else:
+        passed, ambiguous = len(rest), 0
     entries, rows = {key: [] for key in episode_calls}, []
     for (key, index, call), found in zip(keyed, matched):
         figure = call_figures(call, found) if found else None
         entries[key].append((call, figure))
         if figure is not None:
             rows.append({"run": key[0], "episode": key[1], "call": index, "started_at": call.get("started_at"), **figure})
-    return entries, rows, {"export_files": len(files), "lines": len(lines), "unread_lines": unread, "passed_lines": passed,
-                           "ambiguous_lines": ambiguous, "calls": len(keyed), "joined_calls": len(rows),
-                           "extra_lines": sum(row["engine_lines"] - 1 for row in rows)}
+    summary = {"export_files": len(files), "lines": len(lines), "unread_lines": unread, "passed_lines": passed,
+               "ambiguous_lines": ambiguous, "calls": len(keyed), "joined_calls": len(rows),
+               "extra_lines": sum(row["engine_lines"] - 1 for row in rows)}
+    if any(claimed_id(call) is not None for call in plain):
+        summary.update(id_lines=len(tied), duplicate_id_lines=len(apart))
+    return entries, rows, summary

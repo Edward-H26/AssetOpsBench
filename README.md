@@ -111,7 +111,7 @@ The `src/` directory contains MCP servers and a plan-execute runner built on the
 
 ## CausalDiagnosis
 
-This fork adds CausalDiagnosis, an industrial environment for language-model agents in which an agent finds the hidden faults of an asset and restores it with tools that cost money and take time. Everything this fork adds lives in [CausalDiagnosis/](CausalDiagnosis/README.md), whose README is the place to start: the architecture, the quick start and every command.
+This fork adds CausalDiagnosis, an industrial environment for language-model agents in which an agent finds the hidden faults of an asset and restores it with tools that cost money and take time. Its code lives in [CausalDiagnosis/](CausalDiagnosis/README.md), whose README is the place to start: the architecture, the quick start and every command. Outside that folder the fork adds `THIRD_PARTY_NOTICES.md`, the root `conftest.py` and `scripts/tests/test_check_env_templates.py`, and it changes `pyproject.toml`, `uv.lock`, `scripts/check_env_templates.py`, the settings of the pre-commit hooks and of the secret scan, and files of IBM's code under `src/`.
 
 | Folder | What lives there |
 | --- | --- |
@@ -122,6 +122,7 @@ This fork adds CausalDiagnosis, an industrial environment for language-model age
 | [`frameworks/`](CausalDiagnosis/frameworks/) | other benchmarks, each in its own folder behind a declaration; `frameworks/AssetOpsBench/` holds its paper agents, tool servers, judge, scenarios and reproduction |
 | [`experiments/`](CausalDiagnosis/experiments/) | which runs make up each table, the episode runner, the job lists of the cluster, and the checks that a run is real and can be replayed |
 | [`evaluation/`](CausalDiagnosis/evaluation/) | the metrics and the programs that build the result tables |
+| [`performance/`](CausalDiagnosis/performance/) | where the wall time of an episode goes and how the engine splits a model call, read from run folders and the engine's export, with the run sheet of its measurement jobs |
 | [`training/`](CausalDiagnosis/training/) | rejection-sampling data, LoRA fine-tuning and the online prompt optimization loop |
 | [`episode_viewer/`](CausalDiagnosis/episode_viewer/) | pages that show one episode to a person |
 | [`configs/`](CausalDiagnosis/configs/) | the presets of episodes, grouped by kind, with the price tables and the training settings |

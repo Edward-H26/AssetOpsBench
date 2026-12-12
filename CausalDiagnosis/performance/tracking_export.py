@@ -8,8 +8,9 @@ A FOLDER is a run folder whose ledger records it finished, the grid folder of a 
 it, or the folder of the checkpoints of one training. build_payload() is the one place that decides what leaves the machine: per
 run folder its configuration from run.json and its ledger, its summary from scores.csv and from the stage profile, and one table
 with a row per episode; per training folder the configuration of the trainer and the history of its loss from the trainer's own
-state file. Every name the payload holds stands in the allow-list below, and nothing of the hidden folder of an episode, no
-prompt or reply, no private file, no path and no job id is read into it. Each tracked run goes to the project of its own kind, a
+state file. Every name the payload holds stands in the allow-list below, a column of the verifier of scores.csv by the class
+that run_folder_layout.py gives it beside the writer, and nothing of the hidden folder of an episode, no prompt or reply, no
+private file, no path and no job id is read into it. Each tracked run goes to the project of its own kind, a
 run of record to the project of record, the only one that is ever opened, and any other run to the project of the development
 runs, the kind of a run read from its own ledger. The dry run prints the payload whole, with the address of the service, the team
 or user and the project of every tracked run, and sends nothing; so does a shell that declares no address or no team or user, or
@@ -29,7 +30,7 @@ import tempfile
 from pathlib import Path
 
 from CausalDiagnosis.experiments.episode_runners.run_episodes.start_check import STAMP
-from CausalDiagnosis.experiments.episode_runners.run_folder_layout import episode_folder, read_rows
+from CausalDiagnosis.experiments.episode_runners.run_folder_layout import BOOKKEEPING, OUTCOME, SCORE_COLUMNS, class_of, episode_folder, read_rows
 from CausalDiagnosis.experiments.run_verification import run_ledger as ledger
 from CausalDiagnosis.experiments.run_verification.check_grid_complete import GRID
 from CausalDiagnosis.experiments.table_definitions.training_variants import ADAPTER_MANIFEST, REGISTERED, TRAINING_SPLIT_KEY
@@ -72,7 +73,8 @@ SHORT = 12  # the digits of a SHA-256 that name a cell, as cluster_jobs/function
 TAG_LIMIT = 64  # the longest tag that the pinned client takes (wandb_settings.Settings.validate_run_tags)
 
 # ----- the allow-list: every name that the payload holds, the one place that decides what of a folder leaves the machine. Each
-# name stands here by itself, so that a column or a figure that a writer adds leaves only once it is named here -----
+# name stands here by itself, so that a column or a figure that a writer adds leaves only once it is named here, but for the
+# columns of the verifier of scores.csv, which follow from the class that the writer gives each column (TABLE_SCORES) -----
 # the configuration of the tracked run of a run folder: per name, the file of the run folder and the keys that lead to its value
 RUN_CONFIG = {
     "asset": (run_files.RUN_FILE, ("asset_id",)), "agent": (run_files.RUN_FILE, ("agent",)),
@@ -116,19 +118,19 @@ TABLE_PROFILE = (
     # the GPU figures from the job's sampler and the card-seconds held alone (profile_table.GPU, the note left out)
     "sampler_rows", "gpu_busy_share", "gpu_energy_j", "gpu_period_s", "held_card_s",
 )
-# the outcome columns of scores.csv that the table of a run holds, one cell per episode. Left out are the columns that state a fact
-# of the hidden state of an episode, of its scenario or of the oracle, and those from which such a fact follows alone or with a
-# column that is sent, since a project on the service may be opened: graded_top1_n and graded_pass_n, the counts of the faulty
-# components (episode_checks.py), separable, the separability of the start, cost_oracle, the cost of the oracle's answer,
-# cost_normalized, which is cost over cost_oracle (episode_costs.py), reward, from which cost_normalized follows with the
-# registered weights (episode_reward.py), commitment_on_inseparable and abstention_correct, each true on an inseparable start
-# alone, success, which is pass or abstention_correct, failure_class, two of whose classes name an abstention on a separable start
-# (failure_class.py), and graded_top1 and graded_pass, shares whose fractions give back the counts of the faulty components. The
-# details of the verdict and of the grade are JSON and stay out with every cell that holds a JSON object or list.
-TABLE_SCORES = ("pass", "diagnosis_all_correct", "faulty_set_right", "recovered", "unnecessary", "false_alarms", "cost",
-                "downtime_total", "detection_delay", "repair_delay", "turns_to_correct_diagnosis", "abstained", "abstention_cites_reading",
-                "end_reason", "time_used", "steps", "provenance_ok", "write_count_ok", "timing_ok", "ordering_ok", "read_gate",
-                "judge_pass", "static_faulty_set_correct", "static_repairs_match_oracle")
+# the outcome columns of scores.csv that the table of a run holds, one cell per episode: every column of the verifier whose class
+# beside the writer is an outcome or bookkeeping (run_folder_layout.COLUMN_CLASSES), in the order of SCORE_COLUMNS. Left out by
+# their class are the columns that state a fact of the hidden state of an episode, of its scenario or of the oracle, or give one
+# back alone, since a project on the service may be opened: the counts of the faulty components and the shares over them, the
+# separability of the start and the columns that give it back, the cost of the oracle's answer and the grade. Left out here are
+# the columns from which such a fact follows with a column that is sent, cost_normalized, which is cost over cost_oracle
+# (episode_costs.py), reward, from which cost_normalized follows with the registered weights (episode_reward.py), and success,
+# which is pass or abstention_correct. Left out as well are prediction_verdict, the details of the predictions, which are JSON and
+# stay out with every cell that holds a JSON object or list, and worst_level_timing_ok, the timing of the orders on a component at
+# its worst level, which the verdict reports outside its checks and which no aggregate and no score reads
+# (CausalDiagnosis/docs/metrics.md).
+TABLE_SCORES_LEFT_OUT = ("cost_normalized", "reward", "success", "prediction_verdict", "worst_level_timing_ok")
+TABLE_SCORES = tuple(name for name in SCORE_COLUMNS if class_of(name) in (OUTCOME, BOOKKEEPING) and name not in TABLE_SCORES_LEFT_OUT)
 # the outcome columns whose mean over the episodes of a run its summary holds; a name of its own although it equals TABLE_SCORES,
 # since the summary list and the table list may part: the leak test of test_tracking_export.py holds the summary list as an entry of
 # its own in its allow list, with a planted control of its own that adds a name to this list alone

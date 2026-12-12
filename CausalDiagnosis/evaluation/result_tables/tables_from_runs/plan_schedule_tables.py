@@ -124,23 +124,21 @@ def _mean_difference(pairs, metric):
 
 def table_parallel_pairs(episodes, ctx):
     """PARALLEL_pairs, the family parallel_time: the paired difference of the time to repair in declared cycles, the switch on less
-    off, matched by seed, exact by convolution, Holm over the registered size, the registered direction below zero, the two margins
-    on the paired differences of pass and of the cost over the oracle, and the split by pairs with and without a refuted repair,
-    which no test reads. Not run while either row is incomplete."""
-    family_spec = cell_statistics.registered_of(ctx)["families"]["parallel_time"]
-    margin_pass, margin_cost = family_spec.get("margin_pass"), family_spec.get("margin_cost")
+    off, matched by seed, exact by convolution, Holm over the registered size, the registered direction below zero, the paired
+    differences of pass and of the cost over the oracle with a flag each for the loss of pass and the rise in cost that their
+    intervals detect, and the split by pairs with and without a refuted repair, which no test reads. Not run while either row is
+    incomplete."""
     rows = []
     for (model, surface), (on, off) in parallel_arms(episodes).items():
         if not (on and off):
             continue
         row = {"agent": on[0].get("agent"), "reference": off[0].get("agent"), "model": model, "surface": surface, "config": PARALLEL_PRESET,
-               "status": cell_statistics.row_status(on, ctx) or cell_statistics.row_status(off, ctx), "margin_pass": "" if margin_pass is None else margin_pass,
-               "margin_cost": "" if margin_cost is None else margin_cost}
+               "status": cell_statistics.row_status(on, ctx) or cell_statistics.row_status(off, ctx)}
         if not row["status"]:
             pairs = cell_statistics.matched(on, off, ("agent",), "repair_declared")
             row.update(cell_statistics.paired_difference(pairs, "repair_declared", ctx))
             passes, costs = cell_statistics.paired_difference(cell_statistics.matched(on, off, ("agent",), "pass"), "pass", ctx), cell_statistics.matched(on, off, ("agent",), "cost_normalized")
-            # the two margins are read on the intervals of the differences, so neither difference brings a p value into the table
+            # the two flags are read on the intervals of the differences, so neither difference brings a p value into the table
             row.update({k: v for k, v in passes.items() if k not in ("pairs", "clusters", "pass_p")})
             row.update({k: v for k, v in cell_statistics.paired_difference(costs, "cost_normalized", ctx).items() if k not in ("pairs", "clusters", "cost_normalized_p")})
             row["cost_pairs_without_cost"] = passes["pairs"] - len(costs)
@@ -151,10 +149,12 @@ def table_parallel_pairs(episodes, ctx):
         rows.append(cell_statistics.trace(ctx, row, on, off))
         family_correction.holm_over([row], ("repair_declared",), ctx["alpha"], family_correction.registered_size(ctx, "parallel_time"))  # one family per model and tool surface
     for row in rows:
-        low, high = as_float(row.get("pass_diff_low")), as_float(row.get("cost_normalized_diff_high"))
-        row["margin_pass_met"] = "" if margin_pass is None or low is None else low > -margin_pass
-        row["margin_cost_met"] = "" if margin_cost is None or high is None else high < margin_cost
+        # a loss of pass (on less off) is detected when its interval lies wholly below zero, a rise in cost when its interval lies
+        # wholly above zero; an interval that touches zero detects nothing, and an interval that was not computed leaves its flag empty
+        high, low = as_float(row.get("pass_diff_high")), as_float(row.get("cost_normalized_diff_low"))
+        row["pass_loss_detected"] = "" if high is None else high < 0
+        row["cost_rise_detected"] = "" if low is None else low > 0
         row["reading"] = family_correction.reading(row, ("repair_declared",), {"repair_declared": -1})
-        met = (row["margin_pass_met"], row["margin_cost_met"])
-        row["holds"] = "" if "" in met else row["reading"] == "holds" and all(met)
+        detected = (row["pass_loss_detected"], row["cost_rise_detected"])
+        row["holds"] = "" if "" in detected else row["reading"] == "holds" and not any(detected)
     return rows

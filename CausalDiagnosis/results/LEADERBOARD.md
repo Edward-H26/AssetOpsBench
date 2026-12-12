@@ -7,7 +7,7 @@ No run has been played on the current code, so the tables below hold no number. 
 - Agent models: none yet
 - Scoring: the verifier of the environment on the outcome in the hidden state, and the AssetOpsBench judge on the closing summary as a second scorer (judge models: none yet)
 - Runs counted: every run, by the start time of the run
-- Written on 2026-11-29 from 0 counted run folders
+- Written from 0 counted run folders
 
 Pass is the verifier's pass with its 95 percent interval from a bootstrap that resamples start combinations, which on the lines of En4 also needs the read gate of the verifier scope all. The judge success rate is the share of episodes the judge passes, shown once every episode of the run has a verdict. The cost ratio is the mean over the episodes of the cost, prices plus downtime, over the cost of the oracle policy on the same seed. The delay of an episode is the larger of its detection and repair delay. The combinations set plays every start combination under its smallest seed, and the evaluation set plays each at five start states, one run per replicate, replicate r at the r-th start state of every combination, so a line counts the episodes of every replicate played.
 
@@ -62,6 +62,7 @@ The declaring policy, which reads the cheapest sensor set once, cites that readi
 | L1 | Environment | the misdiagnosis price of layer 1 |  |  |  |  | combinations | not run |  |  |  |  |  |
 | L2 | Environment | the thinking time of layer 2 |  |  |  |  | combinations | not run |  |  |  |  |  |
 | L3 | Environment | the action durations of layer 3 |  |  |  |  | combinations | not run |  |  |  |  |  |
+| L4r | Environment | the revision after repair of layer 4 |  |  |  |  | combinations | not run |  |  |  |  |  |
 | L5 | Environment | the deterioration and failure of layer 5 |  |  |  |  | combinations | not run |  |  |  |  |  |
 | Ag1 | Agent | the candidate troubleshooting plans |  |  |  |  | combinations | not run |  |  |  |  |  |
 | Ag2 | Agent | the number of candidate troubleshooting plans |  |  |  |  | combinations | not run |  |  |  |  |  |

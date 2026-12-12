@@ -22,6 +22,7 @@ from CausalDiagnosis.agents.Causal_Diagnosis_Agent_next.plan.plan_schema import 
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent_next.plan.preparation import candidates_of, prepare_step
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent_next.plan.reply_schema import plan_schema_of
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent_next.prompt import assembler
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent_next.prompt.tests import kept_prompts
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent_next.tests import fixture_declarations as fixtures
 from CausalDiagnosis.utils.public_rules.plan_rules import Needs
 
@@ -399,6 +400,56 @@ def test_a_diagnosis_below_rank_one_without_an_expectation_expects_the_candidate
     fills = run(m.before_step(commit_step(asset, 2), commit, ctx))
     assert not fills["judgment"]["ok"] and fills["judgment"]["reason"] == ranking_module.TOP_COMMIT.format(top=b, rank=1, want=a)
     assert run(m.before_step(Step(asset.tool(role="observe"), {}, {}, []), asset.row(asset.tool(role="observe")), ctx)) == {}
+
+
+def _commit_judgments(asset, **options):
+    """The judgments of a commit by rank 2 without an expectation, by a module with the options, once on the planned ranking and once
+    after the ranking on top moved."""
+    a, b = asset.targets[0], asset.targets[1]
+    planned = ranking(asset, ((a,), 1, 0.6), ((b,), 1, 0.4))
+    ctx = StubContext(planned, planned, ranking(asset, ((b,), 1, 0.7), ((a,), 1, 0.3)))
+    m = module(asset, **options)
+    commit = asset.row(asset.tool(commits_by_candidate=True))
+    run(m.before_turn(ctx))
+    ctx.board.observations.append({"id": "obs"})
+    judged = [run(m.before_step(commit_step(asset, 2), commit, ctx))]
+    ctx.ledger.time = 5
+    return judged + [run(m.before_step(commit_step(asset, 2), commit, ctx))]
+
+
+def _expect_keys_named(m):
+    """The keys of the module's forms that its block or its sentence of BOARD names."""
+    text = " ".join(m.blocks())
+    return sorted({key for row in m.table.tools.values() for key in m.forms(row) if re.search(rf"(?<!\w){key}(?!\w)", text)})
+
+
+def test_with_the_predictions_off_the_ranking_block_names_no_expect_key_and_a_commit_is_judged_as_before(asset):
+    """With the prediction requirement off, alone and with the stop off as well, the block of the ranking module names no key of its
+    forms, which no step can state then, while the block of the full state names them, and its default judgment of a commit, which
+    it makes whatever a step states, is that of the full state. Control: the block of the full state given to a module with the
+    predictions off (test_a_ranking_block_that_names_an_expect_key_with_the_predictions_off_is_found)."""
+    for state in ("nopred", "nopred_noexp"):
+        moved = kept_prompts.OFF_STATES[state]
+        assert _expect_keys_named(module(asset, **moved)) == [], state
+        assert _commit_judgments(asset, **moved) == _commit_judgments(asset), state
+    assert _expect_keys_named(module(asset))
+
+
+def test_a_ranking_block_that_names_an_expect_key_with_the_predictions_off_is_found(asset, monkeypatch):
+    """The control of the test of the ranking block with the predictions off, run: the blocks of the full state given to a module
+    with the predictions off."""
+    off = module(asset, **kept_prompts.OFF_STATES["nopred"])
+    monkeypatch.setattr(off, "blocks", module(asset).blocks)
+    assert _expect_keys_named(off)
+
+
+def test_with_the_stop_off_alone_the_ranking_block_and_the_judgment_of_a_commit_do_not_change(asset):
+    """With the stop off alone the prediction requirement holds, so the block of the ranking module and its judgment of a commit
+    are those of the full state. Control: none of its own; the control of the test with the predictions off plants the same kind
+    of change (test_a_ranking_block_that_names_an_expect_key_with_the_predictions_off_is_found)."""
+    moved = kept_prompts.OFF_STATES["noexp"]
+    assert module(asset, **moved).blocks() == module(asset).blocks()
+    assert _commit_judgments(asset, **moved) == _commit_judgments(asset)
 
 
 def test_a_diagnosis_is_possible_when_every_ranking_failed(asset):

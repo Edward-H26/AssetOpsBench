@@ -9,6 +9,7 @@ from CausalDiagnosis.datasets.hyd_1.hyd_1_tables import COMPONENTS, HEALTHY, bui
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import HydraulicRigEnv
 
 HAS_DATA = Path(default_facts_path()).exists()
+WAIT_REFUSAL = "timeout must be a positive integer"  # the refusal of a wait whose timeout writes no integer at or above 1
 
 
 @pytest.fixture(scope="session")
@@ -56,8 +57,9 @@ def read(env, group="tier1", cycles=1):
 
 
 def wait(env, timeout=None):
-    """One call of wait_for_notification, which ends at the first notification or after timeout cycles."""
-    return env.step({"type": "wait_for_notification", "timeout": timeout})
+    """One call of wait_for_notification, which ends at the first notification or after timeout cycles, by default every cycle up
+    to the horizon of the configuration, since every wait states its timeout."""
+    return env.step({"type": "wait_for_notification", "timeout": env.config.horizon - env.time if timeout is None else timeout})
 
 
 def advance(env, cycles):

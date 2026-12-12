@@ -1,6 +1,6 @@
 # Time inside calls to tools outside the environment leaves the thinking clock
 
-Status: settled, not built on this commit. This page is the whole design.
+Status: settled and built on this commit. This page is the whole design and stays as its record, so section 2 describes the clock before the change.
 
 Base: the main branch as of this page. Every path and name below was checked on that tree.
 

@@ -11,9 +11,7 @@
     "resamples": 10000,
     "level": 0.95,
     "seed": 0,
-    "method": "percentile interval of a bootstrap that resamples whole start combinations",
-    "min_clusters": 30,
-    "min_clusters_rule": "below this number of start combinations a cell prints its estimate alone, without interval and without standard error"
+    "method": "percentile interval of a bootstrap that resamples whole start combinations"
   },
   "counting": {
     "unscored": "a played episode that the verifier did not score counts as a failure on every outcome that is a share or a pass, and as zero on a graded outcome; it is left out of the means of cost, time and calls, whose cells print their own number of episodes",
@@ -35,7 +33,7 @@
     "causal": "CausalDiagnosis agent",
     "causal+mcp": "CausalDiagnosis agent + CausalDiagnosis MCP"
   },
-  "tool_levels": "Every row plays the framework's tools with get_asset_profile and the three answer tools, submit_diagnosis, declare_insufficient_evidence and finish. A row with the MCP adds get_current_time and wait_for_notification where its layers run a clock, lookup_fix where repair rules run on a clock, summarize_changes_since except on plan_execute+mcp and agent_as_tool+mcp, whose agent declarations withhold it, and the four tools of the MCP.",
+  "tool_levels": "Every row plays the framework's tools with get_asset_profile and the three answer tools, submit_diagnosis, declare_insufficient_evidence and finish, and with get_current_time and wait_for_notification where its layers run a clock. A row with the MCP adds lookup_fix where repair rules run on a clock, summarize_changes_since except on plan_execute+mcp and agent_as_tool+mcp, whose agent declarations withhold it, and the four tools of the MCP.",
   "questions": [
     {"id": "RQ1", "table": "agents", "families": ["h0"], "tests": [],
      "text": "Whether an LLM judge of the trajectory and the verifier of the hidden state reach the same conclusions on which episodes succeed and on which agent is better."},
@@ -61,7 +59,7 @@
                 ["H1d", "causal+mcp", "agent_as_tool+mcp"], ["H2a", "plan_execute+mcp", "plan_execute"], ["H2b", "agent_as_tool+mcp", "agent_as_tool"],
                 ["H2c", "causal+mcp", "causal"]],
       "holds": "both paired differences lie above zero and both Holm decisions reject; both below zero with both decisions rejecting reads reversed",
-      "floor": "a comparison of an H1 test against a reference row whose pass rate lies below the floor of pass is reported as uninformative, its tests kept in the family"
+      "floor": "a comparison of an H1 test against a reference row is reported as uninformative, its tests kept in the family, when the passes of that row are not separated from those of the uniform random reference policy on the same episodes: each episode of the row is paired with the episode of the random policy on the same preset, seed and scenario, and the row is at the floor when its pass count k over its n episodes lies below the smallest count that an exact one-sided binomial test at the registered level separates from the passes of the paired episodes of the random policy; a row with an episode that the random policy did not play stops the table"
     },
     "h1_top": {
       "preset": "deterioration", "start_set": "test", "measures": ["diagnosis_all_correct", "pass"], "direction": "above", "size": 8,
@@ -91,32 +89,33 @@
       "preset": "deterioration", "reference_preset": "base", "start_set": "test", "measures": ["pass"], "direction": "two-sided", "size": 3,
       "tests": [["F_a", "plan_execute+mcp"], ["F_b", "agent_as_tool+mcp"], ["F_c", "causal+mcp"]],
       "holds": "the difference differs from zero and Holm rejects; the registered expectation is a difference below zero",
-      "floor": "a test whose base layer cell has a pass rate below the floor of pass is reported as uninformative",
+      "floor": "a test whose base layer cell is at the floor, as agents states it, is reported as uninformative",
       "cells": "the full environment is the row of the part environment of the agents grid, the base layer its row of the main table, both on a server without LoRA adapters"
     },
     "layers": {
       "preset": "every rung of the ladder after the first", "start_set": "test", "measures": ["pass"], "direction": "two-sided", "size": 5,
       "tests": "one test per rung of the ladder after the first against the rung below it, pooled over the three rows with the MCP",
       "holds": "the pooled difference differs from zero and Holm rejects",
-      "floor": "a test whose rung below has a pooled pass rate below the floor of pass is reported as uninformative",
+      "floor": "a test whose rung below is at the floor over the episodes it pools, as agents states it, is reported as uninformative",
       "expectation": "every rung serves the rows with the MCP the tools its layers need, so the difference of a rung measures the mechanism its layer adds; the effect of each single layer is read on the reference policies as well, which need no model"
     },
     "parallel_time": {
       "preset": "deterioration", "start_set": "test", "measures": ["repair_declared"], "direction": "below", "size": 1,
       "tests": [["P_a", "causal+mcp", "the schedule of candidate plans on against off"]],
-      "holds": "the difference lies below zero, its test rejects and both margins are met",
-      "margin_pass": 0.05,
-      "margin_cost": 0.25,
-      "margin_rule": "the lower end of the 95 percent interval of the paired pass difference lies above minus margin_pass, and the upper end of the 95 percent interval of the paired difference of the cost over the oracle lies below margin_cost",
+      "holds": "the difference lies below zero and its test rejects, with no detected loss of pass and no detected rise in cost",
+      "detection_rule": "a loss of pass is detected when the 95 percent interval of the paired pass difference lies wholly below zero, and a rise in cost when the 95 percent interval of the paired difference of the cost over the oracle lies wholly above zero; an interval that detects nothing is no evidence that a loss is small, so both intervals are printed beside the two flags",
       "floor": "none"
     }
   },
-  "ablations": "the tables of the supporting ablations keep a Holm of their own over the tests they hold and decide nothing, the robustness check of H1 at the third guidance level among them, and the table of L1, the misdiagnosis price at the budget of the asset, is descriptive and holds no test",
+  "ablations": "the tables of the supporting ablations keep a Holm of their own over the tests they hold and decide nothing, the robustness check of H1 at the third guidance level among them, the arm of the revision after repair, a toggle of the repair rules, with a Holm of its own over the pass differences of the two rows of the CausalDiagnosis agent among them too, and the table of L1, the misdiagnosis price at the budget of the asset, is descriptive and holds no test",
   "descriptive": {
-    "exact_match": "the exact match of the faulty set (key faulty_set_right) for every row, with its constant-answer baseline, the share of the episodes of the start set that falls on the most frequent faulty set, and its floor, the larger of the floor of pass and that baseline; a rate at or below its floor is marked",
-    "floor_of_pass": 0.05,
+    "exact_match": "the exact match of the faulty set (key faulty_set_right) for every row, with its constant-answer baseline, the share of the episodes of the start set that falls on the most frequent faulty set, and its floor, that baseline; a rate at or below its floor is marked",
     "restored": "the share of episodes that end with every component at its healthy level and no work order on a healthy component (key restored_clean), for every row",
     "funnel": "per row the shares of the planned episodes that reach an accepted diagnosis, the right faulty set, Top-1, an order on every faulty component, no order on a healthy component and a finish, and the counters of the episode records",
+    "service_cuts": {
+      "rule": "per row the share of the classed episodes played that the model service cut, an episode cut when any of its attempts holds an event of the classes listed here, with the interval of every proportion of the tables; a design is flagged when the paired difference of its share against each other design of the same configuration, paired by start, has a lower bound above zero in the percentile interval of a bootstrap clustered by block, and it is not judged when its configuration has no other design or a comparison has no pair or prints no interval; a description with no test, in no family and with no correction",
+      "classes": ["failed_attempt", "failed_model_call", "held_at_cut"]
+    },
     "system_contrast": "the paired difference between the CausalDiagnosis agent with the MCP and each common design without it, with its interval and its two parts, and no test",
     "pairs_by_fault": "the paired differences of the agents family per component that is healthy at the start and per pair of a component and a faulty level, read as a description of the fault situations of the asset",
     "healthy_control": "false alarms and unnecessary work orders of each row when the monitor's flag is false, on the start with no faulty component, as counts and with no test",
@@ -132,6 +131,7 @@
     "a12": "the table A12 of aggregate.py, the calibration of the CausalDiagnosis MCP; a supporting ablation with the Holm of its own that the entry ablations names, deciding nothing",
     "misdiagnosis_price": "the table MISDIAGNOSIS_PRICE of aggregate.py, what the price of a wrong diagnosis changes in how the agents commit to a diagnosis; a supporting ablation with the Holm of its own that the entry ablations names, deciding nothing",
     "switches": "the table SWITCHES of aggregate.py, what each option of a layer adds on the full environment; descriptive, with no confirmatory test",
+    "revise_after_repair": "the table REVISE_AFTER_REPAIR of aggregate.py, what one revision of the diagnosis of record after a repair adds for the CausalDiagnosis agent; a supporting ablation with the Holm of its own that the entry ablations names, deciding nothing",
     "gepa": "the table GEPA of aggregate.py, what each loop spent and where its final block came from, the trainable interface of the environment for the task block; descriptive, with no confirmatory test",
     "gepa_curve": "the table GEPA_curve of aggregate.py, whether the verifier's feedback teaches the prompt more than its score does, the environment's online training signal; descriptive, with no confirmatory test",
     "h1_guidance": "the table H1_GUIDANCE of aggregate.py, whether H1 holds without the guidance of the main level; a supporting ablation with the Holm of its own that the entry ablations names, deciding nothing",
@@ -164,6 +164,7 @@
     "A12": "descriptive.a12",
     "MISDIAGNOSIS_PRICE": "descriptive.misdiagnosis_price",
     "SWITCHES": "descriptive.switches",
+    "REVISE_AFTER_REPAIR": "descriptive.revise_after_repair",
     "GEPA": "descriptive.gepa",
     "GEPA_curve": "descriptive.gepa_curve",
     "AGENTS": "families.agents",
@@ -188,6 +189,7 @@
     "TRAINING_pairs": "families.training",
     "TRAINING_RECORD": "descriptive.training_record",
     "FUNNEL": "descriptive.funnel",
+    "SERVICE_CUTS": "descriptive.service_cuts",
     "FAILURES": "descriptive.failure_classes",
     "SYSTEM_CONTRAST": "descriptive.system_contrast",
     "PAIRS_BY_FAULT": "descriptive.pairs_by_fault",
@@ -233,17 +235,5 @@
     "reply_tokens": 2048,
     "reply_tokens_rule": "the tokens left free for the reply of every judge call, a value of the scoring and of no agent: the client default DEFAULT_MAX_TOKENS of src/llm/base.py with which the evaluation of AssetOpsBench runs; the judge sends it as max_tokens on every request, the cut of its input leaves it free, and a reply cut at it is a failed call counted false",
     "cut_rule": "the judge reads the whole trajectory and the whole answer; only a prompt whose tokens, counted by the served judge, pass its served context less the reply tokens of the judge request is cut, by the least that fits: records nearest the middle leave first, never a write, then the texts of the kept records are headed to one length, then the answer; the judge record names what was cut"
-  },
-  "development": {
-    "valid_share": 0.5,
-    "exact_match_alpha": 0.05,
-    "exact_match_bar_rule": "the bar is the smallest count of the episodes of the round that an exact one-sided binomial test at exact_match_alpha separates from the count of the constant answer on the same episodes, and it must lie above the floor of the exact match on the starts that the round plays",
-    "max_harness_share": 0.02,
-    "patience_share": 0.9,
-    "patience_factor": 2,
-    "patience_steps": 2,
-    "patience_steps_rule": "the patience values that the optional development check of run_checks.py plays, the first included, a development check whose result no run of record reads, every run keeping the patience of the failure card of the asset file; no step may reach the horizon of the preset, where the failure rule never fires",
-    "start_share": 0.5,
-    "start_share_rule": "the share of the development starts of the asset that a round and the optional development check of run_checks.py play, rounded up to a whole start"
   }
 }

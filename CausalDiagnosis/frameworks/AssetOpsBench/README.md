@@ -3,12 +3,13 @@
 This folder holds everything of AssetOpsBench (Patel et al., arXiv 2506.03828v4) that CausalDiagnosis runs: the two agents of
 the paper, the tool servers the AssetOpsBench rows of the tables play, the judge, the hydraulic scenarios of the dataset, the
 reproduction of the paper's granite row and the cluster scripts of these parts. `__init__.py` is its declaration, which
-`CausalDiagnosis/utils/frameworks.py` reads as data (`CausalDiagnosis/frameworks/README.md`). No file outside `frameworks/`
-imports a module of this folder. The core reaches each part by the name the declaration gives it.
+`CausalDiagnosis/utils/frameworks.py` reads as data (`CausalDiagnosis/frameworks/README.md`). Outside `frameworks/` only tests
+import a module of this folder (`CausalDiagnosis/utils/tests/test_framework_boundary.py` holds the rule for every other
+module). The core reaches each part by the name the declaration gives it.
 
 | folder | what it holds | how the core reaches it |
 | --- | --- | --- |
-| `agents/` | the paper-era Plan-Execute and Agent-As-Tool agents and IBM's ReActXen library | `AGENTS`: `plan_execute`, `agent_as_tool`, `scripted` |
+| `agents/` | the paper-era Plan-Execute and Agent-As-Tool agents, IBM's ReActXen library, the scripted wiring check and the MCP follower check | `AGENTS`: `plan_execute`, `agent_as_tool`, `scripted`, `mcp_follower` |
 | `tool_servers/` | the servers `iot`, `fmsr`, `wo` and `task` behind the metering layer, their tool contract and briefing, and the recorded history engine they serve from | `SURFACES`: `aob` |
 | `LLM_Judges/` | the judge of an episode, the judge of finished runs and the truncation pass of the judge | `JUDGES`: `local` |
 | `scenarios/` | the download of the hydraulic scenarios, their anchors on the recordings of `hyd_1` and the preset `anchored.json` | `SCENARIO_SETS`: `anchored`, `CONFIGS`: `scenarios` |

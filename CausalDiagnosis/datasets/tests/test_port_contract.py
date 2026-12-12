@@ -179,6 +179,51 @@ def test_the_recorded_work_orders_of_the_source_are_the_fix_history_of_the_episo
     assert env.fix_history == []
 
 
+def test_the_revision_after_repair_is_inert_on_a_kind_that_replays_no_repair(port_records):
+    """The switch revise_after_repair holds only where the evidence kind replays repairs: on the port, whose kind replays none, a
+    diagnosis after the close of an order keeps the refusal of one write, and the profile, both briefings at every level and the
+    description of the diagnosis keep their bytes with the switch on."""
+    from CausalDiagnosis.environment.Causal_Diagnosis_Environment import (
+        tool_contract as contract,
+    )
+    from CausalDiagnosis.environment.Causal_Diagnosis_Environment.briefing import (
+        briefing as rig_briefing,
+    )
+    from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import (
+        WRITE_LOCK_REASON,
+    )
+    from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.aob_briefing import (
+        briefing as rows_briefing,
+    )
+    from CausalDiagnosis.mcp_servers.Environment_Actions_MCP.main import descriptions
+
+    off, on = _config(), _config(revise_after_repair=True)
+    assert not kinds.kind_of(get_profile(PORT_ID).evidence_kind).replays_repairs
+    assert on.revise_after_repair and not on.revision_on() and not off.revision_on()
+    env = world.make_env(on)
+    env.reset(0)
+    env.step({"type": "submit_diagnosis", "diagnosis": {"press": 1}, "evidence_ids": []})
+    env.step({"type": "create_work_order", "component": "press", "prediction_id": "", "evidence_ids": []})
+    while env.clock.open_orders():
+        env.step({"type": "wait_for_notification", "timeout": 1})
+    assert any(e["event"] == "work_order_closed" for e in env.log) and not env.done
+    _envelope, _cost, _done, info = env.step({"type": "submit_diagnosis", "diagnosis": {"press": 0}, "evidence_ids": []})
+    assert info["refused"] == WRITE_LOCK_REASON
+    assert [e["event"] for e in env.log].count("submit_diagnosis") == 1
+    seen = {}
+    for config in (off, on):
+        rig_env, rows_env = world.make_env(config), _recorded_env(config)
+        rig_env.reset(0)
+        rows_env.reset(0)
+        profiles = (rig_env.public_profile(), rows_env.public_profile())
+        assert not any(contract.REVISION_KEY in entry for profile in profiles for entry in profile["tools"])
+        loops = (rig_env.readings_loop(), rows_env.readings_loop())
+        briefs = [compose(profile, dataclasses.replace(config, guidance_level=level), loop)
+                  for compose, profile, loop in zip((rig_briefing, rows_briefing), profiles, loops) for level in (1, 2, 3)]
+        seen[config.revise_after_repair] = (profiles, briefs, descriptions(get_profile(PORT_ID), config)["submit_diagnosis"])
+    assert seen[True] == seen[False]
+
+
 def test_an_episode_of_the_port_runs_on_a_clock(port_records):
     for layers in (["priced", "real_time"], ["priced", "real_time", "advanced_real_time"]):
         config = compose({"asset_id": PORT_ID, "layers": layers, "start": FAULTY})

@@ -186,16 +186,34 @@ def order(step, index, state):
 
 def single_commitment(step, index, state):
     """Reads the key commits and the commitment on the board and earlier in the plan; refuses a commitment that differs from the
-    one that stands."""
+    one that stands, except the one further commitment that the key revisable_after of its row accepts after a close
+    (_revision_open)."""
     row = _row(step, state)
     if row is not None and row.commits and state.commitment is not None:
         previous = state.commitment
         own = {name: value for name, value in step.args.items() if name not in row.fills}
         held = {name: value for name, value in previous.get("args", {}).items() if name not in row.fills}
-        if previous.get("tool") == step.tool and own == held:
+        if (previous.get("tool") == step.tool and own == held) or _revision_open(step, row, state):
             return []
         return [messages.SINGLE_COMMITMENT.format(commitment=state.commitment)]
     return []
+
+
+def _revision_open(step, row, state):
+    """Reads the key revisable_after, the calls on the board, the steps earlier in the plan and the open targets of the ledger:
+    whether the step is the one further commitment that the key accepts, a call of the tool of the commitment that stands, which
+    the board holds answered once, with no commitment earlier in the plan, after a write of the class that the key names was
+    answered on a target whose repair is no longer open."""
+    if not row.revisable_after or state.commitment.get("tool") != step.tool:
+        return False
+    tools = state.table.tools
+    if (sum(1 for call in state.board.calls if call["tool"] == step.tool and call["answered"]) != 1
+            or any(tools[previous.tool].commits for previous in state.earlier if previous.tool in tools)):
+        return False
+    open_targets = state.walk.open_targets()
+    return any(call["answered"] and call["tool"] in tools and tools[call["tool"]].write == row.revisable_after
+               and tools[call["tool"]].target and call["args"].get(tools[call["tool"]].target) not in open_targets
+               for call in state.board.calls)
 
 
 def end_last(step, index, state):

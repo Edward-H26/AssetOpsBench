@@ -3,7 +3,7 @@ an answer shows it, read by every agent that plays these servers (the surface of
 Agent-As-Tool port).
 
 From the priced rows on, the layer appends to every answer one line holding a JSON object with the steps left, the budget left
-and, on the rows with a clock, the cycle and the notifications. An answer shows that the environment ended the episode in three
+and, on the rows with a clock, the cycle, the notifications and the open work orders. An answer shows that the environment ended the episode in three
 ways: the refusal every server answers after the end, an accepted finish, and a receipt with no step left or with the end event
 among its notifications.
 """

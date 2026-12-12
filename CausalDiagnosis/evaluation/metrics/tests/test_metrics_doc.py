@@ -98,7 +98,6 @@ def counts():
         (f"The {len(design.REFERENCE_POLICIES)} policies of `REFERENCE_POLICIES`", len(design.REFERENCE_POLICIES)),
         (f"runs the {rows} configurations of `AGENT_ROWS`", rows),
         (f"reject over the {hypotheses} tests of `tab:hyp`", hypotheses),
-        (f"lies below {round(100 * aggregate.registered_floor(None))}% is at floor", aggregate.registered_floor(None)),
         (f"names {WORDS[len(groups)]} primary groups", len(groups)),
         (f"Its {h1_top} tests share one Holm correction with the {h2_prime} tests of H2' in the group `agents_environment`", h1_top),
         (f"Its {h2_prime} tests share one Holm correction with the {h1_top} tests of `h1_top` in the group `agents_environment`, "

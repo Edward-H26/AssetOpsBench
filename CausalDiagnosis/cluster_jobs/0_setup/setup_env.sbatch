@@ -6,7 +6,7 @@
 # Builds the Python environment of the lock of this tree on a CPU node, once per lock: uv sync --frozen into ENVS/<lock>, the
 # form of the laptop's environment, with the uv that wrote the lock and its Python under ROOT/tools, so that the home folder
 # gains no file. Every clone with the same lock uses that environment, and fork_python of env.sh imports the code of the
-# clone that runs. An environment whose sync finished, which the mark .cd_synced with the SHA-256 of the lock states, is checked
+# clone that runs. An environment whose sync finished, which the mark .causaldiagnosis_synced with the SHA-256 of the lock states, is checked
 # and not built again, and any other is synced again. Every fetch of the job, the installer of uv, the Python and the packages
 # of the lock, runs under retry_fetch of functions.sh, uv and the fetch of the installer script under the timeout of the
 # fetches, and uv keeps its cache under CACHE on scratch, so the packages that one attempt fetched serve the next attempt and the next job. The job records the installed
@@ -42,10 +42,10 @@ if env_synced "$ENV"; then
 else
   retry_fetch "$UV_PYTHON_INSTALL_DIR" uv python install "$PYTHON_VERSION" || exit 3
   UV_PROJECT_ENVIRONMENT=$ENV UV_LINK_MODE=copy retry_fetch "$UV_CACHE_DIR" uv sync --frozen --python "$PYTHON_VERSION" || exit 3
-  sha256_of uv.lock > "$ENV/.cd_synced"
+  sha256_of uv.lock > "$ENV/.causaldiagnosis_synced"
 fi
 fork_python
 python --version
 uv pip freeze --python "$ENV/bin/python" | grep -v '^-e ' > "$ENV/installed.txt" || exit 3
 sha256sum uv.lock "$ENV/installed.txt"
-echo "CD_SETUP_DONE"
+echo "CAUSALDIAGNOSIS_SETUP_DONE"

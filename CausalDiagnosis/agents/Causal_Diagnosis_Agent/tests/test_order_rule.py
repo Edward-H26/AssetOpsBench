@@ -423,10 +423,11 @@ def test_a_repeated_plan_is_cut_at_the_order_on_a_component_that_holds_a_work_or
     """After the cut, the model sends its whole plan again, once without the refused order and once with it. Each repeat is cut at the
     order on the component that already holds a work order, before any call: where orders take time with the reason that names the
     open repair and its close, and where an order closes inside its call with the reason that names the closed work order; with the
-    refused order in the plan its reason is carried too. The remaining orders are then placed and the episode passes."""
+    refused order in the plan its reason is carried too. After the two repeats, which made no call, the request asks for one step and
+    the model picks the first of the remaining orders; the remaining orders are then placed and the episode passes."""
     config, _start = _development_start(config_name, _two_faulty_and_a_healthy)
     plans, state = _outside_plans(_repeat_then_remaining)
-    ep_dir = _episode(tmp_path, config_name, config, ScriptedPlanner(plans), aob)
+    ep_dir = _episode(tmp_path, config_name, config, ScriptedPlanner(lambda prompt, call: causal.the_step_it_would_send(prompt, plans(prompt, call))), aob)
     decision = _the_cut_decision(ep_dir, state)
     assert decision["cut"] is not None and decision["cut"]["step"] == 3, f"the plan check did not cut the plan at the order on {state['healthy']}: {decision['cut']}"
     records = _records(ep_dir)

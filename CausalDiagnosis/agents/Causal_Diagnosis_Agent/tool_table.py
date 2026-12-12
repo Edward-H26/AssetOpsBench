@@ -54,7 +54,7 @@ def rig_declaration(asset_id, contract, noun="asset"):
     engine = engine_rows(contract)
     return Declaration(asset_id=asset_id, kind=KIND, surface=None, vocabulary=Vocabulary(noun=noun, short_noun=noun), rows=engine,
                        listed_rows={}, server_roles={}, cards=(), advice=advice_records(engine), events=tuple(contract["clock"]["notifying_events"]),
-                       rules=None, binding=None)
+                       rules=None, binding=None, stopping_events=tuple(contract.get("stopping_events", ())))
 
 
 def contract_listing(declaration, servers):

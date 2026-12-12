@@ -44,7 +44,7 @@ No run of the training path on the cluster is recorded for this tree. Part C of 
 6. No learning run goes through reset and step, and none can on the preset of the training table. Both methods play their episodes through the tool servers, and both wrappers refuse a configuration whose clock charges thinking time, since an episode played in the process of its caller does not measure it (`HydraulicRigGym.__init__` raises on `THINKING_MODES`). The training table plays such a preset.
 7. The card that the reflection model of GEPA reads carries the verifier's verdict under the names of the measures (`feedback_card`, and the score alone in `online_loop.py`). The card stays as it is: the verdict is the signal of the method, and no text that the agent reads changes.
 
-One point that looks like a gap and is not. `train_lora.py` passes the registered warmup 0.03 as `warmup_steps`. At the pinned release of `transformers` a value below 1 is read as a share of the training steps (`TrainingArguments`, `math.ceil(num_training_steps * self.warmup_steps)`), so the behavior is the warmup ratio that the docs state.
+One point that looks like a gap and is not. `train_lora.py` passes the registered warmup as `warmup_steps`. At the pinned release of `transformers` a value below 1 is read as a share of the training steps (`TrainingArguments`, `math.ceil(num_training_steps * self.warmup_steps)`), so a share registered there behaves as a warmup ratio, and the registered 0 gives no warmup.
 
 ## 3. Design
 
@@ -65,15 +65,15 @@ The methods stay what the docs and the paper describe. The design adds the sourc
 
 ### 3.3 Sampling
 
-For each agent and fold, `samples_per_state` sampling runs, 17, play the training initial states of the fold's model once each, at the sampling temperature 0.7 in place of the agent's temperature of zero, on the preset of the training table with the MCP on. The preset charges the wall seconds of thinking, so a run of record plays one episode at a time with the cache of the model server emptied before each. The episodes enter no result table. One round is sampled. A fold whose first round keeps fewer episodes than the gate gets one more round of the same size, and after that no adapter.
+For each agent and fold, `samples_per_state` sampling runs, 30, play the training initial states of the fold's model once each, at the sampling temperature 1.0 in place of the agent's temperature of zero, on the preset of the training table with the MCP on. The preset charges the wall seconds of thinking, so a run of record plays one episode at a time with the cache of the model server emptied before each. The episodes enter no result table. One round is sampled. A fold whose first round keeps fewer episodes than the gate gets one more round of the same size, and after that no adapter.
 
 The control arm trains on as many episodes as the filter kept, drawn uniformly without replacement under seed 0 from every sampled episode that holds a usable call, without reading a verdict (`control_draw`).
 
 ### 3.4 The update
 
-Every usable model call of a kept episode is one example, the prompt as the agent sent it and the reply as the completion (`call_examples`). The trainer fits a LoRA adapter of rank 64 with alpha 64 and dropout 0.05 on the query, key, value, output, gate, up and down projections, for 5 epochs at a learning rate of 5e-4 with a cosine schedule after a warmup over 3 percent of the steps, 8 examples per optimizer step, no weight decay, gradient clipping at 1.0, BF16 and seed 0, with the loss on the reply tokens alone and the examples above 32,768 tokens left out.
+Every usable model call of a kept episode is one example, the prompt as the agent sent it and the reply as the completion (`call_examples`). The trainer fits a LoRA adapter of rank 64 with alpha 64 and dropout 0 on the query, key, value, output, gate, up and down projections, for 5 epochs at a learning rate of 5e-4 with a linear schedule and no warmup, 8 examples per optimizer step, no weight decay, gradient clipping at 1.0, BF16 and seed 42, with the loss on the reply tokens alone and the examples above 32,768 tokens left out.
 
-`rft.json` holds rank 16, alpha 32, 2 epochs, a learning rate of 1e-4 and 16 examples per optimizer step today. A change of its own sets the five values of this section and no other key, and part A changes no value. The registered number of the batch is the effective batch, `per_device_batch` times `gradient_accumulation`, and its split between the two keys is set by the memory of the card at the trial. The sampling stage of the trial does not read these keys, and its training stage plays on a commit that holds them.
+`rft.json` holds rank 64, alpha 64, 5 epochs, a learning rate of 5e-4 and 8 examples per optimizer step, one example per device over 8 steps of gradient accumulation. A change of its own sets the five values of this section and no other key, and part A changes no value. The registered number of the batch is the effective batch, `per_device_batch` times `gradient_accumulation`, and its split between the two keys is set by the memory of the card at the trial. The sampling stage of the trial does not read these keys, and its training stage plays on a commit that holds them.
 
 The maximum length is the one open value. The first sampling stage of the trial reports the prompt length of every call. If no call is longer than 32,768 tokens, the value never binds and keeps its source. If some are, the value is settled with the measured lengths before any training of record.
 
@@ -81,22 +81,21 @@ The maximum length is the one open value. The first sampling stage of the trial 
 
 Sources were searched in this order: the three papers that the methods rest on (SWE-Gym for rejection sampling fine-tuning, GEPA, LoRA), the code that those papers name (Unsloth, torchtune, the gepa package), then the defaults of the pinned training libraries. A page that only happens to share a number is no source. Section 12 lists the sources.
 
-Verdicts. SOURCE: the method's paper or the code it names states this value for this role. OTHER ROLE: the method's paper states this value, for another model or step. DEFAULT: the default of the pinned library or of the method's code. OWN: no source read gives it, so it is a choice of this project.
+Verdicts. SOURCE: the method's paper or the code it names states this value for this role. OTHER ROLE: the method's paper or its released code states this value, for another model or step. DEFAULT: the default of the pinned library or of the method's code. OWN: no source read gives it, so it is a choice of this project. A number that follows from declared numbers is marked derived.
 
 | Key of `rft.json` | Value | Verdict | Source or closest published value |
 | --- | --- | --- | --- |
 | `name`, `about` | texts | not a number | The name and the description of the file. |
-| `samples_per_state` | 17 | OWN | SWE-Gym samples 6 trajectories per instance at temperature 0.5 for on-policy data (section 4.2) and 30 rollouts per task at temperature 1.0 in iterative rejection sampling (section 4.3). No source gives 17. |
-| `sampling_temperature` | 0.7 | OWN | 0.5 and 1.0 in the two passages above, zero elsewhere (SWE-Gym, section 4.2). No source gives 0.7. |
+| `samples_per_state` | 30 | SOURCE | SWE-Gym performs 30 rollouts per task at temperature 1.0 in each iteration of the iterative rejection sampling of its policy (section 4.3), the experiment whose LoRA setting appendix B.3 gives. Its on-policy data of section 4.2 samples 6 trajectories per instance at temperature 0.5. |
+| `sampling_temperature` | 1.0 | SOURCE | The temperature of the 30 rollouts above (SWE-Gym, section 4.3, and the caption of Figure 6). Section 4.2 samples at 0.5 and uses zero where no temperature is named. SGLang 0.5.19 samples this model at 1.0 when a request names no temperature. |
 | `rounds` | 1 | OWN | The main result of SWE-Gym fine-tunes once on the successful trajectories (section 4.2), and its iterative variant runs two iterations (section 4.3). The builder refuses any other value (`build`). |
 | `filter` | good | not a number | The method keeps success trajectories (SWE-Gym, section 4.1). The predicate is the environment's own, `good`. |
-| `minimum.kept_per_training_state` | 1 | OWN | A gate of this project. No source has one. |
-| `minimum.extension_rounds` | 1 | OWN | The same. |
-| `control_seed` | 0 | OWN | A declared seed. |
+| `minimum.kept_per_training_state` | 1 | OWN | A gate of this project. No source has one: SWE-Gym, GEPA and LoRA state no minimum of kept data. |
+| `minimum.extension_rounds` | 1 | OWN | The same. No source states a further round below a minimum. |
+| `control_seed` | 0 | OWN | A declared seed. SWE-Gym states no seed for its draw, and the seed 0 of GEPA and of the gepa package belongs to other draws. |
 | `folds.file`, `folds.development_file` | file names | not a number | K = 2 and seed 0 stand inside the files, see the second table. |
-| `gepa.max_episodes` | 240 | OWN | GEPA reports budgets per benchmark, for example the rollouts at which it matches the best validation score of its baseline. None is a rule that gives 240. |
 | `gepa.block` | 3 | SOURCE | "All GEPA optimization runs use a minibatch size of 3" (GEPA, appendix G.4). The package default is the same (`gepa/api.py`). |
-| `gepa.window` | 2 | OWN | The online loop is written in the module because the package works on a fixed validation set. The window has no counterpart there. |
+| `gepa.window` | 2 | OWN | The online loop is written in the module because the package works on a fixed validation set. The window has no counterpart there, and the GEPA paper states none. |
 | `gepa.children` | 1 | SOURCE | Algorithm 1 of GEPA proposes one new candidate per iteration. |
 | `gepa.gepa_seed` | 0 | DEFAULT | `seed: int = 0` in the package (`gepa/api.py`). |
 | `gepa.card` | verifier | not a number | The arm that the loops of record play by default. |
@@ -104,21 +103,21 @@ Verdicts. SOURCE: the method's paper or the code it names states this value for 
 | `gepa.unanswered_proposals` | 2 | OWN | Operational. The reason stands beside `UNANSWERED_PROPOSALS_KEY` in `registered_numbers.py`. |
 | `lora.r` | 64 | SOURCE | The LoRA setting of the policy in SWE-Gym: "LoRA rank to 64" (appendix B.3). |
 | `lora.alpha` | 64 | SOURCE | Alpha equals the rank, by the rule of the LoRA paper, which sets alpha to the first rank it tries and does not tune it (LoRA, section 4.1). |
-| `lora.dropout` | 0.05 | OWN | SWE-Gym states none. Unsloth and PEFT default to 0. |
+| `lora.dropout` | 0.0 | DEFAULT | `peft` 0.21.2 (`LoraConfig`), also the default of Unsloth and the value of the LoRA configurations of torchtune for the model family of SWE-Gym. The SWE-Gym paper states none for its policy, and its LoRA script, which trains its verifier, sets 0. |
 | `lora.target_modules` | q, k, v, o, gate, up, down projections | SOURCE | The same seven names in the same order in Unsloth (`unsloth-cli.py`). |
 | `training.epochs` | 5 | SOURCE | SWE-Gym, appendix B.3. |
 | `training.learning_rate` | 5e-4 | SOURCE | SWE-Gym, appendix B.3. |
-| `training.lr_scheduler` | cosine | OWN | SWE-Gym states none. Unsloth and `transformers` default to linear. The LoRA configuration of torchtune for the model family of SWE-Gym uses a cosine schedule with warmup (`recipes/configs/qwen2_5/7B_lora_single_device.yaml`), a path SWE-Gym did not use for its adapters. |
-| `training.warmup` | 0.03 | OWN | Unsloth defaults to 5 steps, `transformers` to none. |
+| `training.lr_scheduler` | linear | DEFAULT | `transformers` 5.19.0 (`TrainingArguments`), also the default of Unsloth. The SWE-Gym paper states none for its policy, and its two released recipes differ, linear in its LoRA script and a cosine schedule with warmup in its full-parameter recipe. The LoRA paper trains with a linear schedule. |
+| `training.warmup` | 0 | DEFAULT | `transformers` 5.19.0 (`TrainingArguments`). The SWE-Gym paper states none for its policy, and its two released recipes differ, 15 steps in its LoRA script and 5 steps in its full-parameter recipe. |
 | `training.weight_decay` | 0.0 | DEFAULT | `transformers` 5.19.0 (`TrainingArguments`). Unsloth defaults to 0.01. |
 | `training.max_grad_norm` | 1.0 | DEFAULT | `transformers` 5.19.0 (`TrainingArguments`). |
 | `training.per_device_batch`, `training.gradient_accumulation` | effective batch 8 | SOURCE | SWE-Gym, appendix B.3: "batch size to 8". The registered number is the product of the two keys, and section 3.4 says how the split is set. |
 | `training.max_length` | 32,768 | OTHER ROLE | "max context length of 32768" is the setting of the full fine-tuning in SWE-Gym (appendix B.2), while its LoRA setting, which the rows above cite, is trained "with a context window of 10240" (appendix B.3). Its verifier training keeps only trajectories within 32k tokens (SWE-Gym, section 5.1.1). The base model of SWE-Gym has a context of 32k tokens, and the served context here is 131,072 (section 2.2). |
-| `training.seed` | 0 | OWN | A declared seed. The library default is 42. |
+| `training.seed` | 42 | DEFAULT | `transformers` 5.19.0 (`TrainingArguments`). The SWE-Gym paper states none for its policy, and its two released recipes differ, 3407 in its LoRA script and 42 in its full-parameter recipe. |
 | `training.precision` | bf16 | DEFAULT | `trl` 1.16.0 (`SFTConfig`), and the dtype of the checkpoint. |
 | `training.gradient_checkpointing` | true | DEFAULT | `trl` 1.16.0 (`SFTConfig`). |
-| `training.attention` | sdpa | OWN | An implementation setting of the model load. No recipe names one. |
-| `training.save_steps` | 50 | OWN | Operational. It sets where a requeued job resumes and no weight. The library default is 500. |
+| `training.attention` | sdpa | DEFAULT | `transformers` 5.19.0 loads the model with sdpa when no implementation is named. No SWE-Gym recipe, LoRA statement or model card line names one. |
+| `training.save_strategy` | epoch | OTHER ROLE | SWE-Gym's LoRA script, which trains its verifier, saves once per epoch (`save_strategy`). Its full-parameter recipe names no interval, and the torchtune commit that runs it saves after every epoch. Operational: it sets where a requeued job resumes and no weight. |
 | `training.logging_steps` | 10 | DEFAULT | `trl` 1.16.0 (`SFTConfig`). |
 
 The setting of appendix B.3 was published for a 32B model on another agent scaffold with a context window of 10,240 tokens. It is the one published LoRA setting of a policy in the method's source, and it is taken as published, except its context window (`training.max_length` above).
@@ -127,12 +126,13 @@ Numbers of the recipe that stand outside `rft.json`:
 
 | Number | Where | Verdict | Note |
 | --- | --- | --- | --- |
-| K = 2 folds, seed 0 | `folds.json`, `folds_development.json` | OWN | The fold rule takes any K up to the number of single faults. |
-| Five initial states per training combination | `CausalDiagnosis/environment/Causal_Diagnosis_Environment/start_state_seeds.py` | OWN | The states of a combination that no replicate of the test set plays. |
+| K = 2 folds, seed 0 | `folds.json`, `folds_development.json` | OWN | The fold rule takes any K up to the number of single faults. The three papers state no count of folds, and the literature on cross-fitting, which defines K, was not searched. |
+| Five initial states per training combination | `CausalDiagnosis/environment/Causal_Diagnosis_Environment/start_state_seeds.py` | derived | The states of a combination that no replicate of the test set plays, the starting offsets of a combination less the `REPLICATES` that the test set plays, so no value is picked. |
 | LoRA bias none | `train_lora.py` | DEFAULT | `peft` 0.21.2 (`LoraConfig`). |
-| Loss on the reply alone | `train_lora.py` | OWN | An option of the pinned trainer (`completion_only_loss` of `SFTConfig`). SWE-Gym does not state its loss mask. |
-| Two checkpoints kept | `train_lora.py` | OWN | Operational (`save_total_limit`). |
-| Declaration credit of the stream, zero | the GEPA step of the section "Training in the environment" of `CausalDiagnosis/docs/experiments.md` | OWN | So that no candidate climbs by declaring. |
+| Loss on the reply alone | `train_lora.py` | OTHER ROLE | Both released training recipes of SWE-Gym mask the prompt, `train_on_responses_only` in its LoRA script and `train_on_input: False` in its full-parameter recipe, while its paper states no loss mask. The pinned trainer sets it with `completion_only_loss` of `SFTConfig`. |
+| Every checkpoint kept | `train_lora.py` | DEFAULT | `transformers` 5.19.0 (`save_total_limit` of `TrainingArguments`), and neither released recipe of SWE-Gym sets a limit. Operational: it sets the disk that a training job uses and no weight. |
+| Declaration credit of the stream, zero | the GEPA step of the section "Training in the environment" of `CausalDiagnosis/docs/experiments.md` | OWN | So that no candidate climbs by declaring. GEPA, SWE-Gym and LoRA state no credit for a declaration. |
+| GEPA budget per loop | `registered_budget` of `CausalDiagnosis/training/gepa_prompt_optimization/loop_settings.py` | OWN | `samples_per_state` times the training initial states of the fold's model, the episodes of one round of the sampling of the fold, so that the loop and the fine tuning of a fold play as many training episodes. The relation is this project's own: GEPA matches its budget to that of the other prompt optimizer per benchmark and runs its weight-space baseline at a fixed 24,000 rollouts (appendix G.4). |
 
 ### 3.6 The variants of the training table
 
@@ -224,9 +224,9 @@ The rule of the tree for the hours of a job: the episodes of the cut times the s
 | trial 0 | none | The build of the training environment on a compute node and one smoke job on one card |
 | trial 1 | the training initial states of one fold of the development split | none |
 | trial 2 | `samples_per_state` minus one further sampling lines of that size, then one replicate of the three evaluation lines | One CPU job for the data, and one training job per arm on one card each |
-| trial 3 | at most `gepa.max_episodes` in the loop, then one replicate of the line `gepa` | A second card holds the reflection model while the loop plays |
+| trial 3 | at most the budget of the loop, `samples_per_state` times the training initial states of the fold, then one replicate of the line `gepa` | A second card holds the reflection model while the loop plays |
 | record 1 | `samples_per_state` times the training initial states of a fold, for each of the two folds, then the three evaluation lines | One CPU job for the data per fold, and one training job per arm and fold |
-| record 2 | at most `gepa.max_episodes` per loop, three loops per fold, then the three evaluation lines | The card of the reflection model during the loops |
+| record 2 | at most the budget of a loop, `samples_per_state` times the training initial states of the fold, per loop, three loops per fold, then the three evaluation lines | The card of the reflection model during the loops |
 | record 3 | record 1 and record 2 for each of the two AssetOpsBench designs | The training jobs of record 1 and the loops of record 2, for each design |
 
 An evaluation line without training plays every test episode, and the two lines of a trained variant together play the same number. A second round of sampling adds `samples_per_state` times the training initial states of the fold for each agent and fold that needs one. An episode that the infrastructure broke is played once more. The judge pass over the evaluation episodes needs a card of its own.
@@ -239,7 +239,7 @@ Cases 1 to 17 and 19 to 24 hold on this tree and are listed so that a run plan c
 
 | # | Case | What happens | Where |
 | --- | --- | --- | --- |
-| 1 | The first round keeps fewer episodes than the minimum | The data step prints `second round due`. The lines of the second round come from the part `second_round` of the grid lists, the data step runs again on both rounds, and the control draws from both | `build` and `main` in `rejection_sampling_examples.py`, `CausalDiagnosis/experiments/cluster_runs/grid_job_lists.py` |
+| 1 | The first round keeps fewer episodes than the minimum | The data step prints `second round due`. The lines of the second round come from the command `second_round` of the grid lists, the data step runs again on both rounds, and the control draws from both | `build` and `main` in `rejection_sampling_examples.py`, `CausalDiagnosis/experiments/cluster_runs/grid_job_lists.py` |
 | 2 | Still below the minimum after the second round | No adapter. The trainer refuses the data. The lines of `ft`, `ft_gepa` and `ft_unfiltered` of that fold write marker runs that play no episode, the tables read the runs without training of that fold, and the loop on the adapter is not run | `check_gate` in `train_lora.py`, `adapter_of`, `block_of` |
 | 3 | Runs of a second round are given although the first round reached the minimum | The data step refuses them | `build` |
 | 4 | One fold of an agent trains and the other does not | The gate of each fold is read alone. The pooled difference of the variant reads the adapter in one fold and the runs without training in the other, and the table marks the cell | the section "Training in the environment" of `CausalDiagnosis/docs/experiments.md` |
@@ -344,10 +344,10 @@ Part B, the code identity of a trained variant.
 Part C, the trial on the cluster.
 
 12. `bash $H/0_setup/setup.sh status` prints `SETUP_OK` on the clone of each of the two commits that the trial plays, and every sampling line of the trial plays on one commit.
-13. Trial 0: `grep -c -E "^SMOKE the trainer's arguments|^CD_TRAIN_DONE smoke" <log of the smoke job>` prints 2.
+13. Trial 0: `grep -c -E "^SMOKE the trainer's arguments|^CAUSALDIAGNOSIS_TRAIN_DONE smoke" <log of the smoke job>` prints 2.
 14. Trial 1: the run folder of the line holds a `run.json` with its end, and `grep CALL_LATENCY <log of the job>` prints one line for the run.
 15. Trial 2: the data job plays on the later commit of section 3.9, and `grep -E "^(GATE|LEFT OUT) causal f<fold>" <log of the data job>` prints two lines, and the `GATE` line ends in `trained`, `second round due` or `no adapter`.
-16. Trial 2, when the gate says trained: `grep -c "^CD_TRAIN_DONE causal" <the two training logs>` prints a count of 1 for each of the two logs, and `test -s $HYD_TRAINING/adapters/rft_causal_f<fold>/training_manifest.json` passes, as does the same test for `rft_causal_unfiltered_f<fold>`.
+16. Trial 2, when the gate says trained: `grep -c "^CAUSALDIAGNOSIS_TRAIN_DONE causal" <the two training logs>` prints a count of 1 for each of the two logs, and `test -s $HYD_TRAINING/adapters/rft_causal_f<fold>/training_manifest.json` passes, as does the same test for `rft_causal_unfiltered_f<fold>`.
 17. Trial 2: the evaluation run of `ft` ends on a code identity other than the one its adapter's data was sampled on, and its start check gives it the reason of section 3.8, so the trial runs that check from end to end. This prints the name of the adapter, `False`, and a list that holds that reason, whose text names the code identity:
 
 ```bash
@@ -402,8 +402,11 @@ Everything else is equal: the grid files byte for byte, the registered files, th
 
 ## 12. Sources
 
-- SWE-Gym: J. Pan et al., "Training Software Engineering Agents and Verifiers with SWE-Gym", ICML 2025, arXiv:2412.21139. Sections 4.1 to 4.3 and 5.1.1, appendices B.2 and B.3.
+- SWE-Gym: J. Pan et al., "Training Software Engineering Agents and Verifiers with SWE-Gym", ICML 2025, arXiv:2412.21139. Sections 4.1 to 4.3 and 5.1.1, appendices B.2 and B.3, and Figure 6.
 - GEPA: L. A. Agrawal et al., "GEPA: Reflective Prompt Evolution Can Outperform Reinforcement Learning", ICLR 2026, arXiv:2507.19457. Algorithm 1 and appendix G.4.
-- LoRA: E. J. Hu et al., "LoRA: Low-Rank Adaptation of Large Language Models", ICLR 2022, arXiv:2106.09685. Section 4.1.
+- LoRA: E. J. Hu et al., "LoRA: Low-Rank Adaptation of Large Language Models", ICLR 2022, arXiv:2106.09685. Section 4.1 and appendix D.
 - The pinned libraries, at the versions of `requirements-train.txt`: `transformers` 5.19.0 (`TrainingArguments`), `trl` 1.16.0 (`SFTConfig`) and `peft` 0.21.2 (`LoraConfig`).
 - The code that the papers name, read at its main branch since no file of the repository pins it: Unsloth (`unsloth-cli.py`), torchtune (`recipes/configs/qwen2_5/7B_lora_single_device.yaml`) and the gepa package (`gepa/api.py`).
+- The training code that SWE-Gym released, at commit 005c2fbe of its repository: the LoRA script of its verifier (`scripts/training/openhands/train_unsloth_qwen25coder_32b_verifier.py`) and the full-parameter recipe of its policy (`scripts/training/openhands/configs/policy/1116-sonnet-4o-491i-32k-qwen25_coder_32b_full-lr1e-4.yaml`), which `scripts/training/openhands/train_torchtune_full.py` runs on torchtune at commit c2c6f4a5 (`recipes/full_finetune_distributed.py`).
+- The LoRA configuration of torchtune for the 32B model of the family of SWE-Gym, at commit 6280f4c2 (`recipes/configs/qwen2_5/32B_lora.yaml`).
+- SGLang 0.5.19, the engine that `CausalDiagnosis/experiments/table_definitions/serving_of_record.json` records (`python/sglang/srt/entrypoints/openai/protocol.py` and `python/sglang/srt/server_args.py`), with the `generation_config.json` of the served model at commit 51dd4bc2, for the temperature of a request that names none.

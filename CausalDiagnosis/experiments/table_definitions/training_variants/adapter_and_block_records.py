@@ -99,13 +99,21 @@ def check_served_after_training(name, ended, served_started):
                          "serves other weights under that name; start the serving job again")
 
 
+def code_identity_of(record):
+    """The code identity of the runs behind a data manifest or the record of a block as the record of a run carries it, one field
+    code_identity, and none for a record written without the field, so that the record of a run on it stays as it was."""
+    return {"code_identity": record["code_identity"]} if "code_identity" in record else {}
+
+
 def adapter_of(agent, variant, fold, asset_id, root=None, served_started=None, split=held_out_folds.REGISTERED):
     """The adapter of a variant and a fold as run.json records it, or None: checked against the manifest of its training job and
     the data manifest of the agent and fold it trained on, with the counts that the table of what each agent trained on prints, the
     episodes sampled, kept by the filter and drawn for the control, the examples and the optimizer steps of this adapter's arm, and
     the episodes left out of the data. A manifest of another split than the run's is refused (check_split). served_started is the
     start of the serving job from its endpoint file: a server that started
-    before the training job ended is refused, and without a start time the record says that nothing was compared."""
+    before the training job ended is refused, and without a start time the record says that nothing was compared. The record of
+    a trained fold and that of a marker carry the code_identity of the data manifest, the code identity of the sampling runs, which
+    the start check compares with the run's own (code_identity_of)."""
     name = adapter_name(agent, variant, fold, asset_id)
     if name is None:
         return None
@@ -129,7 +137,8 @@ def adapter_of(agent, variant, fold, asset_id, root=None, served_started=None, s
             raise SystemExit(f"the data of {agent} on fold {fold} stayed below the registered minimum and {folder} holds an adapter "
                              "anyway, so the run cannot tell what it plays")
         return {"name": None, "trained": False, "reason": "below_minimum", "alias": variant_names.AS_RELEASED, "arm": variant_names.ARM_OF[variant], "fold": fold,
-                "asset_id": asset_id, held_out_folds.TRAINING_SPLIT_KEY: split, "data_manifest_sha256": sha256_file(data_path), "gate": gate}
+                "asset_id": asset_id, held_out_folds.TRAINING_SPLIT_KEY: split, "data_manifest_sha256": sha256_file(data_path),
+                **code_identity_of(data_record), "gate": gate}
     if not manifest_path.exists() or not weights.exists():
         raise SystemExit(f"--training-variant {variant} plays the adapter {name}, and {folder} holds no {variant_names.ADAPTER_MANIFEST} with its weights")
     manifest = read_record(manifest_path)
@@ -151,7 +160,7 @@ def adapter_of(agent, variant, fold, asset_id, root=None, served_started=None, s
         check_served_after_training(name, manifest.get("ended"), served_started)
     return {"name": name, "path": f"adapters/{name}", "arm": variant_names.ARM_OF[variant], "fold": fold, "asset_id": asset_id, held_out_folds.TRAINING_SPLIT_KEY: split,
             "weights_sha256": sha256_file(weights),
-            "manifest_sha256": sha256_file(manifest_path), "data_manifest_sha256": data_sha,
+            "manifest_sha256": sha256_file(manifest_path), "data_manifest_sha256": data_sha, **code_identity_of(data),
             "trained_ended": manifest.get("ended"), "served_started": served_started, "served_checked": served_started is not None,
             "stamp": manifest.get("stamp"), "built_from": manifest.get("built_from"),
             "training": {"episodes_sampled": data["episodes_sampled"], "kept_by_filter": data["arms"][variant_names.FILTERED]["episodes"],
@@ -162,7 +171,8 @@ def adapter_of(agent, variant, fold, asset_id, root=None, served_started=None, s
 
 def block_of(agent, variant, fold, asset_id, root=None, split=held_out_folds.REGISTERED):
     """(text, record) of the block a variant of a fold plays, checked against its export record, or ("", None) for a variant
-    without one."""
+    without one. The record carries the code identity of the run of the loop that its export record holds, which the start check
+    compares with the run's own (code_identity_of)."""
     if variant not in variant_names.BLOCK_OF:
         return "", None
     base, card = variant_names.BLOCK_OF[variant]
@@ -194,7 +204,7 @@ def block_of(agent, variant, fold, asset_id, root=None, split=held_out_folds.REG
     return text, {"name": name, "path": f"blocks/{name}.txt", "fold": fold, held_out_folds.TRAINING_SPLIT_KEY: split, "card": card, "sha256": digest,
                   "characters": len(text),
                   "run": record.get("run"), "candidate": record.get("candidate"), **{key: record.get(key) for key in variant_names.LOOP_COUNTS},
-                  "stamp": record.get("stamp"), "built_from": record.get("built_from")}
+                  "stamp": record.get("stamp"), **code_identity_of(record), "built_from": record.get("built_from")}
 
 
 def built_from(record):

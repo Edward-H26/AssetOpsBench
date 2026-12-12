@@ -1,8 +1,8 @@
 """The prompts of the fixture declarations kept as files for review (CausalDiagnosis/docs/general-agent-tasks.md, Task 6): for every
 declaration of doubles.declarations(), the system prompt before and after the facts, the orientation with a retry, the planning
 turn before the facts, after them and after a cut with standing steps, the summary of earlier turns with entries left out, the
-closing summary after the write that ends the episode, and the system prompt with a module. test_prompt.py compares the files
-under data/ with what the assembler prints;
+closing summary after the write that ends the episode, the system prompt with a module, and the system prompt of each state with a
+part of the expectations off. test_prompt.py compares the files under data/ with what the assembler prints;
 
     python -m CausalDiagnosis.agents.Causal_Diagnosis_Agent_next.prompt.tests.kept_prompts [FOLDER]
 
@@ -18,6 +18,10 @@ DATA = Path(__file__).resolve().parent / "data"
 RETRY = "The reply could not be read."
 NOTE = "The episode ended."
 ENDED = {"message": "The episode is closed."}
+# the states with a part of the expectations off, by the suffix that each adds to the label, with the options it moves: the
+# prediction requirement off, the stop on a surprise off, and both
+OFF_STATES = {"nopred": {"predictions": False}, "noexp": {"expectations": False},
+              "nopred_noexp": {"predictions": False, "expectations": False}}
 
 
 def turns(name, options=None, modules=()):
@@ -51,6 +55,8 @@ def kept(name):
     """file name -> text of the kept prompts of the declaration name."""
     out = {f"{name}_{turn}.txt": text + "\n" for turn, text in turns(name).items()}
     out[f"{name}_system_with_module.txt"] = turns(name, modules=[doubles.Module()])["system"] + "\n"
+    for state, moved in OFF_STATES.items():
+        out[f"{name}_system_{state}.txt"] = turns(name, Options(**moved))["system"] + "\n"
     return out
 
 

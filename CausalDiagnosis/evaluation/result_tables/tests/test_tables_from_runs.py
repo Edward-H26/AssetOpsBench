@@ -12,18 +12,17 @@ import shutil
 
 import pytest
 
-from fractions import Fraction
-
 from CausalDiagnosis.evaluation.result_tables import tables_from_runs as aggregate
 from CausalDiagnosis.experiments.table_definitions import experiment_tables as design
 from CausalDiagnosis.evaluation.result_tables import pooling_rules
 from CausalDiagnosis.experiments.run_verification import verify_results_folder as verify_results
 from CausalDiagnosis.experiments.episode_runners.run_folder_layout import COLUMNS
 from CausalDiagnosis.experiments.episode_runners.episode_launchers import DEFAULT_RANKING_MODEL
-from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import METERED_SERVERS
+from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import METERED_SERVERS, RIG_SERVER
+from CausalDiagnosis.evaluation.result_tables.tables_from_runs import family_correction
 from CausalDiagnosis.experiments.episode_runners.run_configuration import load_config
 from CausalDiagnosis.utils.csv_rows import write_rows
-from CausalDiagnosis.evaluation.metrics.table_statistics import cluster_bootstrap, cluster_proportion, ratio
+from CausalDiagnosis.evaluation.metrics.table_statistics import cluster_bootstrap, cluster_proportion, ratio, resample_counts
 from CausalDiagnosis.datasets.dataset_loader.profile_registry import get_profile
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import DEFAULT_ASSET
 from CausalDiagnosis.datasets.hyd_1.hyd_1_tables import COMPONENTS, HEALTHY
@@ -87,6 +86,169 @@ def _timed(ep, started, called, wall, monotonic, spans):
     (ep / "llm_calls.json").write_text(json.dumps([{"prompt": "p", "started_at": s, "ended_at": t} for s, t in spans]), encoding="utf-8")
 
 
+# the settings of an episode that its partner of the random policy shares, so that the partner stands at the main levels where the episode does
+PARTNER_SETTINGS = ("config", "scenario_id", "clock_mode", "guidance_level", "verifier_scope", "prices", "ranking_model", "abstention_rule",
+                    "training_variant", "lora_adapters", "block", "n_faulty")
+
+
+def _random_run(root, rows, passed=(), name="random"):
+    """The runs of the uniform random reference policy (family_correction.RANDOM_POLICY) on the starts of the rows given, one run
+    per preset: the partner of each episode that the floor of a comparison pairs (family_correction.floor_cells), on the same config,
+    seed and scenario with the settings of PARTNER_SETTINGS, no model and the rig's action server, passing on the seeds of passed
+    alone. A start that two rows share gets one partner."""
+    starts = {}
+    for row in rows:
+        starts.setdefault(row.get("config", "static"), {}).setdefault(row["seed"], {k: row[k] for k in PARTNER_SETTINGS if k in row})
+    for config, seeds in starts.items():
+        _run(root, f"{name}_{config}", [_row(seed, **{**settings, "agent": family_correction.RANDOM_POLICY, "model": "", "diagnostics_server": False,
+                                                      "pass": seed in passed, "diagnosis_all_correct": False, "judge_pass": ""})
+                                        for seed, settings in sorted(seeds.items())],
+             {"config_name": config, "model": "", "servers": [RIG_SERVER]})
+
+
+PAIRS_CTX = {"resamples": 200, "seed": 0, "alpha": 0.05}
+
+
+def test_an_interval_needs_two_start_combinations():
+    """D4. A cell over one start combination prints its estimate alone, since every resample of one cluster draws that cluster and
+    gives its interval no width, and a cell over two or eight start combinations prints its interval, a proportion and a mean alike.
+    The bound is the structural minimum of every table (table_statistics.SPREAD_CLUSTERS), which a cut look raises above every
+    count, and no registered value: the registered file holds no key intervals.min_clusters, and a planted copy of one changes no
+    cell."""
+    from CausalDiagnosis.evaluation.metrics.table_statistics import SPREAD_CLUSTERS
+
+    def episodes(clusters):
+        # four episodes on each start combination, one pass on the even ones and two on the odd ones, so that two clusters differ
+        return [{"pass": i < 1 + c % 2, "cost": 10 + c % 2 + i, "block": _start(c), "seed": 4 * c + i} for c in range(clusters) for i in range(4)]
+
+    plain = aggregate.registered.load()
+    assert "min_clusters" not in plain["intervals"]
+    planted = {**PAIRS_CTX, "registered": {**plain, "intervals": {**plain["intervals"], "min_clusters": 30}}}
+    for metric in ("pass", "cost"):
+        one = aggregate.summary(episodes(1), metric, PAIRS_CTX)
+        assert one[metric] != "" and (one[f"{metric}_low"], one[f"{metric}_high"], one[f"{metric}_se"]) == ("", "", ""), metric
+        for clusters in (2, 8):
+            cells = aggregate.summary(episodes(clusters), metric, PAIRS_CTX)
+            assert cells[f"{metric}_low"] <= cells[metric] <= cells[f"{metric}_high"] and cells[f"{metric}_low"] < cells[f"{metric}_high"], (metric, clusters)
+            assert aggregate.summary(episodes(clusters), metric, planted) == cells, (metric, clusters)
+    assert (aggregate.too_few_clusters(SPREAD_CLUSTERS - 1, PAIRS_CTX), aggregate.too_few_clusters(SPREAD_CLUSTERS, PAIRS_CTX)) == (True, False)
+    assert aggregate.cluster_floor(planted) == SPREAD_CLUSTERS and aggregate.too_few_clusters(8, {**PAIRS_CTX, "read": {"kind": "cut"}})
+
+
+def test_holds_reads_detected_loss_and_rise_without_margins(tmp_path):
+    """D5. PARALLEL_pairs on eight starts on eight blocks, where the switch on cuts the time to repair on every start, so that the time
+    test rejects and reads holds. holds then follows the two flags alone, with no registered margin: a paired pass difference (on less
+    off) whose interval lies wholly below zero detects a loss and holds is false, one whose interval lies across zero or wholly above
+    zero detects nothing and holds is true. The cost over the oracle turns the signs: an interval wholly above zero detects a rise and
+    holds is false, one across zero or wholly below zero detects nothing. Each flag is the reading of the interval printed on the row
+    beside it, and no key of the row or of the registered family names a margin."""
+    on, off = design.row_label(design.PARALLEL_ROW, "m"), f"{design.PARALLEL_ROW[0]}_{design.PARALLEL_OFF_SUFFIX}_m"
+    runs, meta = tmp_path / "runs", {**BASE_META, "config_name": design.PARALLEL_PRESET, "config": {"durations": {"read_per_cycle": 1}, "horizon": 40}}
+    for label in (on, off):
+        _run(runs, label, [_h_row(s, label, True, _start(s), config=design.PARALLEL_PRESET) for s in range(8)], meta)
+    loaded = aggregate.add_derived_fields(aggregate.load_episodes(runs))
+
+    def row_of(differences, metric):
+        """The row of the pair whose on less off differences of the metric per start are given, the other measure equal in both arms."""
+        episodes = []
+        for e in loaded:
+            seed, is_on = int(e["seed"]), e["agent"] == on
+            cells = {"repair_declared": 10 if is_on else 20, "pass": True, "cost_normalized": 1.0}
+            if metric == "pass":  # a difference of -1 fails the start with the switch on, +1 fails it with the switch off
+                cells["pass"] = differences[seed] == 0 or (differences[seed] > 0) == is_on
+            else:
+                cells["cost_normalized"] = 1.0 + max(0, differences[seed]) if is_on else 1.0 + max(0, -differences[seed])
+            episodes.append({**e, **cells})
+        row, = aggregate.table_parallel_pairs(episodes, PAIRS_CTX)
+        assert (row["reading"], row["repair_declared_reject"]) == ("holds", True)
+        return row
+
+    below, across, above = [-1] * 8, [-1, 1] * 4, [1] * 8
+    for differences, low, high, detected in ((below, True, True, True), (across, True, False, False), (above, False, False, False)):
+        row = row_of(differences, "pass")
+        assert (row["pass_diff_low"] < 0, row["pass_diff_high"] < 0) == (low, high), differences
+        assert (row["pass_loss_detected"], row["cost_rise_detected"], row["holds"]) == (detected, False, not detected), differences
+    for differences, low, detected in ((above, True, True), (across, False, False), (below, False, False)):
+        row = row_of(differences, "cost_normalized")
+        assert (row["cost_normalized_diff_low"] > 0) is low and row["cost_normalized_diff_high"] >= row["cost_normalized_diff_low"], differences
+        assert (row["pass_loss_detected"], row["cost_rise_detected"], row["holds"]) == (False, detected, not detected), differences
+    assert not any("margin" in key for key in row) and "margin" not in json.dumps(aggregate.registered.load()["families"]["parallel_time"])
+
+
+@pytest.mark.registered_file  # the registered level and the absence of descriptive.floor_of_pass are read off the file as it is
+def test_floor_of_pass_is_the_random_row_on_two_presets(tmp_path):
+    """D6 and the property of C7. The floor of a comparison is the pass count of the uniform random reference policy on the same
+    episodes. Each reference episode meets the random episode of its start (config, seed, scenario), the random row passing 0, 2 or
+    40 of the 235 episodes of one preset and another of the three counts on the other preset; a reference row is at the floor one
+    pass below the bar that binomial_bar returns for the paired count at the registered level and leaves it at the bar, the bar
+    computed here and never typed, a row that pools both presets reads its partners on each, and a random row that passes every
+    episode leaves no count off the floor. A reference episode without a partner stops the table and names its start, an empty
+    reference prints an empty floor, and the episodes of the tiny asset of the asset tests, REPLICATES on each of its starts within
+    its fault rule, read the bars of their own n. Through the tables, the reference row of H1a on the preset of the agents table
+    reads the random run of that preset, which never passes, and not the run of the training preset, which always does. The
+    registered file holds no key descriptive.floor_of_pass."""
+    from CausalDiagnosis.datasets.dataset_loader.profile_data import AssetProfile
+    from CausalDiagnosis.datasets.dataset_loader.profile_registry import ASSETS_DIR
+    from CausalDiagnosis.evaluation.metrics.table_statistics import binomial_bar
+
+    plain = aggregate.registered.load()
+    assert "floor_of_pass" not in plain["descriptive"] and "floor_of_pass" not in json.dumps(plain)
+    level, presets = plain["level"], (design.AGENTS_PRESET, design.TRAINING_PRESET)
+
+    def episodes(agent, config, passes, n, scenario=""):
+        return [{"mode": "gym", "agent": agent, "config": config, "seed": s, "scenario_id": scenario, "pass": s < passes} for s in range(n)]
+
+    def reference(k, parts):
+        """A reference row of k passes over the episodes of the parts, (config, n) each, the first part passing first."""
+        out = []
+        for config, n in parts:
+            out += episodes("plan_execute_m", config, min(k, n), n)
+            k -= min(k, n)
+        return out
+
+    def check(parts, chance, random):
+        """The reference over the parts one pass below the bar and at it, against the random row whose paired passes count chance."""
+        n = sum(size for _, size in parts)
+        bar = binomial_bar(n, chance, level)
+        for k in ({max(bar - 1, 0), bar} if bar is not None else {0, n}):
+            cells = aggregate.floor_cells(reference(k, parts), random)
+            assert cells == {"reference_pass_k": k, "reference_pass_n": n, "at_floor": bar is None or k < bar}, (parts, chance, k, bar)
+
+    for first, second in ((0, 2), (2, 40), (40, 0)):
+        random = episodes(aggregate.RANDOM_POLICY, presets[0], first, 235) + episodes(aggregate.RANDOM_POLICY, presets[1], second, 235)
+        assert binomial_bar(235, first, level) != binomial_bar(235, second, level)
+        check([(presets[0], 235)], first, random)
+        check([(presets[1], 235)], second, random)
+        check([(presets[0], 235), (presets[1], 235)], first + second, random)
+    check([(presets[0], 235)], 235, episodes(aggregate.RANDOM_POLICY, presets[0], 235, 235))
+    assert aggregate.floor_cells([], episodes(aggregate.RANDOM_POLICY, presets[0], 0, 235)) == {"reference_pass_k": 0, "reference_pass_n": 0, "at_floor": ""}
+    first_missing = re.escape("the floor of plan_execute_m pairs") + ".*" + re.escape(f"1 of its starts have none, the first {(presets[0], 235, '')}")
+    with pytest.raises(SystemExit, match=first_missing):
+        aggregate.floor_cells(episodes("plan_execute_m", presets[0], 0, 236), episodes(aggregate.RANDOM_POLICY, presets[0], 0, 235))
+    with pytest.raises(SystemExit, match="4 of its starts have none"):  # a partner on another scenario is no partner
+        aggregate.floor_cells(episodes("plan_execute_m", presets[0], 0, 4, "s1"), episodes(aggregate.RANDOM_POLICY, presets[0], 0, 4, "s2"))
+
+    tiny_file = ASSETS_DIR / "tests" / "tiny_asset.json"
+    tiny = AssetProfile.from_json(json.loads(tiny_file.read_text(encoding="utf-8")), str(tiny_file))
+    rule = tiny.sampler["fault_rule"]
+    starts = [c for c in tiny.combinations()
+              if rule["min_faulty"] <= sum(value != tiny.healthy[x] for x, value in zip(tiny.components, c)) <= rule["max_faulty"]]
+    n = aggregate.episode_selection.REPLICATES * len(starts)  # the test set of the tiny asset, every start at each of its replicates
+    for chance in (0, 2):
+        check([(tiny.asset_id, n)], chance, episodes(aggregate.RANDOM_POLICY, tiny.asset_id, chance, n))
+
+    runs = tmp_path / "runs"
+    for agent, passes in (("causal_m", (True,) * 4), ("plan_execute_m", (True, False, False, False))):
+        _run(runs, agent, [_base_row(s, agent=agent, diagnostics_server=False, block=_start(s), diagnosis_all_correct=passes[s], **{"pass": passes[s]})
+                           for s in range(4)], BASE_META)
+    partners = [_base_row(s, block=_start(s)) for s in range(4)]
+    _random_run(runs, partners)
+    _random_run(runs, [{**row, "config": presets[1], "clock_mode": aggregate.config_clock_mode(presets[1])} for row in partners], passed=range(4), name="random_other")
+    tables = {t.id: rows for t, rows in aggregate.aggregate(runs, tmp_path / "out", resamples=50, fraction="1")}
+    h1a, = [r for r in tables["AGENTS_pairs"] if r["hypothesis"] == "H1a"]
+    assert (h1a["reference_pass_k"], h1a["reference_pass_n"], h1a["at_floor"]) == (1, 4, 1 < binomial_bar(4, 0, level))
+
+
 def test_thinking_splits_the_charged_seconds_into_generation_clock_step_and_rest(tmp_path):
     """The task is handed over at 1000 and the calls enter at 1010, 1030 and 1040, 40 wall seconds; the monotonic clock moves
     15 s less in the second gap, a sleep, which the charge on the monotonic clock never holds, so 25 s are charged; the model calls
@@ -140,14 +302,14 @@ def _csv(path):
 def test_without_run_folders_every_table_states_its_design_with_empty_cells(tmp_path):
     out = tmp_path / "out"
     tables = aggregate.aggregate(tmp_path / "no_runs", out, resamples=50, fraction="1")
-    assert [t.id for t, _ in tables] == ["A3", "A7", "A8", "A9", "A10", "A12", "MISDIAGNOSIS_PRICE", "SWITCHES", "GEPA", "GEPA_curve", "AGENTS", "AGENTS_pairs", "H1_GUIDANCE", "H2PRIME_pairs", "H0", "A13_A17", "CALLS", "THINKING", "STRATA", "JUDGE",
+    assert [t.id for t, _ in tables] == ["A3", "A7", "A8", "A9", "A10", "A12", "MISDIAGNOSIS_PRICE", "SWITCHES", "REVISE_AFTER_REPAIR", "GEPA", "GEPA_curve", "AGENTS", "AGENTS_pairs", "H1_GUIDANCE", "H2PRIME_pairs", "H0", "A13_A17", "CALLS", "THINKING", "STRATA", "JUDGE",
                                          "JUDGE_AGREEMENT", "EFFICIENCY", "PLANS", "ELIM", "ELIM_pairs", "MCP", "POLICIES", "LAYERS_pairs", "TRAINING", "TRAINING_pairs", "TRAINING_RECORD",
-                                         "FUNNEL", "FAILURES", "SYSTEM_CONTRAST", "PAIRS_BY_FAULT", "POLICY_LAYERS", "FIRST_DROP", "HEALTHY_CONTROL", "RESTORED", "H1_TOP_pairs", "FULL_ENV_pairs", "PARALLEL", "PARALLEL_pairs", "LABELS", "RUNS"]
+                                         "FUNNEL", "SERVICE_CUTS", "FAILURES", "SYSTEM_CONTRAST", "PAIRS_BY_FAULT", "POLICY_LAYERS", "FIRST_DROP", "HEALTHY_CONTROL", "RESTORED", "H1_TOP_pairs", "FULL_ENV_pairs", "PARALLEL", "PARALLEL_pairs", "LABELS", "RUNS"]
     assert all(rows == [] for _, rows in tables)
     text = (out / "aggregate.md").read_text(encoding="utf-8")
     assert "Run folders under `no_runs`: 0" in text and str(tmp_path) not in text
-    # public text carries no clock time: the title states the date of the build alone
-    assert re.fullmatch(r"# Ablation and result tables \(\d{4}-\d{2}-\d{2}\)", next(line for line in text.splitlines() if line.startswith("# ")))
+    # public text carries no clock time and no date, so two builds from the same runs write the same page
+    assert next(line for line in text.splitlines() if line.startswith("# ")) == "# Ablation and result tables"
     assert "No run has been played on the current code" in text and text.count("No episode contributes to this table yet.") == len(tables)
     for t, _ in tables:
         assert f"## {t.id}\n" in text and f"- Hypothesis: {t.hypothesis}" in text
@@ -156,6 +318,7 @@ def test_without_run_folders_every_table_states_its_design_with_empty_cells(tmp_
     assert _csv(out / "A12_curves.csv") == []
     readme = (out.parent / "README.md").read_text(encoding="utf-8")
     assert readme.startswith("# Results of the hydraulic rig gym") and "No run has been played on the current code" in readme
+    assert [page for page in (text, readme) if re.search(r"\d{4}-\d{2}-\d{2}", page)] == []
     for page in (text, readme):  # a page written from no run must not read as if results existed
         assert "until the test set is played" in page and "come from the runs" not in page and "preliminary" not in page
     assert readme.count("\n## ") == len(tables) + 2 and "## Example episode" in readme and "## How to reproduce" in readme and "`MAIN_TABLES.md`" in readme
@@ -165,8 +328,8 @@ def test_without_run_folders_every_table_states_its_design_with_empty_cells(tmp_
 def test_factor_tables_pair_episodes_and_correct_with_holm(tmp_path):
     """A9, the price table of En6 on the preset of training with the three agents without the MCP: the level full_tier_high is
     paired against the reference default on matched episodes, pass differs by -0.5 on average and the normalized cost by 0.4 over
-    4 pairs, every row sits in one block so the interval of a mean has zero width, and a run with the MCP or at another guidance
-    level enters no row."""
+    4 pairs, every row sits in one block, one cluster below the structural minimum of two, so a mean prints its estimate alone
+    without interval, and a run with the MCP or at another guidance level enters no row."""
     runs = tmp_path / "runs"
     aob = {"servers": list(METERED_SERVERS), "config_name": design.TRAINING_PRESET}
     main = {"agent": "plan_execute_m", "config": design.TRAINING_PRESET, "clock_mode": load_config(design.TRAINING_PRESET)[1].clock_mode,
@@ -182,7 +345,7 @@ def test_factor_tables_pair_episodes_and_correct_with_holm(tmp_path):
     # the level full_tier_high is compared with the reference default: pass differs by -0.5 on average, the normalized cost by 0.4
     assert a9["full_tier_high"]["pass_diff"] == -0.5 and a9["full_tier_high"]["cost_normalized_diff"] == 0.4 and a9["full_tier_high"]["pairs"] == 4
     assert a9["default"]["pass_diff"] == "" and a9["full_tier_high"]["holm_p"] != "" and a9["full_tier_high"]["reject"] in (True, False)
-    assert a9["full_tier_high"]["cost_low"] == a9["full_tier_high"]["cost_high"] == 14.0
+    assert a9["full_tier_high"]["cost"] == 14.0 and a9["full_tier_high"]["cost_low"] == a9["full_tier_high"]["cost_high"] == ""
     assert {row["diagnostics_server"] for row in tables["A9"]} == {"False"}
 
 
@@ -209,7 +372,8 @@ def test_the_scope_abstention_and_ranking_tables_read_the_hidden_files(tmp_path)
     assert a12[1]["calls"] == 4 and a12[1]["top_candidate_correct"] == 1.0 and a12[1]["brier"] == round(0.2 ** 2, 4)
     assert a12[2]["calls"] == 4 and a12[2]["top_candidate_correct"] == 0.0 and a12[2]["brier"] == round(0.6 ** 2, 4)
     assert a12["all"]["calls"] == 8 and a12["all"]["top_candidate_correct"] == 0.5 and a12["all"]["brier"] == round(((0.2 ** 2) + (0.6 ** 2)) / 2, 4)
-    assert a12["all"]["brier_low"] != "" and a12["all"]["top1_high"] != ""
+    # the points of the four episodes share one block, one cluster below the structural minimum of two, so no interval is printed
+    assert a12["all"]["brier"] != "" and a12["all"]["brier_low"] == a12["all"]["top1_high"] == ""
     curves = {(c["readings"], c["bin_lo"]): c for c in _csv(tmp_path / "out" / "A12_curves.csv")}
     assert curves[("1", "0.8")]["observed_frequency"] == "1.0" and curves[("1", "0.8")]["predicted_mean"] == "0.8" and curves[("1", "0.8")]["n"] == "4"
     assert curves[("2", "0.6")]["observed_frequency"] == "0.0" and curves[("all", "0.6")]["n"] == "4" and curves[("all", "0.8")]["bin_hi"] == "0.9"
@@ -313,12 +477,14 @@ def _ranking(read_first, cost):
 
 
 def _agent_runs(root):
-    """Run folders of the six rows and one switch of the causal agent on the preset of the agents table, base, four seeds each: seeds 0 and 1
+    """Run folders of the six rows and one switch of the causal agent on the preset of the agents table, base, four seeds each, with
+    the run of the uniform random reference policy on the same four starts, which passes none, the floor of the H1 tests: seeds 0 and 1
     share one recorded block and 2 and 3 another; the hidden log holds a scheduled drop on seeds 0 and 1; seed 3 is a start that the
     reference policy's separability marks inseparable and that the causal agent with the MCP declares, and the MCP's E18 grade marks
     seeds 2 and 3 inseparable; a run with the MCP ranks once per episode, and on the even seeds the separating test costs more than
     the budget left in the envelope before it. Every run plays AssetOpsBench's servers, since a model agent on a row of the
     ladder over the rig's action server enters no table."""
+    partners = []
     for name, (agent, server, clock, passes, cost, calls) in AGENT_RUNS.items():
         run_dir = root / name
         run_dir.mkdir(parents=True)
@@ -352,6 +518,8 @@ def _agent_runs(root):
                 trajectory.append({"server": "causal_diagnosis", "tool": "rank_root_causes", "response": _ranking(True, 60 if seed % 2 == 0 else 10), "error": None})
             (ep / "trajectory.json").write_text(json.dumps(trajectory), encoding="utf-8")
         write_rows(run_dir / "scores.csv", rows, COLUMNS)
+        partners = rows if name == "pe_bare" else partners
+    _random_run(root, partners)
     return root
 
 
@@ -790,6 +958,7 @@ def test_a7_moves_the_ranking_under_the_read_gate_and_is_no_longer_one_by_constr
         passed = [s <= i for s in range(5)]
         _run(runs, f"writes_{i}", [_row(s, agent=agent, diagnostics_server=server, **{"pass": passed[s]}, **main) for s in range(5)], meta)
         _run(runs, f"all_{i}", [_row(s, agent=agent, diagnostics_server=server, verifier_scope="all", read_gate=s < held[i], **{"pass": passed[s]}, **main) for s in range(5)], meta)
+    _random_run(runs, [_row(s, **main) for s in range(5)])  # the floor of H1c and H1d on the writes runs
     _run(runs, "other_preset", [_row(s, agent="causal_m", config="priced", clock_mode="declared", ranking_model=DEFAULT_RANKING_MODEL, **{"pass": False}) for s in range(5)],
          {"config_name": "priced", "servers": list(METERED_SERVERS)})  # A7 plays the preset of the agents table alone
     tables = {t.id: rows for t, rows in aggregate.aggregate(runs, tmp_path / "out", resamples=50, fraction="1")}
@@ -818,6 +987,8 @@ def test_a7_holds_one_rank_correlation_per_model_and_pooling_the_models_would_re
             passed = [s <= i + level for s in range(10)]
             _run(runs, f"writes_{model}_{i}", [_row(s, **fields, **{"pass": passed[s]}) for s in range(10)], meta)
             _run(runs, f"all_{model}_{i}", [_row(s, **fields, verifier_scope="all", read_gate=s < held[i], **{"pass": passed[s]}) for s in range(10)], meta)
+    # the floor of H1c and H1d of both models, whose starts the random policy plays once
+    _random_run(runs, [_row(s, config=design.AGENTS_PRESET, clock_mode="declared", ranking_model=DEFAULT_RANKING_MODEL) for s in range(10)])
     tables = {t.id: rows for t, rows in aggregate.aggregate(runs, tmp_path / "out", resamples=50, fraction="1")}
     per_model = {r["model"]: r for r in tables["A7"] if r["agent"] == "all agents"}
     within = round(-5.5 / 95 ** 0.5, 6)
@@ -1030,7 +1201,7 @@ def test_elim_measures_the_agents_and_the_reference_policies_and_pairs_the_effec
     _run(runs, "oracle", [_row(s, agent="oracle", model="", config=design.AGENTS_PRESET, clock_mode="declared", block=BLOCK_A if s < 2 else BLOCK_B,
                                ranking_model=DEFAULT_RANKING_MODEL) for s in range(4)], {"config_name": design.AGENTS_PRESET, "model": ""})
     per_run = {"pe_bare": 1.0, "pe_server": 2.0, "aat_bare": 1.5, "aat_server": 3.0, "causal_bare": 2.5, "causal": 4.0, "causal_nobranch": 3.5,
-               "aat_gen": 3.0, "causal_gen": 4.0, "oracle": None}
+               "aat_gen": 3.0, "causal_gen": 4.0, "oracle": None, f"random_{design.AGENTS_PRESET}": None}
     seen = []
 
     def fields(episode):
@@ -1046,7 +1217,7 @@ def test_elim_measures_the_agents_and_the_reference_policies_and_pairs_the_effec
     tables = {t.id: rows for t, rows in aggregate.aggregate(runs, tmp_path / "out", resamples=100, fraction="1")}
     assert sorted(set(seen)) == sorted(per_run) and len(seen) == 4 * len(per_run)
     elim = {(r["agent"], r["diagnostics_server"], r["clock_mode"]): r for r in tables["ELIM"]}
-    assert len(elim) == 9 and ("oracle", "True", "declared") in elim and not any("nobranch" in a for a, _, _ in elim)
+    assert len(elim) == 10 and ("oracle", "True", "declared") in elim and ("random", "False", "declared") in elim and not any("nobranch" in a for a, _, _ in elim)
     oracle = elim[("oracle", "True", "declared")]
     assert (oracle["n"], oracle["paid_reads"], oracle["realized_elimination_per_read"], oracle["realized_elimination_per_read_n"]) == (4, 0, "", 0)
     causal = elim[("causal_m", "True", "declared")]
@@ -1132,8 +1303,57 @@ def test_switches_pair_each_arm_preset_against_the_preset_of_training_for_the_th
     assert switches[("plan_execute_m", thinking_off)]["pairs"] == 4 and switches[("plan_execute_m", thinking_off)]["holm_p"] != ""
     assert switches[("plan_execute_m", training)]["pass_diff"] == "" and switches[("agent_as_tool_m", scheduled)]["pass_diff"] == ""
     assert set(design.ARM_PRESETS) == {thinking_off, "deterioration_thinking_price_double", "deterioration_thinking_price_half", "deterioration_durations_off",
-                                       "deterioration_mode_none", "deterioration_failure_off", scheduled, "deterioration_misdiagnosis_budget"}
-    assert {ablation for ablation, _ in design.ARM_PRESETS.values()} == {"L1", "L2", "L3", "L5"} and aggregate.SWITCH_ABLATIONS == ("L2", "L3", "L5")
+                                       "deterioration_mode_none", "deterioration_failure_off", scheduled, "deterioration_misdiagnosis_budget",
+                                       "deterioration_revise_after_repair"}
+    assert {ablation for ablation, _ in design.ARM_PRESETS.values()} == {"L1", "L2", "L3", "L4r", "L5"} and aggregate.SWITCH_ABLATIONS == ("L2", "L3", "L5")
+
+
+def test_revise_after_repair_pairs_its_arm_against_the_preset_of_training_for_the_causal_diagnosis_agent_with_the_credit_beside_it(tmp_path):
+    """The revision after repair of layer 4 is a toggle that no row turns on, and its arm preset (L4r of design.ARM_PRESETS) is the
+    preset of training with that one setting changed, in the same clock mode. REVISE_AFTER_REPAIR pairs the arm against the preset of
+    training on the same starts for the two rows of the CausalDiagnosis agent, with and without the MCP, under a Holm of its own over
+    the pass differences, and prints the success and the reward beside their reading with the credit of a declaration at zero, while
+    a run of another agent, at another guidance level or on the arm of another switch enters no row, and the arm enters no row of
+    SWITCHES. Every run plays the AssetOpsBench surface. The random policy plays the starts of the preset of training, the
+    partners of the floor of the pairs (_random_run)."""
+    runs = tmp_path / "runs"
+    training, scheduled = design.TRAINING_PRESET, "scheduled"
+    arm = next(preset for preset, (ablation, _) in design.ARM_PRESETS.items() if ablation == aggregate.REVISION_ABLATION)
+    assert design.ABLATION_PLACES[aggregate.REVISION_ABLATION] == (training, (design.CausalDiagnosis_ROW, design.CausalDiagnosis_MCP_ROW))
+    assert load_config(arm)[1].clock_mode == load_config(training)[1].clock_mode  # the pairs need no clock mode of their own
+    assert load_config(arm)[1].revise_after_repair and not load_config(training)[1].revise_after_repair
+
+    def on(preset, seed, **fields):
+        return _row(seed, config=preset, clock_mode=load_config(preset)[1].clock_mode, ranking_model=DEFAULT_RANKING_MODEL, block=_start(seed), **fields)
+
+    def meta(preset):
+        return {"servers": list(METERED_SERVERS), "config_name": preset}
+
+    agents = ("plan_execute_m", "agent_as_tool_m", "causal_m")
+    for agent in agents:
+        for server in (True, False):
+            _run(runs, f"{agent}_{server}_training", [on(training, s, agent=agent, diagnostics_server=server, reward=1.0, success=True) for s in range(4)],
+                 meta(training))
+            _run(runs, f"{agent}_{server}_arm", [on(arm, s, agent=agent, diagnostics_server=server, reward=float(s < 2), success=s < 2, **{"pass": s < 2})
+                                                 for s in range(4)], meta(arm))
+    _run(runs, "arm_g1", [on(arm, s, agent="causal_m", diagnostics_server=False, guidance_level=1) for s in range(4)], meta(arm))
+    _run(runs, "scheduled", [on(scheduled, s, agent="plan_execute_m", diagnostics_server=False) for s in range(4)], meta(scheduled))
+    _random_run(runs, [on(training, s) for s in range(4)])  # the floor of the pairs, on the starts of the preset of training
+    tables = {t.id: rows for t, rows in aggregate.aggregate(runs, tmp_path / "out", resamples=50, fraction="1")}
+    revision = {(row["agent"], row["diagnostics_server"], row["config"]): row for row in tables["REVISE_AFTER_REPAIR"]}
+    assert set(revision) == {("causal_m", server, config) for server in ("True", "False") for config in (training, arm)}
+    assert all(row["n"] == 4 for row in tables["REVISE_AFTER_REPAIR"])
+    for (agent, server, config), row in revision.items():
+        if config == arm:  # half of the starts that the line of training passes
+            assert (row["pass_diff"], row["pairs"]) == (-0.5, 4) and row["holm_p"] != "", (agent, server)
+        else:
+            assert row["pass_diff"] == "", (agent, server)
+        assert all(f"{m}_diff" not in row for m in ("success", "reward", "success_zero_credit", "reward_zero_credit")), (agent, server)
+        # no episode declared, so the credit of a declaration moves neither cell, and the success equals the pass
+        assert row["reward_zero_credit"] == row["reward"] != "" and row["success_zero_credit"] == row["success"] == row["pass"], (agent, server)
+    assert {"success", "reward", "success_zero_credit", "reward_zero_credit"} <= set(next(iter(revision.values())))
+    assert arm not in {row["config"] for row in tables["SWITCHES"]}
+    assert aggregate.REVISION_ABLATION not in aggregate.SWITCH_ABLATIONS
 
 
 def test_training_has_no_column_for_a_start_solved_in_any_of_eight_samples(tmp_path):
@@ -1205,6 +1425,7 @@ def test_the_hypotheses_play_on_the_preset_of_the_agents_table_alone_and_a_train
         _run(runs, f"{name}_priced", [_base_row(s, agent="plan_execute_m", diagnostics_server=server, config="priced", **{"pass": True}) for s in range(4)],
              {**BASE_META, "config_name": "priced"})
     _run(runs, "pe_mcp_gepa", [_base_row(s, agent="plan_execute_m", **{"pass": True}) for s in range(4)], {**BASE_META, design.TRAINING_VARIANT_KEY: "gepa"})
+    _random_run(runs, [_base_row(s) for s in range(4)])  # the floor of the layer from base to priced, which pools the row with the MCP
     tables = {t.id: rows for t, rows in aggregate.aggregate(runs, tmp_path / "out", resamples=50, fraction="1")}
     agents = sorted((r["config"], r["diagnostics_server"], r["training_variant"], r["pass"]) for r in tables["AGENTS"])
     assert agents == [(design.AGENTS_PRESET, "False", "as_released", 0.0), (design.AGENTS_PRESET, "True", "as_released", 0.25),
@@ -1259,7 +1480,8 @@ def test_layers_pairs_pair_each_layer_against_the_row_below_and_pool_the_three_a
     """LAYERS_pairs, by hand on four seeds in two blocks. Adding prices: Plan-Execute loses seed 0 (-0.25), Agent-As-Tool keeps its two passes
     (0), the CausalDiagnosis agent loses seeds 0 to 2 (-0.75), so the twelve pooled pairs differ by -4 / 12. Adding the real-time clock,
     Plan-Execute alone gains seeds 0 and 1 (+0.5). Holm runs over the two pooled tests, and a row without the MCP enters no pair, since the
-    ladder plays the rows with it (design.LADDER_ROWS)."""
+    ladder plays the rows with it (design.LADDER_ROWS). The random policy, which passes no start of either rung below, puts the floor
+    at one pass: the pooled base rung, 6 of 12, lies above it, and Plan-Execute on the priced rung, 0 of 4, below it."""
     runs = tmp_path / "runs"
     passes = {("plan_execute", design.AGENTS_PRESET): (True, False, False, False), ("agent_as_tool", design.AGENTS_PRESET): (True, True, False, False),
               ("causal", design.AGENTS_PRESET): (True, True, True, False), ("plan_execute", "priced"): (False,) * 4,
@@ -1270,6 +1492,7 @@ def test_layers_pairs_pair_each_layer_against_the_row_below_and_pool_the_three_a
                                           for s, p in enumerate(passed)], {**BASE_META, "config_name": config})
     _run(runs, "pe_bare_priced", [_base_row(s, agent="plan_execute_m", diagnostics_server=False, config="priced", **{"pass": True}) for s in range(4)],
          {**BASE_META, "config_name": "priced"})
+    _random_run(runs, [_base_row(s, config=config) for config in (design.AGENTS_PRESET, "priced") for s in range(4)])
     rows = {t.id: rows for t, rows in aggregate.aggregate(runs, tmp_path / "out", resamples=50, fraction="1")}["LAYERS_pairs"]
     by = {(r["config"], r["agent"]): r for r in rows}
     assert set(by) == {("priced", "plan_execute_m"), ("priced", "agent_as_tool_m"), ("priced", "causal_m"), ("priced", "pooled"),
@@ -1277,6 +1500,8 @@ def test_layers_pairs_pair_each_layer_against_the_row_below_and_pool_the_three_a
     assert [by[("priced", a)]["pass_diff"] for a in ("plan_execute_m", "agent_as_tool_m", "causal_m", "pooled")] == [-0.25, 0.0, -0.75, round(-4 / 12, 6)]
     assert (by[("priced", "pooled")]["pairs"], by[("priced", "pooled")]["clusters"], by[("priced", "pooled")]["reference_config"]) == (12, 2, design.AGENTS_PRESET)
     assert (by[("real_time", "pooled")]["pass_diff"], by[("real_time", "pooled")]["pairs"], by[("real_time", "pooled")]["reference_config"]) == (0.5, 4, "priced")
+    floors = [(by[(c, "pooled")]["reference_pass_k"], by[(c, "pooled")]["reference_pass_n"], by[(c, "pooled")]["at_floor"]) for c in ("priced", "real_time")]
+    assert floors == [(6, 12, False), (0, 4, True)]
     assert all(by[(c, "pooled")]["holm_p"] != "" and by[(c, "pooled")]["reject"] in (True, False) for c in ("priced", "real_time"))
     assert all("holm_p" not in r for (_, agent), r in by.items() if agent != "pooled")
     assert [preset for preset in design.LADDER[1:]] == ["priced", "real_time", "advanced_real_time", "repair_rules", "deterioration"]
@@ -1310,7 +1535,7 @@ def test_the_training_hypotheses_decide_on_every_episode_and_print_the_strata_an
     seed 0 under its control, fine-tuning on unfiltered trajectories. Each trained variant plays each fold with the model that holds it out. Each comparison holds
     a row over all four seeds, the decision, with Holm over the registered family of thirty tests, of which these rows hold four (GEPA
     differs by 0.5 on each of the two blocks, the exact sign flip p = 2 / 4, which Holm raises to one),
-    and a row on each stratum and each fold beside it, with its interval and no test. The untrained row without the MCP on the preset of
+    and a row on each stratum and each fold beside it with no test, each on one block and so with its estimate and no interval. The untrained row without the MCP on the preset of
     training enters TRAINING as the baseline and no comparison, and a run on another preset enters no table of training."""
     _two_folds(monkeypatch)
     runs = tmp_path / "runs"
@@ -1320,6 +1545,7 @@ def test_the_training_hypotheses_decide_on_every_episode_and_print_the_strata_an
     _cross_fitted(runs, "cd_ft_unfiltered", "causal_m", True, (True, False, False, False), "ft_unfiltered")
     _training_run(runs, "pe_bare", "plan_execute_m", False, (True,) * 4)
     _run(runs, "pe_base", [_base_row(s, agent="plan_execute_m", **{"pass": True}) for s in range(4)], BASE_META)
+    _random_run(runs, [_base_row(s) for s in range(4)])  # the floor of the full environment of Plan-Execute with the MCP, whose base layer is pe_base
     tables = {t.id: rows for t, rows in aggregate.aggregate(runs, tmp_path / "out", resamples=50, fraction="1")}
     training = {(r["agent"], r["training_variant"], r["subset"]): r for r in tables["TRAINING"] if r["diagnostics_server"] in (True, "True")}
     assert len(training) == 12 and len(tables["TRAINING"]) == 15 and {r["config"] for r in tables["TRAINING"]} == {design.TRAINING_PRESET} and aggregate.TRAINING_SUBSETS == ("all", "single", "two")
@@ -1336,8 +1562,9 @@ def test_the_training_hypotheses_decide_on_every_episode_and_print_the_strata_an
     assert [(gepa[s]["pass_diff"], gepa[s]["diagnosis_all_correct_diff"], gepa[s]["pairs"], gepa[s]["clusters"]) for s in subsets] == [(0.5, 0.5, 4, 2)] + [(0.5, 0.5, 2, 1)] * 4
     assert {gepa[s]["comparison"] for s in gepa} == {"GEPA against no training"}
     assert (gepa["all"]["pass_p"], gepa["all"]["pass_holm_p"], gepa["all"]["diagnosis_all_correct_holm_p"], gepa["all"]["family_tests"]) == (0.5, 1.0, 1.0, 30)
+    assert all(gepa["all"][column] != "" for column in ("pass_diff_low", "pass_diff_high", "pass_diff_se"))  # two blocks
     for subset in subsets[1:]:
-        assert gepa[subset]["pass_diff_low"] != "" and all(gepa[subset].get(column, "") == "" for column in ("pass_p", "diagnosis_all_correct_p", "pass_holm_p", "pass_reject",
+        assert all(gepa[subset][column] == "" for column in ("pass_diff_low", "pass_diff_high", "pass_diff_se")) and all(gepa[subset].get(column, "") == "" for column in ("pass_p", "diagnosis_all_correct_p", "pass_holm_p", "pass_reject",
                                                                                                            "diagnosis_all_correct_holm_p", "family_tests"))
     ft = {subset: pairs[("causal_m", "ft", "ft_unfiltered", subset)] for subset in subsets}
     assert (ft["all"]["comparison"], *(ft[s]["pass_diff"] for s in subsets)) == ("fine-tuning against fine-tuning on unfiltered trajectories", 0.25, 0.5, 0.0, 0.5, 0.0)
@@ -1394,6 +1621,7 @@ def test_the_training_record_reads_run_json_of_the_trained_runs_per_fold_and_ref
     _cross_fitted(runs, "cd_gepa", "causal_m", True, (True,) * 4, "gepa", {fold: {"task_block": {**GEPA_RECORD, "stream_episodes": 300 + fold}} for fold in (1, 2)})
     _cross_fitted(runs, "pe_control", "plan_execute_m", True, (True,) * 4, "ft_unfiltered", {fold: {"adapter": {"training": control}} for fold in (1, 2)})
     _training_run(runs, "aat", "agent_as_tool_m", True, (True,) * 4)
+    _random_run(runs, [_base_row(s, config=design.TRAINING_PRESET, clock_mode="generation_time") for s in range(4)])  # the floor of H1 on the top rung
     rows = {(r["agent"], r["fold"]): r for r in {t.id: rows for t, rows in aggregate.aggregate(runs, tmp_path / "out", resamples=50, fraction="1")}["TRAINING_RECORD"]}
     assert set(rows) == {("causal_m", 1), ("causal_m", 2), ("plan_execute_m", 1), ("plan_execute_m", 2)}
     fields = ("episodes_sampled", "kept_by_filter", "model_calls_as_examples", "examples_over_max_length", "optimizer_steps", "control_trajectories", "gepa_candidates",
@@ -1487,6 +1715,39 @@ def test_the_efficiency_divides_the_tokens_and_seconds_of_every_episode_by_the_s
     assert rows[("agent_as_tool_m", "two")]["tokens_per_solved_n"] == 0 and rows[("agent_as_tool_m", "two")]["tokens_per_solved"] == ""
 
 
+def test_a_ratio_per_solved_episode_counts_a_resample_without_a_pass_above_every_value_and_the_row_prints_its_cuts_at_the_wall_limit(tmp_path):
+    """A row of 60 start combinations of which one passes, so that more than alpha / 2 of the resamples draw no passing combination
+    and have no ratio per solved episode: counted above every value, they leave the upper limit of tokens_per_solved and
+    seconds_per_solved empty, while the estimate is the tokens and the seconds of every episode over the one pass and the lower limit
+    stays a number at or below it. Each ratio prints the resamples that had a value, those in which the count matrix of the bootstrap
+    draws the passing combination, and the row prints its episodes cut at the wall limit, the sum of the column wall_limit. The
+    control: the same combinations, every one passing, print both limits, every resample and no cut."""
+    resamples, seed, combinations = 200, 0, 60
+    cut = {s for s in range(combinations) if s % 20 == 1}
+
+    def episodes(agent, passed, cuts):
+        return [_base_row(s, agent=agent, block=_start(s), n_faulty=1, input_tokens=100, output_tokens=10, wall_s=50, wall_limit=int(s in cuts),
+                          **{"pass": passed(s)}) for s in range(combinations)]
+
+    runs = tmp_path / "runs"
+    _run(runs, "one_pass", episodes("agent_as_tool_m", lambda s: s == 0, cut), BASE_META)
+    _run(runs, "every_pass", episodes("plan_execute_m", lambda s: True, set()), BASE_META)
+    tables = {t.id: rows for t, rows in aggregate.aggregate(runs, tmp_path / "out", resamples=resamples, seed=seed, fraction="1")}
+    found = {r["agent"]: r for r in tables["EFFICIENCY"] if r["faults"] == "single"}
+    one, every = found["agent_as_tool_m"], found["plan_execute_m"]
+    names = ("tokens_per_solved", "seconds_per_solved")
+    assert [one[f"{name}_high"] for name in names] == ["", ""]
+    assert (one["tokens_per_solved"], one["seconds_per_solved"]) == ((100 + 10) * combinations, 50 * combinations)
+    assert all(one[f"{name}_low"] != "" and one[f"{name}_low"] <= one[name] for name in names)
+    labels = sorted({_start(s) for s in range(combinations)}, key=str)
+    with_pass = int((resample_counts(len(labels), resamples, seed)[:, labels.index(_start(0))] > 0).sum())
+    assert resamples - with_pass > aggregate.registered_of({})["level"] / 2 * resamples
+    assert [one[f"{name}_resamples"] for name in names] == [with_pass, with_pass]
+    assert one[aggregate.agent_descriptive_tables.EFFICIENCY_CUTS] == len(cut) and one["n"] == combinations
+    assert [every[f"{name}{part}"] for name in names for part in ("", "_low", "_high")] == [100 + 10] * 3 + [50] * 3
+    assert [every[f"{name}_resamples"] for name in names] == [resamples, resamples] and every[aggregate.agent_descriptive_tables.EFFICIENCY_CUTS] == 0
+
+
 def test_the_judge_kappa_reads_the_judged_episodes_and_the_unmatched_share_is_the_complement_of_provenance():
     """Cohen's kappa of the judge's majority pass under the five call protocol against the verified pass, over the episodes that carry
     both, and empty when either rule puts every episode on one side; an episode cites unmatched evidence when its provenance check failed."""
@@ -1532,6 +1793,7 @@ def test_h2_prime_pairs_each_agent_with_the_mcp_against_itself_without_it_on_the
     for prefix in ("plan_execute", "agent_as_tool", "causal"):
         for server, passes, reward in ((True, True, 1.0), (False, False, 0.0)):
             _run(runs, f"{prefix}_{server}", [_h_row(s, f"{prefix}_m", server, _start(s), reward=reward, **{"pass": passes}) for s in range(4)], meta)
+    _random_run(runs, [_h_row(s, "", False, _start(s)) for s in range(4)])  # the floor of h1_top, which passes no start
     tables = {t.id: rows for t, rows in aggregate.aggregate(runs, tmp_path / "out", resamples=50, fraction="1")}
     h2p = {r["hypothesis"]: r for r in tables["H2PRIME_pairs"]}
     assert list(h2p) == ["H2'a", "H2'b", "H2'c"] and [name for name, _, _ in design.H2_PRIME] == list(h2p)
@@ -1540,6 +1802,8 @@ def test_h2_prime_pairs_each_agent_with_the_mcp_against_itself_without_it_on_the
         # superseded pin: Holm over the six tests of h2_prime alone; the registered file corrects h2_prime together with h1_top
         assert (r["pass_holm_p"], r["family_tests"], r["holds"], r["config"]) == (1.0, 14, False, design.TRAINING_PRESET)
     assert {r["family_tests"] for r in tables["H1_TOP_pairs"]} == {14}
+    # a reference without the MCP fails every start, below the bar of one pass over the random policy, and one with it passes them all
+    assert {(r["reference_pass_k"], r["reference_pass_n"], r["at_floor"]) for r in tables["H1_TOP_pairs"]} == {(0, 4, True), (4, 4, False)}
     assert aggregate.helps_on_every_measure({"pass_diff": 0.2, "reward_diff": 0.1, "pass_reject": True, "reward_reject": True}) is True
     assert aggregate.helps_on_every_measure({"pass_diff": 0.2, "reward_diff": -0.1, "pass_reject": True, "reward_reject": True}) is False
     assert aggregate.helps_on_every_measure({"pass_diff": 0.2, "pass_reject": True}) == ""
@@ -1565,6 +1829,7 @@ def test_h0_tests_rows_and_comparisons_in_one_family_with_the_unrun_rows_counted
     judged_run("cd", "causal_m", False, False, True)
     judged_run("pe", "plan_execute_m", False, True, True)
     judged_run("cd_mcp", "causal_m", True, True, True, missing=(3,))
+    _random_run(runs, [_h_row(s, "", False, _start(s), config=design.AGENTS_PRESET) for s in seeds])  # the floor of H1a in AGENTS_pairs
     tables = {t.id: rows for t, rows in aggregate.aggregate(runs, tmp_path / "out", resamples=5000, fraction="1")}
     h0 = {(r["test"], r["name"]): r for r in tables["H0"]}
     m, size = len(h0), len(design.AGENT_ROWS) + len(design.HYPOTHESES)
@@ -1607,6 +1872,7 @@ def test_an_h0_test_is_unrun_on_a_row_that_misses_a_planned_episode_on_another_p
     run("cd", "causal_m", False, ["paper"] * 12, planned=13)
     run("pe", "plan_execute_m", False, ["single"] + ["paper"] * 11)
     run("cd_mcp", "causal_m", True, [])
+    _random_run(runs, [_h_row(s, "", False, _start(s), config=design.AGENTS_PRESET) for s in seeds])  # the floor of H1a in AGENTS_pairs
     tables = {t.id: rows for t, rows in aggregate.aggregate(runs, tmp_path / "out", resamples=200, fraction="1")}
     h0 = {(r["test"], r["name"]): r for r in tables["H0"]}
     assert {key: row["status"] for key, row in h0.items()} == {
@@ -1615,24 +1881,17 @@ def test_an_h0_test_is_unrun_on_a_row_that_misses_a_planned_episode_on_another_p
     assert {(row["n"], row["h0_p"], row["h0_reject"], row["family_tests"]) for row in h0.values()} == {(0, 1.0, False, len(design.AGENT_ROWS) + len(design.HYPOTHESES))}
 
 
-def test_the_floor_of_h1_compares_the_baseline_pass_rate_with_the_registered_share_as_exact_fractions():
-    """A baseline below the registered floor of pass is at floor; one exactly at it is not, which exact fractions keep for any n."""
-    assert aggregate.registered_floor(None) == Fraction(1, 20) and not hasattr(design, "H1_FLOOR")
-    rows = lambda k, n: [{"pass": str(i < k)} for i in range(n)]  # noqa: E731 - k passes among n episodes
-    assert aggregate.floor_cells(rows(0, 47)) == {"reference_pass_k": 0, "reference_pass_n": 47, "at_floor": True}
-    assert aggregate.floor_cells(rows(1, 20))["at_floor"] is False and aggregate.floor_cells(rows(11, 235))["at_floor"] is True
-    assert aggregate.floor_cells(rows(12, 235))["at_floor"] is False and aggregate.floor_cells([])["at_floor"] == ""
-
-
 def test_h1_under_guidance_level_three_is_a_robustness_check_with_a_holm_of_its_own(tmp_path):
     """The En7 runs at guidance level 3 of the CausalDiagnosis agent and of Plan-Execute, both without the MCP, the former
     passing and diagnosing four starts on four blocks that the latter fails, give H1a with differences of one, the exact sign flip p
-    2 / 16 and a Holm over its two tests alone; the runs at the main level enter AGENTS_pairs and no row here."""
+    2 / 16 and a Holm over its two tests alone; the runs at the main level enter AGENTS_pairs and no row here. The random policy,
+    which plays its starts at the main level and never passes, is the floor of both, so Plan-Execute at either level is at it."""
     runs = tmp_path / "runs"
     for agent, outcome in (("causal_m", True), ("plan_execute_m", False)):
         for level in (2, 3):
             _run(runs, f"{agent}_{level}", [_base_row(s, agent=agent, diagnostics_server=False, block=_start(s), guidance_level=level, diagnosis_all_correct=outcome,
                                                       **{"pass": outcome}) for s in range(4)], BASE_META)
+    _random_run(runs, [_base_row(s, block=_start(s)) for s in range(4)])
     tables = {t.id: rows for t, rows in aggregate.aggregate(runs, tmp_path / "out", resamples=50, fraction="1")}
     h1a, = tables["H1_GUIDANCE"]
     assert (h1a["hypothesis"], h1a["guidance_level"], h1a["pass_diff"], h1a["pass_p"], h1a["pass_holm_p"], h1a["family_tests"]) == ("H1a", 3, 1.0, 0.125, 0.25, 2)
@@ -1889,6 +2148,7 @@ def test_an_h2_prime_comparison_of_an_incomplete_row_is_not_run_and_enters_holm_
             planned = {"episodes_planned": 5} if (prefix, server) == ("plan_execute", True) else {}
             _run(runs, f"{prefix}_{server}", [_h_row(s, f"{prefix}_m", server, _start(s), reward=reward, **{"pass": passes}) for s in range(4)],
                  {**BASE_META, "config_name": design.TRAINING_PRESET, **planned})
+    _random_run(runs, [_h_row(s, "", False, _start(s)) for s in range(4)])  # the floor of h1_top
     h2p = {r["hypothesis"]: r for r in {t.id: rows for t, rows in aggregate.aggregate(runs, tmp_path / "out", resamples=50, fraction="1")}["H2PRIME_pairs"]}
     assert (h2p["H2'a"]["status"], h2p["H2'a"]["pass_p"], h2p["H2'a"]["reading"], h2p["H2'a"]["family_tests"]) == ("incomplete, 4 of 5", "", "not run", 14)
     assert (h2p["H2'b"]["status"], h2p["H2'b"]["pass_p"], h2p["H2'b"]["family_tests"]) == ("", 0.125, 14)
@@ -1904,11 +2164,13 @@ def test_a_layer_whose_rows_miss_a_planned_episode_is_not_tested(tmp_path):
         planned = {"episodes_planned": 5} if (prefix, config) == ("plan_execute", "priced") else {}
         _run(runs, f"{prefix}_{config}", [_base_row(s, agent=f"{prefix}_m", config=config, **{"pass": p}) for s, p in enumerate(passed)],
              {**BASE_META, "config_name": config, **planned})
+    _random_run(runs, [_base_row(s) for s in range(4)])  # the floor of the priced layer, which the random policy sets at one pass
     by = {(r["config"], r["agent"]): r for r in {t.id: rows for t, rows in aggregate.aggregate(runs, tmp_path / "out", resamples=50, fraction="1")}["LAYERS_pairs"]}
     assert (by[("priced", "plan_execute_m")]["status"], by[("priced", "plan_execute_m")]["pass_diff"]) == ("incomplete, 4 of 5", "")
     assert (by[("priced", "agent_as_tool_m")]["status"], by[("priced", "agent_as_tool_m")]["pass_diff"]) == ("", 0.0)
     pooled = by[("priced", "pooled")]
     assert (pooled["status"], pooled["pass_p"], pooled["family_tests"], pooled["reading"]) == ("incomplete, 4 of 5", "", aggregate.registered_size({}, "layers"), "not run")
+    assert (pooled["reference_pass_k"], pooled["reference_pass_n"], pooled["at_floor"]) == (3, 8, False)  # the floor of an incomplete layer is computed
 
 
 def test_h1_under_guidance_level_three_leaves_a_comparison_of_an_incomplete_row_unrun(tmp_path):
@@ -1920,6 +2182,7 @@ def test_h1_under_guidance_level_three_leaves_a_comparison_of_an_incomplete_row_
             planned = {"episodes_planned": 5} if (agent, level) == ("causal_m", 3) else {}
             _run(runs, f"{agent}_{level}", [_base_row(s, agent=agent, diagnostics_server=False, block=_start(s), guidance_level=level, diagnosis_all_correct=outcome,
                                                       **{"pass": outcome}) for s in range(4)], {**BASE_META, **planned})
+    _random_run(runs, [_base_row(s, block=_start(s)) for s in range(4)])
     h1a, = {t.id: rows for t, rows in aggregate.aggregate(runs, tmp_path / "out", resamples=50, fraction="1")}["H1_GUIDANCE"]
     assert (h1a["status"], h1a["pass_p"], h1a["family_tests"], h1a["holds"]) == ("incomplete, 4 of 5", "", 2, "")
 
@@ -1947,6 +2210,7 @@ def test_a_factor_level_of_an_incomplete_row_is_not_run_and_counts_at_one_in_the
             planned = {"episodes_planned": 5} if (agent, level) == ("causal_m", 3) else {}
             _run(runs, f"{agent}_{level}", [_base_row(s, agent=agent, diagnostics_server=False, block=_start(s), guidance_level=level,
                                                       **{"pass": at_three and level == 3}) for s in range(4)], {**BASE_META, **planned})
+    _random_run(runs, [_base_row(s, block=_start(s)) for s in range(4)])  # the floor of H1a in AGENTS_pairs and H1_GUIDANCE
     rows = {(r["agent"], str(r["guidance_level"])): r for r in {t.id: rows for t, rows in aggregate.aggregate(runs, tmp_path / "out", resamples=50, fraction="1")}["A10"]}
     CausalDiagnosis_cells, pe = rows[("causal_m", "3")], rows[("plan_execute_m", "3")]
     assert (CausalDiagnosis_cells["status"], CausalDiagnosis_cells["pass_p"], CausalDiagnosis_cells.get("holm_p", "")) == ("incomplete, 4 of 5", "", "")
@@ -1960,6 +2224,7 @@ def test_a_scoring_pair_of_an_incomplete_row_is_not_run_and_counts_at_one_in_the
     runs = tmp_path / "runs"
     _run(runs, "cd", [_base_row(s, agent="causal_m", diagnostics_server=False, block=_start(s)) for s in range(4)], {**BASE_META, "episodes_planned": 5})
     _run(runs, "pe", [_base_row(s, agent="plan_execute_m", diagnostics_server=False, block=_start(s)) for s in range(4)], BASE_META)
+    _random_run(runs, [_base_row(s, block=_start(s)) for s in range(4)])  # the floor of H1a, the other comparison of the two rows
     scoring, = [r for r in {t.id: rows for t, rows in aggregate.aggregate(runs, tmp_path / "out", resamples=50, fraction="1")}["AGENTS_pairs"] if r["hypothesis"] == "scoring"]
     assert (scoring["status"], scoring["pass_p"], scoring["judge_pass_p"], scoring["family_tests"]) == ("incomplete, 4 of 5", "", "", 2)
 
@@ -1981,6 +2246,7 @@ def test_elim_pairs_reads_the_preset_of_the_agents_pairs_alone(tmp_path):
     runs = tmp_path / "runs"
     for agent in ("causal_m", "plan_execute_m"):
         _run(runs, agent, [_h_row(s, agent, False, _start(s)) for s in range(4)], {**BASE_META, "config_name": design.TRAINING_PRESET})
+    _random_run(runs, [_h_row(s, "", False, _start(s)) for s in range(4)])  # the floor of H1a on the top rung, H1_TOP_pairs
     assert {t.id: rows for t, rows in aggregate.aggregate(runs, tmp_path / "out", resamples=50, fraction="1")}["ELIM_pairs"] == []
 
 
@@ -2033,17 +2299,18 @@ def test_the_tables_and_pages_of_the_results_folder_of_the_fork_are_those_that_t
     design of every table with empty cells, so an edit of the text or the columns of a table leaves them behind until they are
     written again. The rebuild of verify_results_folder.py on an empty root, with the parameters of INDEX.json, writes them again,
     and every CSV file equals that of the fork byte for byte, and the README, aggregate.md, MAIN_TABLES.md, main_tables.tex and
-    LEADERBOARD.md equal those of the fork apart from their date lines. INDEX.json stays out, since its section code changes with
-    every edit of the code that computes or renders the tables. The folder is copied without the run folders and the published
-    runs that git ignores, which a rebuild would read, and the rebuild reads the registered file and the offline table as they are,
-    as the command that writes the folder does. The control: the same copy with one line added to each page and one row to
-    POLICIES.csv fails on each of them."""
+    LEADERBOARD.md equal those of the fork, since no page carries a date. INDEX.json equals the rebuild in every section that the
+    rebuild compares but the section code, the one problem the test drops, since that section changes with every edit of the code
+    that computes or renders the tables. The folder is copied without the run folders and the published runs that git ignores,
+    which a rebuild would read, and the rebuild reads the registered file and the offline table as they are, as the command that
+    writes the folder does. The control: the same copy with one line added to each page, one row to POLICIES.csv and one entry of
+    the section tables of INDEX.json changed fails on each of them."""
     pages = ("tables/aggregate.md", "README.md", "MAIN_TABLES.md", "main_tables.tex", "LEADERBOARD.md")
     runs = tmp_path / "runs"
     runs.mkdir()
 
     def stale(results):
-        return [problem for problem in verify_results.verify(results, [runs])[1]["tables"][1] if not problem.startswith("INDEX.json:")]
+        return [problem for problem in verify_results.verify(results, [runs])[1]["tables"][1] if problem != "INDEX.json: the section code differs"]
 
     fork = tmp_path / "fork"
     shutil.copytree(RESULTS, fork, ignore=shutil.ignore_patterns("runs", "published_runs"))
@@ -2055,4 +2322,279 @@ def test_the_tables_and_pages_of_the_results_folder_of_the_fork_are_those_that_t
             f.write("a line that no rebuild writes\n")
     with open(fork / "tables" / "POLICIES.csv", "a", encoding="utf-8") as f:
         f.write("made_up\n")
-    assert sorted(stale(fork)) == sorted([f"{page}: the text differs" for page in pages] + ["tables/POLICIES.csv: 1 rows against 0 in the rebuild"])
+    index = json.loads((fork / "INDEX.json").read_text(encoding="utf-8"))
+    entry = min(index["tables"])  # a section that the rebuild writes again from the runs, which hold no row
+    index["tables"][entry] = [*index["tables"][entry], "made_up"]
+    (fork / "INDEX.json").write_text(json.dumps(index), encoding="utf-8")
+    assert sorted(stale(fork)) == sorted([f"{page}: the text differs" for page in pages] + ["tables/POLICIES.csv: 1 rows against 0 in the rebuild",
+                                                                                           "INDEX.json: the section tables differs"])
+
+
+# ----- SERVICE_CUTS: the episodes that the model service cut, per row of FUNNEL, and the flag of the registered rule -----
+
+from pathlib import Path  # noqa: E402
+
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment.layers.layer_2_real_time import CLOCK_MODES  # noqa: E402
+from CausalDiagnosis.evaluation.metrics import table_statistics  # noqa: E402
+from CausalDiagnosis.evaluation.result_tables.tables_from_runs import agent_descriptive_tables, episode_files, episode_selection, service_events  # noqa: E402
+from CausalDiagnosis.evaluation.result_tables.tables_from_runs import cell_statistics as _cells  # noqa: E402
+from CausalDiagnosis.experiments.episode_runners.run_episodes import agent_kinds, harness_rule  # noqa: E402
+
+SC_CTX = {"resamples": 200, "seed": 0}
+ANSWERED = [{"started_at": 1.0, "ended_at": 2.0, "finish_reason": "stop"}, {"started_at": 3.0, "ended_at": 4.0, "finish_reason": "stop"}]
+
+
+def _sc_starts():
+    """The smallest number of start combinations of the asset at which a comparison prints its interval (too_few_clusters), from
+    one upward to the starts that the asset declares."""
+    declared = 1
+    for component in PROFILE.components:
+        declared *= len(PROFILE.levels[component])
+    for n in range(1, declared + 1):
+        if not _cells.too_few_clusters(n, SC_CTX):
+            return n
+    pytest.fail("no number of start combinations of the asset lets a comparison print its interval")
+
+
+def _sc_attempt(folder, failed=0, calls=None):
+    """The records of one attempt in its folder: llm_calls.json and one line of model_failures.jsonl per failed attempt of a request."""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "llm_calls.json").write_text(json.dumps(ANSWERED if calls is None else calls), encoding="utf-8")
+    if failed:
+        (folder / episode_files.FAILED_ATTEMPTS_FILE).write_text("".join(json.dumps({"status": 503}) + "\n" for _ in range(failed)), encoding="utf-8")
+
+
+def _sc_files(ep, failed=0, calls=None, aside=None):
+    """The records of the attempts of an episode folder: the standing attempt with failed failed attempts of a request, and with
+    aside the number of failed attempts of an attempt set aside, which the folder ATTEMPT_FOLDER holds, and harness.json, no cut."""
+    _sc_attempt(ep, failed, calls)
+    part = {"wall_limit": False, "cut_end": "", "cut_probe": None, "cut_facts": None}
+    if aside is not None:
+        _sc_attempt(ep / harness_rule.ATTEMPT_FOLDER, aside)
+    (ep / harness_rule.HARNESS_FILE).write_text(json.dumps({"attempts": 1 if aside is None else 2, "standing": part,
+                                                            "set_aside": None if aside is None else {**part, "folder": harness_rule.ATTEMPT_FOLDER}}), encoding="utf-8")
+
+
+def _sc_episode(root, row, seed, model="m", config=design.AGENTS_PRESET, run=None, planned=None, **files):
+    """One episode of a design of a declaration of rows (design.AGENT_ROWS) as the tables read it, with its folder and its records
+    (_sc_files), in the run folder of its label, whose run.json holds its runs in flight; each start a block of its own."""
+    label = run or f"{design.row_label(row, model)}_{row[1]}_{config}"
+    run_dir = root / label
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "run.json").write_text(json.dumps({"runs_in_flight": 1}), encoding="utf-8")
+    ep = run_dir / f"seed{seed:06d}"
+    _sc_files(ep, **files)
+    return {"mode": "gym", "model": model, "config": config, "agent": design.row_label(row, model), "diagnostics_server": str(row[1]),
+            "seed": str(seed), "scenario_id": "", "block": _start(seed), "run": label, "run_dir": run_dir, "episode_dir": ep, "pass": "True",
+            "episodes_planned": planned}
+
+
+def _sc_table(episodes, ctx=SC_CTX):
+    return {(row["agent"], row["diagnostics_server"], row["config"]): row for row in agent_descriptive_tables.table_service_cuts(episodes, ctx)}
+
+
+def test_service_cut_share_counts_an_episode_once_whatever_its_events(tmp_path):
+    """P2: the cut episodes lie between none and the episodes played, and a second event in an episode already cut moves the count
+    of its class and leaves the share and its interval as they were."""
+    n = _sc_starts() + 1
+    row = design.AGENT_ROWS[0]
+    once = _sc_table([_sc_episode(tmp_path / "once", row, s, failed=1 if s == 0 else 0) for s in range(n)])
+    twice = _sc_table([_sc_episode(tmp_path / "twice", row, s, failed=2 if s == 0 else 0) for s in range(n)])
+    (a,), (b,) = once.values(), twice.values()
+    assert 0 <= a["service_cut_k"] <= a["n"] and a["service_cut_k"] == b["service_cut_k"] == 1
+    assert [a[k] for k in ("service_cut", "service_cut_low", "service_cut_high", "service_cut_se")] == [b[k] for k in ("service_cut", "service_cut_low", "service_cut_high", "service_cut_se")]
+    assert b["failed_attempt"] == a["failed_attempt"] + 1  # the control: the count of the class moves
+
+
+def test_service_cut_flag_is_a_function_of_the_printed_comparison(tmp_path):
+    """P3 on marks drawn at random over three designs of one configuration: the flag reads flagged exactly when the printed comparison
+    holds a lower bound above zero and not judged exactly when it holds none; at most one design is flagged; a design without a cut
+    is never flagged; the bound of r against q mirrors that of q against r; the order of the episodes, the names of the designs and a
+    row of another configuration change no flag; an episode of r on a start that q did not play leaves their comparison; and an
+    incomplete row leaves every row of its group not judged, its printed comparison without a pair."""
+    import random
+    n = _sc_starts() + 2
+    rows = design.AGENT_ROWS[:3]
+    for draw in range(8):
+        rng = random.Random(draw)
+        cut = {i: [rng.random() < 0.5 for _ in range(n)] for i in range(len(rows))}
+
+        def built(root, order=rows, extra=(), planned=None, cut=cut):
+            eps = [_sc_episode(root, order[i], s, failed=int(cut[i][s]), planned=planned if i == 0 else None) for i in range(len(order)) for s in range(n)]
+            return [*eps, *extra]
+        root = tmp_path / f"draw{draw}"
+        eps = built(root / "a")
+        table = _sc_table(eps)
+        flags = [r["service_cut_flag"] for r in table.values()]
+        for r in table.values():
+            low = r["service_cut_diff_low"]
+            assert (r["service_cut_flag"] == agent_descriptive_tables.FLAGGED) == (low != "" and float(low) > 0)
+            assert r["service_cut_flag"].startswith(agent_descriptive_tables.NOT_JUDGED) == (low == "")
+            assert r["service_cut_k"] or r["service_cut_flag"] != agent_descriptive_tables.FLAGGED
+            assert r["compared_rows"] == len(rows) - 1
+        assert flags.count(agent_descriptive_tables.FLAGGED) <= 1
+        assert _sc_table(list(reversed(eps))) == table
+        marks = {i: [(e, int(cut[i][int(e["seed"])])) for e in eps if e["agent"] == design.row_label(rows[i], "m")] for i in range(len(rows))}
+        forth = agent_descriptive_tables.service_cut_comparison(marks[0], marks[1], SC_CTX)
+        back = agent_descriptive_tables.service_cut_comparison(marks[1], marks[0], SC_CTX)
+        if forth["service_cut_diff_low"] != "":
+            assert float(forth["service_cut_diff_low"]) == pytest.approx(-float(back["service_cut_diff_high"]))
+        order = (rows[1], rows[2], rows[0])
+        renamed = _sc_table(built(root / "b", order=order))
+        by_pattern = {i: table[(design.row_label(rows[i], "m"), str(rows[i][1]), design.AGENTS_PRESET)]["service_cut_flag"] for i in range(len(rows))}
+        moved = {i: renamed[(design.row_label(order[i], "m"), str(order[i][1]), design.AGENTS_PRESET)]["service_cut_flag"] for i in range(len(rows))}
+        assert moved == by_pattern
+        other = _sc_table(built(root / "c", extra=[_sc_episode(root / "c", rows[0], s, config="made_up_other", failed=1) for s in range(n)]))
+        assert {k: r["service_cut_flag"] for k, r in other.items() if k[2] == design.AGENTS_PRESET} == {k: r["service_cut_flag"] for k, r in table.items()}
+        alone = [_sc_episode(root / "d", rows[0], n + 1, failed=1)]
+        extra = agent_descriptive_tables.service_cut_comparison([*marks[0], (alone[0], 1)], marks[1], SC_CTX)
+        assert extra == forth
+        incomplete = _sc_table(built(root / "e", planned=n + 1))
+        assert all(r["service_cut_flag"].startswith(agent_descriptive_tables.NOT_JUDGED) for r in incomplete.values())
+        assert all(r["pairs"] == 0 for r in incomplete.values())
+    single = _sc_table([_sc_episode(tmp_path / "single", rows[0], s, failed=1) for s in range(n)])
+    (r,) = single.values()
+    assert r["compared_rows"] == 0 and r["service_cut_flag"].startswith(agent_descriptive_tables.NOT_JUDGED)
+
+
+def test_service_cut_share_reads_the_attempts_set_aside(tmp_path):
+    """P4: an event moved from the attempt that stands into an attempt set aside leaves the share as it was, while the events of the
+    attempt that stands, which the columns of FUNNEL read, move."""
+    n = _sc_starts()
+    row = design.AGENT_ROWS[0]
+    standing = [_sc_episode(tmp_path / "standing", row, s, failed=1 if s == 0 else 0) for s in range(n)]
+    aside = [_sc_episode(tmp_path / "aside", row, s, failed=0, aside=1 if s == 0 else None) for s in range(n)]
+    (a,), (b,) = _sc_table(standing).values(), _sc_table(aside).values()
+    assert (a["service_cut"], a["service_cut_k"], a["failed_attempt"]) == (b["service_cut"], b["service_cut_k"], b["failed_attempt"])
+    assert b["episode_attempts"] == a["episode_attempts"] + 1
+    first = episode_files.attempt_records(aside[0])
+    assert service_events.events(first[-1]["calls"], first[-1]["failed_lines"], None)["failed_attempt"] == 0  # the control: the standing attempt holds none
+
+
+def test_service_cut_queue_columns_sum_the_rows_of_the_request_file(tmp_path):
+    """P6: the queue seconds of a row sum those of its rows of engine_requests.csv, an answered request without a line counts once
+    as without a record and adds nothing, and the requests of a run folder without the file count apart."""
+    row = design.AGENT_ROWS[0]
+    calls = [*ANSWERED, {"started_at": 5.0, "ended_at": 6.0, "finish_reason": "stop"}]
+    with_file = _sc_episode(tmp_path, row, 0, calls=calls, run="with_file")
+    without = _sc_episode(tmp_path, row, 1, calls=calls, run="without_file")
+    queues = (0.25, 0.5)
+    rows = [{episode_files.REQUEST_EPISODE: Path(with_file["episode_dir"]).name, episode_files.REQUEST_ATTEMPT: 0, episode_files.REQUEST_CALL: place,
+             episode_files.REQUEST_QUEUE: queue} for place, queue in enumerate(queues)]
+    write_rows(Path(with_file["run_dir"]) / episode_files.REQUESTS_FILE, rows, [*episode_files.REQUEST_KEYS, episode_files.REQUEST_QUEUE])
+    (r,) = _sc_table([with_file, without]).values()
+    assert (r["requests_with_queue"], r["requests_without_line"], r["requests_without_file"]) == (len(queues), len(calls) - len(queues), len(calls))
+    assert r["queue_s_sum"] == pytest.approx(sum(queues)) and r["queue_s_max"] == pytest.approx(max(queues))
+
+
+def test_service_cut_share_follows_the_registered_classes(tmp_path):
+    """P7: with a made-up registered file whose set names the reply cuts alone, an episode with a failed attempt is no longer cut and
+    one with a reply cut is, while no count column moves."""
+    from CausalDiagnosis.experiments.table_definitions import registered_analysis as registered
+    row = design.AGENT_ROWS[0]
+    eps = [_sc_episode(tmp_path, row, 0, failed=1), _sc_episode(tmp_path, row, 1, calls=[{"finish_reason": "length"}])]
+    made_up = registered.load()
+    made_up["descriptive"]["service_cuts"] = {**made_up["descriptive"]["service_cuts"], "classes": ["reply_cut"]}
+    (of_record,), (other,) = _sc_table(eps).values(), _sc_table(eps, {**SC_CTX, "registered": made_up}).values()
+    assert (of_record["service_cut_k"], other["service_cut_k"]) == (1, 1)
+    assert {k: of_record[k] for k in service_events.CLASS_NAMES} == {k: other[k] for k in service_events.CLASS_NAMES}
+    marked = lambda ctx: agent_descriptive_tables.service_cut_row(eps, ctx)[1]
+    assert marked(SC_CTX) == [1, 0] and marked({**SC_CTX, "registered": made_up}) == [0, 1]
+
+
+def test_service_cut_table_runs_on_made_up_designs_and_configurations(tmp_path, monkeypatch):
+    """P8: with a made-up declaration of designs in the place of AGENT_ROWS, a made-up model and a configuration that is no preset of
+    the tree, the rows, the groups and the flags are those of the made-up declaration: the design cut on every start is flagged."""
+    made_up = (("alpha", False, "Alpha"), ("beta", True, "Beta"))
+    monkeypatch.setattr(episode_selection, "AGENT_ROWS", made_up)
+    n = _sc_starts()
+    eps = [_sc_episode(tmp_path, made_up[i], s, model="made-up-model", config="made_up_config", failed=1 - i) for i in range(2) for s in range(n)]
+    table = _sc_table(eps)
+    assert set(table) == {(design.row_label(row, "made-up-model"), str(row[1]), "made_up_config") for row in made_up}
+    assert table[("alpha_made-up-model", "False", "made_up_config")]["service_cut_flag"] == agent_descriptive_tables.FLAGGED
+    assert table[("beta_made-up-model", "True", "made_up_config")]["service_cut_flag"] == ""
+    assert table[("alpha_made-up-model", "False", "made_up_config")]["compared_design"] == "beta_made-up-model/True"
+
+
+def test_service_cut_comparison_pairs_by_start_and_prints_the_one_bootstrap(tmp_path):
+    """P10: the pairs of a comparison are those that the test builds from the seed, the scenario and the factors outside the design,
+    in any order of the episodes; the difference is the mean over them; and the bounds are those of the paired bootstrap of
+    table_statistics on the marks of those pairs with the resamples and the seed of the build."""
+    import random
+    n = _sc_starts() + 2
+    rng = random.Random(3)
+    r_cut, q_cut = [rng.random() < 0.6 for _ in range(n + 1)], [rng.random() < 0.3 for _ in range(n)]
+    row_episodes = [(_sc_episode(tmp_path, design.AGENT_ROWS[1], s), int(r_cut[s])) for s in range(n + 1)]
+    other_episodes = [(_sc_episode(tmp_path, design.AGENT_ROWS[0], s), int(q_cut[s])) for s in range(n)]
+    rng.shuffle(other_episodes)
+    cells = agent_descriptive_tables.service_cut_comparison(row_episodes, other_episodes, SC_CTX)
+    by_start = {e["seed"]: mark for e, mark in other_episodes}
+    pairs = [(mark, by_start[e["seed"]], e["block"]) for e, mark in row_episodes if e["seed"] in by_start]
+    boot = table_statistics.paired_cluster_bootstrap([a for a, _, _ in pairs], [b for _, b, _ in pairs], [c for _, _, c in pairs], SC_CTX["resamples"], SC_CTX["seed"])
+    assert cells["pairs"] == len(pairs) == n and cells["clusters"] == n
+    assert cells["service_cut_diff"] == pytest.approx(sum(a - b for a, b, _ in pairs) / len(pairs))
+    assert (cells["service_cut_diff_low"], cells["service_cut_diff_high"]) == (table_statistics.rounded(boot["low"]), table_statistics.rounded(boot["high"]))
+
+
+def _sc_run(runs, row, seeds, cut=(), config=design.AGENTS_PRESET, label=None, clock_mode=None, **meta):
+    """A run folder of a design on its preset through _run, every start a block of its own, with the records of SERVICE_CUTS in each
+    episode folder: a failed attempt of a request on the seeds of cut. A clock mode given replaces that of the preset."""
+    agent = label or design.row_label(row, "m")
+    mode = {"clock_mode": clock_mode} if clock_mode else {}
+    rows = [{**_h_row(s, agent, row[1], _start(s), config=config), **mode} for s in seeds]
+    run_dir = _run(runs, "_".join([agent, str(row[1]), config, *mode.values()]), rows, {**BASE_META, "config_name": config, **meta})
+    for s in seeds:
+        _sc_files(run_dir / f"seed{s:06d}", failed=int(s in cut))
+    return run_dir
+
+
+def test_service_cut_flag_on_made_up_run_folders(tmp_path):
+    """7.4: two designs of one configuration on the same starts, the second cut by the model service on every start and the first on
+    none, so the second is flagged and the first is not; built through aggregate from run folders."""
+    n = _sc_starts()
+    runs = tmp_path / "runs"
+    _sc_run(runs, design.AGENT_ROWS[0], range(n))
+    _sc_run(runs, design.AGENT_ROWS[1], range(n), cut=range(n))
+    tables = {t.id: rows for t, rows in aggregate.aggregate(runs, tmp_path / "out", resamples=200, fraction="1")}
+    rows = {row["agent"] + "/" + row["diagnostics_server"]: row for row in tables["SERVICE_CUTS"]}
+    cut, kept = rows[f"{design.row_label(design.AGENT_ROWS[1], 'm')}/True"], rows[f"{design.row_label(design.AGENT_ROWS[0], 'm')}/False"]
+    assert cut["service_cut_flag"] == agent_descriptive_tables.FLAGGED and kept["service_cut_flag"] == ""
+    assert (cut["service_cut_k"], kept["service_cut_k"], cut["pairs"]) == (n, 0, n)
+
+
+def test_service_cut_pairing_on_made_up_run_folders(tmp_path):
+    """7.4: the second design plays one start more than the first and is cut on the even starts, the first on none; the comparison
+    pairs the starts that both played, and the share counts every start of the second."""
+    n = _sc_starts() + 1
+    runs = tmp_path / "runs"
+    _sc_run(runs, design.AGENT_ROWS[0], range(n))
+    _sc_run(runs, design.AGENT_ROWS[1], range(n + 1), cut=range(0, n + 1, 2))
+    tables = {t.id: rows for t, rows in aggregate.aggregate(runs, tmp_path / "out", resamples=200, fraction="1")}
+    second = next(row for row in tables["SERVICE_CUTS"] if row["agent"] == design.row_label(design.AGENT_ROWS[1], "m") and row["diagnostics_server"] == "True")
+    assert second["pairs"] == n and second["n"] == n + 1 and second["service_cut_k"] == len(range(0, n + 1, 2))
+    assert second["service_cut_diff"] == pytest.approx(len(range(0, n, 2)) / n)
+
+
+def test_service_cut_rows_are_the_rows_of_funnel(tmp_path):
+    """P11: beside the episodes of designs of AGENT_ROWS, a run of a reference policy, a switch ablation of the causal agent, a made-up
+    label, the healthy control preset, the static agent and a design of AGENT_ROWS in a clock mode other than that of its preset; the
+    conditions of the rows of SERVICE_CUTS are those of FUNNEL on the same root, each with the n of FUNNEL."""
+    runs = tmp_path / "runs"
+    seeds = range(_sc_starts())
+    _sc_run(runs, design.AGENT_ROWS[0], seeds)
+    _sc_run(runs, design.AGENT_ROWS[1], seeds)
+    _random_run(runs, [_h_row(s, "", False, _start(s), config=design.AGENTS_PRESET) for s in seeds])
+    suffix = next(iter(episode_selection.SWITCH_OF_SUFFIX))
+    _sc_run(runs, design.CausalDiagnosis_ROW, seeds, label=f"{design.CausalDiagnosis_AGENT}_{suffix}_m")
+    _sc_run(runs, design.AGENT_ROWS[0], seeds, label="made_up_label_m")
+    _sc_run(runs, design.AGENT_ROWS[0], seeds, config=design.HEALTHY_CONTROL_PRESET)
+    _sc_run(runs, design.AGENT_ROWS[0], seeds, label=agent_kinds.agent_label_of("static", "m"))
+    other_mode = next(m for m in CLOCK_MODES if m != episode_selection.config_clock_mode(design.AGENTS_PRESET))
+    _sc_run(runs, design.AGENT_ROWS[0], seeds, clock_mode=other_mode)
+    tables = {t.id: rows for t, rows in aggregate.aggregate(runs, tmp_path / "out", resamples=50, fraction="1")}
+
+    def conditions(table):
+        return {tuple(row[f] for f in episode_selection.CONDITION): row["n"] for row in tables[table]}
+    assert conditions("SERVICE_CUTS") == conditions("FUNNEL")
+    assert {(row["agent"], row["diagnostics_server"]) for row in tables["SERVICE_CUTS"]} >= {(design.row_label(row, "m"), str(row[1])) for row in design.AGENT_ROWS[:2]}
+    assert other_mode in {row["clock_mode"] for row in tables["SERVICE_CUTS"]}

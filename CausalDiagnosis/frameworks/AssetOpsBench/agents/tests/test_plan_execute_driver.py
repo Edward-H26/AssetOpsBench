@@ -15,7 +15,7 @@ import pytest
 
 from CausalDiagnosis.utils.json_files import read_json
 from CausalDiagnosis.datasets.dataset_loader.profile_registry import get_profile
-from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import DEFAULT_ASSET
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import DEFAULT_ASSET, EpisodeConfig
 from CausalDiagnosis.datasets.hyd_1.hyd_1_tables import default_facts_path
 
 if not Path(default_facts_path()).exists():
@@ -35,8 +35,10 @@ from CausalDiagnosis.training import rejection_sampling_examples as rft_data
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import in_context_examples, react_tool_adapter, sub_agent_registry
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Plan_Execute_Paper.runner import STEP_AGENT_STEPS, plan_agent
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.text_completion_route import KINDS
-from CausalDiagnosis.experiments.episode_runners.tests.pinned_clock import pinned_preset
+from CausalDiagnosis.experiments.episode_runners.tests.pinned_clock import PINNED_MODE, pinned_preset
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.tests.test_agent_as_tool_driver import _no_calls, _without_entry
+from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import aob_tool_contract as layer_contract
+from CausalDiagnosis.experiments.run_verification import replay_check
 from CausalDiagnosis.utils import frameworks
 from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import TASK_SERVER, registered_servers
 from CausalDiagnosis.frameworks.AssetOpsBench.agents import handback_check
@@ -512,3 +514,159 @@ def test_a_close_inside_the_thinking_of_the_finish_of_an_ibm_agent_reaches_its_n
     stepped = [e for e in log if e.get("step") is not None and e.get("event") != "end"]
     held = [e for e in stepped if e["event"] == "no_call" and max((s["t_end"] for s in stepped if s["step"] < e["step"]), default=-1) < close["t_end"] <= e["t_end"]]
     assert held == [], held
+
+
+# ----- the answer of a no_call step reaches the next request of the agent that takes the next step (the plays of the driver) -----
+
+HELD_REQUEST = "say whether the work order is still open"  # a question that the TaskAgent answers at once, without a tool call
+STILL_OPEN = "The work order is still open"
+WAIT_CYCLES = 2  # the timeout of the wait after the step without a counted call
+NO_CALL_BODY = '"no_call": true'  # the body of the answer of a no_call step, as one_line writes an answer for a ReActXen agent
+MCP_CALL = "estimate_intervention_effect"  # the call of the CausalDiagnosis MCP in the step of the agent without a step limit of its own
+CLOSE_EVENT = '"event": "work_order_closed"'  # a close among the notifications of an answer, as one_line writes it
+
+
+def _uncapped():
+    return next(s for s in sub_agent_registry.SURFACES["rig"] if s.max_steps == sub_agent_registry.NO_STEP_CAP)
+
+
+DIAGNOSE = ("submit the diagnosis cooler 3, valve 100, pump 0, accumulator 130 with no evidence", "TaskAgent", "TaskAgent",
+            [("I submit the diagnosis.", "submit_diagnosis", "cooler=3, valve=100, pump=0, accumulator=130, evidence_ids=None")],
+            "The diagnosis is submitted")
+ORDER_COOLER = ("create a work order to replace the cooler on its child asset hyd_1_cooler at site MAIN", "WOAgent", "Work Order Management",
+                [("I create the work order.", "generate_work_order", "description=replace the cooler, asset_num=hyd_1_cooler, site_id=MAIN")],
+                ORDERED)
+READ_PROFILE = ("read the asset profile", "TaskAgent", "TaskAgent", [("I need the profile.", "get_asset_profile", "{}")], "The asset is hyd_1")
+END_THE_TASK = ("end the task with the summary the cooler was replaced", "TaskAgent", "TaskAgent",
+                [("I need to end the task.", END_TASK, "summary=the cooler was replaced")], None)
+
+
+def _thought_past_the_close(config):
+    """The words of a thought that the token clock charges as the cycles from the order of the cooler past its close."""
+    per_cycle = config.think_seconds_per_cycle / config.seconds_per_token  # the generated tokens of one cycle of thinking
+    return int((config.durations["lead_time"]["cooler"] + config.durations["repair_downtime"]["cooler"] + 2) * per_cycle)
+
+
+def _mcp_step(thought):
+    """The task of the agent without a step limit of its own: one ReAct step whose thought is thought and whose call of its server,
+    the CausalDiagnosis MCP, is no counted call, then its Finish."""
+    spec = _uncapped()
+    return ("estimate the effect of replacing the cooler", spec.name, plan_agent(spec)[0],
+            [(thought, MCP_CALL, "action=replace:cooler")], "The effect is estimated")
+
+
+def _held_script(agent, diagnostics, think):
+    """The replies of a port that diagnoses, orders the cooler, takes a step without a counted call whose thought has think
+    words, reads the asset profile, waits and ends the task. On Agent-As-Tool that step is a step of the supervisor whose
+    delegation the TaskAgent answers at once; on Plan-Execute with the CausalDiagnosis MCP it is a step of the agent without a step limit
+    of its own that calls its server, which takes no step of the episode; Plan-Execute without the MCP has no such step, and its
+    one site is the planning round."""
+    tasks = [DIAGNOSE, ORDER_COOLER]
+    thought = " ".join(["weighing"] * think) or "I weigh the repair."
+    if agent == "agent_as_tool":
+        tasks.append((HELD_REQUEST, "TaskAgent", "TaskAgent", [], STILL_OPEN))
+    elif diagnostics:
+        tasks.append(_mcp_step(thought))
+    tasks += [READ_PROFILE,
+              ("wait for the next notification", "TaskAgent", "TaskAgent",
+               [("I wait for the next notification.", "wait_for_notification", f"timeout={WAIT_CYCLES}")], "The wait ended"),
+              END_THE_TASK]
+    script = _script(agent, tasks)
+    if agent == "agent_as_tool":
+        script[script.index(step(f"I need the TaskAgent to {HELD_REQUEST}.", "TaskAgent", f"request={HELD_REQUEST}")[0])] = f" {thought}\nAction"
+    return script
+
+
+def _calls_of(calls, agent):
+    """The model calls of the ReAct steps of an agent, in call order."""
+    return [c for c in calls if c["agent"] == agent and c.get("kind") in ("thought", "action")]
+
+
+def _requests_of(calls, agent):
+    """The prompts of the ReAct steps of an agent, in call order."""
+    return [c["prompt"] for c in _calls_of(calls, agent)]
+
+
+def _once_from_the_next_request_on(requests, held, text):
+    """Whether the count of text over the requests of one agent rises once, by exactly one, at the request right after the one
+    whose reply, the only one that holds held, took the step without a counted call, and stays there: the line of the scratchpad
+    that a delivery appends, which the very next request of that agent and every later one hold."""
+    taken = [i for i, c in enumerate(requests) if held in (c.get("reply") or "")]
+    counts = [c["prompt"].count(text) for c in requests]
+    rises = [i for i in range(1, len(counts)) if counts[i] != counts[i - 1]]
+    return len(taken) == 1 and rises == [taken[0] + 1] and counts[taken[0] + 1] - counts[taken[0]] == 1
+
+
+@pytest.mark.parametrize("diagnostics", [True, False], ids=["with_mcp", "without_mcp"])
+@pytest.mark.parametrize("agent", PORTS)
+@pytest.mark.parametrize("clock", ["token_clock", "instant"])
+def test_the_answer_of_a_no_call_step_reaches_the_next_request_of_each_port_and_the_wait_after_it_runs(tmp_path, monkeypatch, clock, agent,
+                                                                                                       diagnostics):
+    """The plays of the driver on the six rows of the two ports, on the token clock row of the repair rules, where the thought of
+    the step without a counted call runs past the close of the order just made, and on the repair rules row pinned to the instant
+    mode. The answer of the no_call step of that step reaches, once, the next request of the agent that takes the next step: the
+    supervisor's on Agent-As-Tool, that of the agent without a step limit of its own on Plan-Execute with the MCP, and the first
+    request of the first step agent after the planning round on Plan-Execute, where it stands at the head of the scratchpad. On the
+    token clock the close is logged once, inside that no_call step, it reaches the next request with the answer, and no counted
+    call lists it. The wait that follows is answered, logged with its positive timeout and how it ended, and moves the clock by at
+    least one cycle, by one in the instant mode, and the row ends by finish. On every row the task server of the run lists both time
+    tools, and the run replays with no problem."""
+    if clock == "token_clock":
+        think, command = _thought_past_the_close(load_config(TOKEN_ROW)[1]), ["--config", TOKEN_ROW]
+    else:  # pinned by the option of the driver, as a grid line pins it, so that the replay composes the recorded command in the tree
+        think, command = 0, ["--config", "repair_rules", "--clock-mode", PINNED_MODE]
+    held = agent == "agent_as_tool" or diagnostics  # a port that takes a step without a counted call after the order
+    script = _held_script(agent, diagnostics, think)
+    run_dir, rows, meta, ep = _play(tmp_path, monkeypatch, script, [*command, *([] if diagnostics else ["--no-diagnostics"])], agent)
+    ep_dir = run_dir / "seed000000"
+    assert rows[0]["error"] == "" and rows[0]["end_reason"] == "finish", rows[0]
+    clock_tools = [name for name, entry in layer_contract.entries(TASK_SERVER).items() if entry["row"] == "real_time"]
+    listed = layer_contract.tools_for(TASK_SERVER, EpisodeConfig.from_json(meta["config"]))
+    assert clock_tools and set(clock_tools) <= set(listed), listed
+    _stopped_at_the_end(ep_dir, agent, ep, script)
+    log, trajectory = read_json(ep_dir / "hidden" / "log.json"), read_json(ep_dir / "trajectory.json")
+    calls = read_json(ep_dir / "llm_calls.json")
+    assert [t["tool"] for t in trajectory if t["tool"] == "wait_for_notification" and t["error"] is None] == ["wait_for_notification"]
+    [wait] = [e for e in log if e.get("event") == "wait"]
+    assert wait["timeout"] == WAIT_CYCLES and wait["ended_by"] in ("notification", "timeout"), wait
+    assert (wait["t_end"] - wait["t_start"] == 1) if clock == "instant" else (wait["t_end"] - wait["t_start"] >= 1), wait
+    replayed = replay_check.replay_run(run_dir)
+    assert (replayed["state"], replayed["problems"], replayed["advisory"]) == ("replayed", [], []), replayed
+    if agent == "plan_execute":  # the planning round's answer heads the scratchpad of the first step agent
+        first = _requests_of(calls, "TaskAgent")[0]
+        assert first.count(NO_CALL_BODY) == 1 and first.rstrip().endswith("Thought 1:"), first[-600:]
+    if not held:
+        return
+    receiver = _calls_of(calls, "supervisor" if agent == "agent_as_tool" else _uncapped().name)
+    held_reply = HELD_REQUEST if agent == "agent_as_tool" else MCP_CALL  # what the reply of the step without a counted call names
+    assert _once_from_the_next_request_on(receiver, held_reply, NO_CALL_BODY), [c["prompt"].count(NO_CALL_BODY) for c in receiver]
+    if clock != "token_clock":
+        return
+    closes = [e for e in log if e.get("event") == "work_order_closed"]
+    no_call = next(e for e in log if e.get("event") == "no_call" and (e.get("think_cycles") or 0) > 0)
+    stepped = [e for e in log if e.get("step") is not None and e.get("event") != "end"]
+    before = max(e["t_end"] for e in stepped if e["step"] < no_call["step"])
+    assert len(closes) == 1 and before < closes[0]["t_end"] <= no_call["t_end"], (before, closes, no_call)
+    assert _once_from_the_next_request_on(receiver, held_reply, CLOSE_EVENT), [c["prompt"].count(CLOSE_EVENT) for c in receiver]
+    assert [t["tool"] for t in trajectory if _closes(t["response"])] == [], "a counted call lists the close of the no_call step"
+
+
+@pytest.mark.parametrize("agent", PORTS)
+def test_a_close_inside_a_step_of_the_agent_without_a_step_limit_that_calls_its_mcp_reaches_its_next_request(tmp_path, monkeypatch, agent):
+    """On the token clock row of the repair rules with the MCP, the CausalDiagnosisAgent, which has no step limit of its own, takes a
+    ReAct step whose call of its MCP is no counted call and whose thought runs past the close of the order just made. The close is
+    logged once, inside the no_call step of that step, the next request of that agent holds it, once, and no counted call lists it."""
+    script = _script(agent, [DIAGNOSE, ORDER_COOLER, _mcp_step(" ".join(["weighing"] * _thought_past_the_close(load_config(TOKEN_ROW)[1]))),
+                             READ_PROFILE, END_THE_TASK])
+    run_dir, rows, _meta, _ep = _play(tmp_path, monkeypatch, script, ["--config", TOKEN_ROW], agent)
+    ep_dir = run_dir / "seed000000"
+    assert rows[0]["error"] == "" and rows[0]["end_reason"] == "finish", rows[0]
+    log, trajectory = read_json(ep_dir / "hidden" / "log.json"), read_json(ep_dir / "trajectory.json")
+    closes = [e for e in log if e.get("event") == "work_order_closed"]
+    no_call = next(e for e in log if e.get("event") == "no_call" and (e.get("think_cycles") or 0) > 0)
+    stepped = [e for e in log if e.get("step") is not None and e.get("event") != "end"]
+    before = max(e["t_end"] for e in stepped if e["step"] < no_call["step"])
+    assert len(closes) == 1 and before < closes[0]["t_end"] <= no_call["t_end"], (before, closes, no_call)
+    receiver = _calls_of(read_json(ep_dir / "llm_calls.json"), _uncapped().name)
+    assert _once_from_the_next_request_on(receiver, MCP_CALL, CLOSE_EVENT), [c["prompt"].count(CLOSE_EVENT) for c in receiver]
+    assert [t["tool"] for t in trajectory if _closes(t["response"])] == [], "a counted call lists the close of the no_call step"

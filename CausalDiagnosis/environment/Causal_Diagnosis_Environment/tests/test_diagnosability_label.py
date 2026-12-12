@@ -425,7 +425,7 @@ def test_the_label_key_tells_a_row_with_a_clock_from_one_without():
 
 
 def test_a_process_that_only_reads_the_tables_never_computes_a_label_table(tmp_path, monkeypatch):
-    """With CD_TABLES_READ_ONLY=1, the setting of every cluster job but the tables job and of a registered run, a label table that
+    """With CAUSALDIAGNOSIS_TABLES_READ_ONLY=1, the setting of every cluster job but the tables job and of a registered run, a label table that
     the file lacks stops the process by name and the file stays as it was, so no table changes under a run in flight."""
     from CausalDiagnosis.utils.atomic_writes_and_locks import READ_ONLY_TABLES, GeneratedTableMissing
 

@@ -33,14 +33,16 @@ class Switch:
     """off(profile) and on(profile) give {path: value} for every path of the switch. modes maps a mode name to such a
     function, and parameters(mapping, profile) resolves a mapping setting for a switch whose mapping is not the parameters of
     one table or card. needs names the small switches of lower big layers without which the switch has no meaning, each
-    with the reason, so that the loader refuses a composition that turns the switch on without them."""
+    with the reason, so that the loader refuses a composition that turns the switch on without them. A toggle stays off when
+    its big layer is named and is on only where a preset sets it, so that no row of the ladder turns it on."""
 
-    def __init__(self, name, paths, off, on, modes=None, parameters=None, needs=()):
+    def __init__(self, name, paths, off, on, modes=None, parameters=None, needs=(), toggle=False):
         self.name, self.paths = name, tuple(paths)
         self._off, self._on = off, on
         self.modes = dict(modes or {})
         self._parameters = parameters
         self.needs = tuple(needs)
+        self.toggle = toggle
 
     def off(self, profile):
         return self._off(profile)
@@ -49,8 +51,9 @@ class Switch:
         return self._on(profile)
 
     def is_on(self, data, profile):
-        """Whether a configuration's JSON holds the switch away from its off value at any of its paths."""
-        return any(path_value(data, path) != value for path, value in self.off(profile).items())
+        """Whether a configuration's JSON holds the switch away from its off value at any of its paths. A field that the JSON
+        leaves out at its off value (EpisodeConfig.OMITTED_AT_OFF) is off."""
+        return any(path_value(data, path) != value for path, value in self.off(profile).items() if path.partition(".")[0] in data)
 
     def values(self, setting, profile):
         """{path: value} of the switch under a setting, or ValueError naming the switch and what it takes."""

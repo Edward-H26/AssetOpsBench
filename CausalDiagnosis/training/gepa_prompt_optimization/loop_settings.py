@@ -3,9 +3,9 @@ from CausalDiagnosis.experiments.episode_runners import run_episodes as drivers
 from CausalDiagnosis.utils import frameworks
 from CausalDiagnosis.utils.llm_backends import NO_THINKING
 from CausalDiagnosis.experiments.table_definitions.experiment_tables import TRAINING_PRESET
-from CausalDiagnosis.experiments.table_definitions.training_variants import AS_RELEASED, FOLD_CONVENTION, FOLD_CONVENTION_KEY, REGISTERED, SPLITS, TRAINED_AGENTS, asset_training, sampled_per_state
+from CausalDiagnosis.experiments.table_definitions.training_variants import AS_RELEASED, FOLD_CONVENTION, FOLD_CONVENTION_KEY, REGISTERED, SPLITS, TRAINED_AGENTS, asset_training, numbers, sampled_per_state
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import HydraulicRigEnv
-from CausalDiagnosis.environment.Causal_Diagnosis_Environment.start_state_seeds import training_stream
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment.start_state_seeds import training_start_states, training_stream
 from . import run_folders, candidate_proposals, online_loop, run_loop
 
 
@@ -41,7 +41,8 @@ def build_parser():
     ap.add_argument("--window", type=int, default=None, help="the rounds over which the front and the incumbent are scored")
     ap.add_argument("--children", type=int, default=None, help="the proposals of a round, one as in an iteration of GEPA")
     ap.add_argument("--max-episodes", type=int, default=None,
-                    help="the budget of the loop in episodes")
+                    help="the budget of the loop in episodes, by default the episodes of one round of the sampling of its fold "
+                         "(registered_budget)")
     ap.add_argument("--first-seed", type=int, default=0, help="the first seed that the stream tries")
     ap.add_argument("--master-seed", type=int, default=42, help="the master seed that the runs of the loop record, as for --starts sampled, "
                     "where it orders the combinations of a cut look alone, so the stream does not read it")
@@ -53,7 +54,7 @@ def build_parser():
     return ap
 
 
-GEPA_NUMBERS = ("card", "block", "window", "children", "max_episodes", "gepa_seed")  # the registered numbers of a loop, under "gepa"
+GEPA_NUMBERS = ("card", "block", "window", "children", "gepa_seed")  # the registered numbers of a loop, under "gepa"
 
 
 def with_registered_numbers(a, asset_id):
@@ -64,6 +65,19 @@ def with_registered_numbers(a, asset_id):
         if getattr(a, name) is None:
             setattr(a, name, registered[name])
     return a
+
+
+def loop_split(a, config, cycles):
+    """The split that the loop's fold belongs to, the registered one or the development one of --training-split."""
+    return asset_training(config.asset_id, cycles.facts_sha256, split=a.training_split).split
+
+
+def registered_budget(a, config, cycles, blocks):
+    """The budget of a loop that --max-episodes leaves out: the episodes of one round of the sampling of its fold, samples_per_state
+    of the asset's rft.json times the training start states of the fold's model under the loop's split, so that the loop and the
+    fine tuning of a fold play as many training episodes, a relation of this project (CausalDiagnosis/docs/experiments.md)."""
+    states = training_start_states(HydraulicRigEnv(cycles, blocks, config), loop_split(a, config, cycles), a.training_fold)
+    return numbers(config.asset_id).samples_per_state * len(states)
 
 
 def driver_settings(a):
@@ -93,6 +107,6 @@ def loop_stream(a, config, cycles, blocks):
     """The stream of a loop: the training seeds of the model of its fold, which no replicate's start state enters, past every seed
     per training start state that a round of the sampling of its fine tuning may play. The weights of the loop do not enter it, so
     the loop on the base weights and the loop on the adapter of a fold read the same stream."""
-    split = asset_training(config.asset_id, cycles.facts_sha256, split=a.training_split).split
+    split = loop_split(a, config, cycles)
     return training_stream(HydraulicRigEnv(cycles, blocks, config), split, a.max_episodes, a.training_fold, a.first_seed,
                            skip_per_state=sampled_per_state(config.asset_id))

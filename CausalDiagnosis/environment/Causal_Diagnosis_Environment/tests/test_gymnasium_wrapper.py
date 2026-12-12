@@ -124,7 +124,7 @@ def test_reward_is_zero_before_the_end_and_the_oracle_beats_do_nothing():
 def test_the_gym_of_an_asset_that_declares_no_label_plays_to_a_verdict_without_one(tiny, tiny_recordings):
     """The default label of the gym is the declaration of the episode's asset, so an asset that declares none, as the tiny
     one, plays its episodes with no label, and every start counts as separable, while the rig keeps its own label. The
-    recordings of the tiny asset admit no development split, so its gym plays the test starts."""
+    gym plays the test starts of the tiny asset (starts="test")."""
     gym = HydraulicRigGym(tiny.default_config(), tiny_recordings, starts="test")
     for seed in range(3):
         _texts, rewards, _flags, info = play(gym, OraclePolicy(gym.env), seed)
@@ -160,7 +160,7 @@ def test_waiting_to_the_horizon_truncates_the_episode():
     gym.reset(0)
     terminated = truncated = False
     while not (terminated or truncated):  # a notification ends a wait early, so the agent waits again
-        _text, _reward, terminated, truncated, info = gym.step({"type": "wait_for_notification"})
+        _text, _reward, terminated, truncated, info = gym.step({"type": "wait_for_notification", "timeout": config.horizon - gym.env.time})
     assert (terminated, truncated) == (False, True) and info["end_reason"] == "horizon"
     assert gym.env.time >= config.horizon
 

@@ -10,8 +10,9 @@
 # replaced by the notifications field that every tool answer carries, and the timeout message counts cycles.
 """The notification messages of the hydraulic rig, after ARE's notification system: an environment notification for a
 public event of the rig and a stop message when the episode ends. ARE delivers messages by a pull at the start of each
-agent step, while the AssetOpsBench frameworks have no message queue, so every tool answer of the action server carries
-the messages since the previous call."""
+agent step, while the AssetOpsBench frameworks have no message queue, so every answer of the action server carries the
+messages of its own step, and the driver hands the answer of a step without a tool call to the agent before its next model
+request, which is ARE's pull at the start of a step for that case."""
 from dataclasses import dataclass
 from enum import Enum
 

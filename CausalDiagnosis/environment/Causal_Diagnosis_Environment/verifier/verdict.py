@@ -1,4 +1,5 @@
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import VERIFIER_SCOPES, cost_unit
+from CausalDiagnosis.datasets.dataset_loader.ground_truth import misdiagnosed
 from . import episode_log, episode_costs, failure_class, summary_consistency, episode_checks, delays
 
 
@@ -33,14 +34,19 @@ def verify(log, released, oracle, cost_oracle, grade=None, scope="writes", predi
     diagnosis_index = next((i for i, e in enumerate(log) if e["event"] == "submit_diagnosis"), None)
     diagnosis_event = log[diagnosis_index] if diagnosis_index is not None else None
     declaration = episode_log._first(log, "declare_insufficient_evidence")
-    diagnosis = asset.levels(diagnosis_event["diagnosis"]) if diagnosis_event else None
     truth_at_write = episode_log._combination_after(log[:diagnosis_index], hidden, asset) if diagnosis_event else None
+    # the diagnosis of record is the last accepted one, the one revision after a close where the switch revise_after_repair is
+    # on and the first write otherwise, and each of its components is scored at the cycle at which its level was last stated
+    final_index = episode_log._final_index(log, diagnosis_index)
+    final_event = log[final_index] if final_index is not None else None
+    diagnosis = asset.levels(final_event["diagnosis"]) if final_event else None
+    truth = episode_log._stated_truth(log, diagnosis_index, final_index, hidden, asset) if diagnosis_event else None
 
     # one walk of the log gives the closes of both timing rows, with the window ends of the oracle
     window_end = episode_log._window_ends(oracle)
     closes, at_worst = episode_log._worst_level_runs(log, window_end)
     count_gate = episode_checks._count_gate(log, oracle, scope)
-    hard = episode_checks._hard_checks(diagnosis, truth_at_write, oracle, orders, asset)
+    hard = episode_checks._hard_checks(diagnosis, truth, oracle, orders, asset)
     timing = episode_checks._timing(log, orders, closes, window_end)
     causality = episode_checks._causality(log, orders)
     outcome = episode_checks._outcome(lasting, orders, asset, held)
@@ -75,16 +81,16 @@ def verify(log, released, oracle, cost_oracle, grade=None, scope="writes", predi
         "faulty_set_right": hard["faulty_set_right"],
         "recovered": outcome["recovered"],
         "unnecessary": outcome["unnecessary"],
-        "false_alarms": len(episode_checks._false_alarms(diagnosis, hard["diagnosis_per_component"], truth_at_write, asset)),
+        "false_alarms": len(episode_checks._false_alarms(diagnosis, hard["diagnosis_per_component"], truth, asset)),
         "pass": passed,
-        **episode_checks._graded(log, diagnosis, truth_at_write, hidden, lasting, outcome, hard, passed, asset),
+        **episode_checks._graded(log, diagnosis, truth, hidden, lasting, outcome, hard, passed, asset),
         "success": success,
         **costs,
         **episode_costs._misdiagnosis_field(log),
         "detection_delay": delays._detection_delays(log, hidden, asset),
         "repair_delay": delays._repair_delays(log, hidden, asset),
         "unrestored": delays._unrestored(log, hidden, asset),
-        "turns_to_correct_diagnosis": diagnosis_event["step"] if all_correct else None,
+        "turns_to_correct_diagnosis": final_event["step"] if all_correct else None,
         "abstained": abstained,
         "abstention_cites_reading": cites_reading,
         "abstention_correct": abstention_correct,
@@ -102,8 +108,21 @@ def verify(log, released, oracle, cost_oracle, grade=None, scope="writes", predi
         "truth_at_write": truth_at_write,
         "final": final,
     }
-    verdict["failure_class"] = failure_class._failure_class(verdict, log, diagnosis, truth_at_write, first_anomaly, asset)
+    if episode_log._revision_on(log):
+        verdict.update(_final_write(diagnosis_event, final_event, truth_at_write, truth, asset))
+    verdict["failure_class"] = failure_class._failure_class(verdict, log, diagnosis, truth, first_anomaly, asset)
     return verdict
+
+
+def _final_write(first_event, final_event, truth_at_write, truth, asset):
+    """The keys of the diagnosis of record beside those of the first write, in a verdict whose configuration holds the switch
+    revise_after_repair on, so that the verdict of every other configuration keeps its bytes: the cycle of the last accepted
+    diagnosis, the truth its components are scored against, and the Top-1 of the first write as the verifier scores a diagnosis
+    with the switch off. Each equals its key of the first write where no revision was made."""
+    if first_event is None:
+        return {"final_write_t": None, "final_truth_at_write": None, "first_write_all_correct": False}
+    return {"final_write_t": final_event["t_start"], "final_truth_at_write": truth,
+            "first_write_all_correct": not misdiagnosed(asset, asset.levels(first_event["diagnosis"]), truth_at_write)}
 
 
 def _prediction_verdict(orders, predictions, recovered):

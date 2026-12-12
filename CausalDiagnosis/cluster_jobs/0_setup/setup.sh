@@ -2,7 +2,7 @@
 # The one setup command of a clone: it submits the chain of seven jobs that a first run needs, through submit.sh, and reads
 # their state back.
 #   bash $H/0_setup/setup.sh            submits the chain, prints one SUBMITTED line per job, then SETUP_CHAIN <job ids>
-#   bash $H/0_setup/setup.sh status     one line per job: its CD_*_DONE line, PENDING or RUNNING, or the last line of a failed log;
+#   bash $H/0_setup/setup.sh status     one line per job: its CAUSALDIAGNOSIS_*_DONE line, PENDING or RUNNING, or the last line of a failed log;
 #                               SETUP_OK once all seven DONE lines exist
 # The chain: the image and the environment in parallel; then the agent model, the judge model and the data of record after the
 # environment, whose uv the two downloads fetch with, the tables after the data, and the digest label of the clone after the
@@ -31,12 +31,12 @@ step_script() {
 step_done_line() {
   # The line whose presence in a log marks the step done.
   case "$1" in
-    image) echo CD_IMAGE_DONE ;;
-    agent_model|judge_model) echo CD_DOWNLOAD_DONE ;;
-    environment) echo CD_SETUP_DONE ;;
-    data) echo CD_DATA_DONE ;;
-    tables) echo CD_TABLES_DONE ;;
-    digests) echo CD_DIGESTS_DONE ;;
+    image) echo CAUSALDIAGNOSIS_IMAGE_DONE ;;
+    agent_model|judge_model) echo CAUSALDIAGNOSIS_DOWNLOAD_DONE ;;
+    environment) echo CAUSALDIAGNOSIS_SETUP_DONE ;;
+    data) echo CAUSALDIAGNOSIS_DATA_DONE ;;
+    tables) echo CAUSALDIAGNOSIS_TABLES_DONE ;;
+    digests) echo CAUSALDIAGNOSIS_DIGESTS_DONE ;;
   esac
 }
 
@@ -86,7 +86,7 @@ submit_step() {
   esac
   if [ "$step" = digests ]; then
     line=$(bash "$HERE/submit.sh" cpu_job.sbatch "${options[@]}" -- bash -c \
-      "python -m CausalDiagnosis.experiments.run_verification.invariant_digests --facts \"\$DATA_FILE\" --label clone --write \"\$DIGESTS/$ID.json\" && echo CD_DIGESTS_DONE")
+      "python -m CausalDiagnosis.experiments.run_verification.invariant_digests --facts \"\$DATA_FILE\" --label clone --write \"\$DIGESTS/$ID.json\" && echo CAUSALDIAGNOSIS_DIGESTS_DONE")
   else
     line=$(bash "$HERE/submit.sh" "$(step_script "$step")" ${options[@]+"${options[@]}"})
   fi || { echo "the submission of the step $step failed: $line" >&2; return 3; }

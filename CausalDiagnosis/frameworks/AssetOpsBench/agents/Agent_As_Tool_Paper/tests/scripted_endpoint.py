@@ -13,7 +13,12 @@ With cached, the usage of every completion reports that many cached prompt token
 With fail_first the first attempt of every distinct POST (path and body) is answered 503 and takes no continuation, so the
 retry of the client sends it again. ``stats`` counts the requests open at once (open, most_open, counted from the arrival of
 the headers to the start of the answer), the POSTs in arrival order (arrivals, one key per path and body) and the attempts
-failed (failed), so that a test sees a second request opened while one is in flight."""
+failed (failed), so that a test sees a second request opened while one is in flight.
+
+With ids, every completion carries an id of its own in place of the one id of the script; with fail_requests, the first that
+many completion requests are answered 503 and take no continuation; and with answered, every answered completion calls
+answered(id) after its id is drawn, so a test can write one made-up export line of the engine per answer. ``answers`` keeps the
+ids of the completions in the order of the answers."""
 import json
 import threading
 from contextlib import contextmanager
@@ -34,8 +39,9 @@ def cut(text, stop, keep):
 
 class ScriptedEndpoint:
     def __init__(self, script, model="granite-stand-in", context_length=131072, cards=None, tokenizer_max_len=None, fail_first=False,
-                 cached=None):
+                 cached=None, ids=False, fail_requests=0, answered=None):
         self.script, self.model, self.context_length, self.fail_first, self.cached = list(script), model, context_length, fail_first, cached
+        self.ids, self.fail_requests, self.answered, self.answers = ids, fail_requests, answered, []
         # SGLang lists a card per adapter beside the base model's, and /v1/tokenize reports the tokenizer's own maximum
         self.cards = cards if cards is not None else [{"id": model, "object": "model", "max_model_len": context_length}]
         self.tokenizer_max_len = context_length if tokenizer_max_len is None else tokenizer_max_len
@@ -96,13 +102,21 @@ class ScriptedEndpoint:
                     if not self.path.endswith("/v1/completions"):
                         self._send(404, {"error": self.path})
                         return
+                    if len(endpoint.completions()) <= endpoint.fail_requests:
+                        endpoint.stats["failed"] += 1
+                        self._send(503, {"error": {"message": "the service fails this request first"}})
+                        return
                     if not endpoint.script:
                         self._send(500, {"error": {"message": "the script is exhausted"}})
                         return
                     entry = endpoint.script.pop(0)
                     text = entry(body) if callable(entry) else entry
+                    ident = f"cmpl-scripted-{len(endpoint.answers)}" if endpoint.ids else "cmpl-scripted"
+                    endpoint.answers.append(ident)
+                    if endpoint.answered is not None:
+                        endpoint.answered(ident)
                 reply, reason, matched = cut(text, body.get("stop"), body.get("no_stop_trim", False))
-                self._send(200, {"id": "cmpl-scripted", "object": "text_completion", "model": body.get("model"),
+                self._send(200, {"id": ident, "object": "text_completion", "model": body.get("model"),
                                  "choices": [{"index": 0, "text": reply, "finish_reason": reason, "matched_stop": matched}],
                                  "usage": {"prompt_tokens": len(body.get("prompt", "").split()), "completion_tokens": len(reply.split()),
                                            "total_tokens": len(body.get("prompt", "").split()) + len(reply.split()),

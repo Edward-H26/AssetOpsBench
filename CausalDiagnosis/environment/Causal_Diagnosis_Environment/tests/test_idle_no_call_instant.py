@@ -1,11 +1,11 @@
 """The no_call step in the instant clock mode. Every agent step takes one cycle there, a no_call step included, and the thinking
-time of a step is not charged, so a work order closes at the end of a step and never inside the thinking of one. A no_call step
-answers no agent, so the notices of its cycle stay pending for the next counted call, the rule that test_idle_no_call.py holds in
-the generation_time mode."""
+time of a step is not charged, so a work order closes at the end of a step and never inside the thinking of one. The answer of
+a no_call step lists the notices of its own cycle and no later answer lists them again, the rule that test_idle_no_call.py holds
+in the generation_time mode, so a wait after it starts with nothing pending and takes its one cycle."""
 import pytest
 
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.tests.conftest import events, order, read, submit_truth, wait
-from CausalDiagnosis.environment.Causal_Diagnosis_Environment.tests.test_idle_no_call import _closes
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment.tests.test_idle_no_call import _closes, _listed
 
 
 def _no_call(env):
@@ -31,29 +31,27 @@ def _steps_up_to_the_close(make_env, step):
 
 
 @pytest.mark.parametrize("after", ["read", "wait"])
-def test_the_notices_of_a_no_call_step_reach_the_next_call_in_the_instant_mode(make_env, after):
-    """The no_call step that logs the close lists it with the cycle of the close and leaves it pending, so the next call, a read or
-    a wait, carries it with that cycle, a wait ending by that notification, and the call after that does not carry it again."""
+def test_the_notices_of_a_no_call_step_stay_in_its_own_answer_in_the_instant_mode(make_env, after):
+    """The no_call step that logs the close lists it with the cycle of the close; the next call, a read or a wait, lists no close,
+    and a wait moves the clock by exactly one cycle."""
     env, answers, close = _steps_up_to_the_close(make_env, _no_call)
-    carried = [(close["id"], close["t_end"])]
-    assert _closes(answers[-1]) == carried
+    assert _closes(answers[-1]) == [(close["id"], close["t_end"])]
+    before = env.time
     answer = read(env)[0] if after == "read" else wait(env, 5)[0]
-    assert _closes(answer) == carried, answer["notifications"]
+    assert _closes(answer) == [], answer["notifications"]
     if after == "wait":
-        assert answer["result"]["ended_by"] == "notification"
-    assert _closes(read(env)[0]) == []
+        assert env.time == before + 1 and answer["result"]["waited"] == 1, answer["result"]
     assert len(events(env.log, "work_order_closed")) == 1
 
 
-def test_every_no_call_step_in_a_row_lists_the_pending_notices_in_the_instant_mode(make_env):
-    """No_call steps in a row: the step that logs the close and the step after it list the close with the cycle of the close, not
-    the cycle of the later step, the next counted call carries it once, and the log holds the event once."""
+def test_no_call_steps_in_a_row_each_list_only_the_notices_of_their_own_cycle_in_the_instant_mode(make_env):
+    """No_call steps in a row: the step that logs the close lists it with the cycle of the close, the step after it and the next
+    counted call list nothing that it listed, and the log holds the event once."""
     env, answers, close = _steps_up_to_the_close(make_env, _no_call)
-    carried = [(close["id"], close["t_end"])]
+    assert _closes(answers[-1]) == [(close["id"], close["t_end"])]
     later = _no_call(env)
     assert later["time"] > close["t_end"]
-    assert _closes(answers[-1]) == _closes(later) == carried
-    assert _closes(read(env)[0]) == carried
+    assert not set(_listed(later)) & set(_listed(answers[-1])), later["notifications"]
     assert _closes(read(env)[0]) == []
     assert len(events(env.log, "work_order_closed")) == 1
 

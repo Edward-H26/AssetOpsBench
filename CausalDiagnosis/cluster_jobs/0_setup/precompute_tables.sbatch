@@ -20,4 +20,4 @@ grid_tables compute || exit 4
 grid_tables check || exit 4
 # shellcheck disable=SC2086
 sha256sum $TABLES
-echo "CD_TABLES_DONE"
+echo "CAUSALDIAGNOSIS_TABLES_DONE"

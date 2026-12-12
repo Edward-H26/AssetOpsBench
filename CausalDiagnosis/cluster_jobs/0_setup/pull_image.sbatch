@@ -46,4 +46,4 @@ sglang_image() {
 
 sglang_image
 for pull in ${IMAGE_PULLS[@]+"${IMAGE_PULLS[@]}"}; do "$pull" "$L" || exit 3; done
-echo "CD_IMAGE_DONE $SIF"
+echo "CAUSALDIAGNOSIS_IMAGE_DONE $SIF"

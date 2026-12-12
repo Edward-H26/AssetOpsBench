@@ -345,3 +345,11 @@ def test_a_job_that_cannot_build_the_bound_request_stops_with_status_2(tmp_path,
     done = _lines(tree, env)
     assert done.returncode == 2 and "ModuleNotFoundError" in done.stderr and not played.exists(), done.stderr
     assert ["response_format" in body for body in taking.bodies] == [False]
+
+
+def test_the_schema_of_the_reply_to_a_next_step_request_writes_only_keywords_that_the_generator_writes():
+    """The reply to a next-step request is bound to a schema of its own, which the opening check of a job does not send: it holds only
+    fields and keywords of reply_schema.KEYWORDS, the ones that the plan schemas of the check already make the engine compile."""
+    schema = getattr(reply_schema, "NEXT_STEP_SCHEMA", None)
+    assert schema is not None, "the reply schema states no schema of the reply to a next-step request"
+    assert {path[-1] for path in _keywords(schema)} <= set(reply_schema.KEYWORDS)

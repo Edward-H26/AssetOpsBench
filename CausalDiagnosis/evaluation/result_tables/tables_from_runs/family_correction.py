@@ -1,13 +1,12 @@
-from fractions import Fraction
 from CausalDiagnosis.utils.csv_rows import as_float
-from CausalDiagnosis.experiments.table_definitions import registered_analysis as registered
-from CausalDiagnosis.evaluation.metrics.table_statistics import holm
+from CausalDiagnosis.evaluation.metrics.table_statistics import binomial_bar, holm
 from CausalDiagnosis.evaluation.metrics.table_statistics import rounded as _r  # the one rounding rule of a table cell, which mcp_metrics shares
-from . import cell_statistics
+from . import cell_statistics, episode_selection
 
 
 # the readings of a registered comparison, reversed when it holds in the other direction
 READINGS = ("holds", "reversed", "does not hold", "not run", "uninformative")
+RANDOM_POLICY = "random"  # the uniform random reference policy of design.REFERENCE_POLICIES, whose passes on the same episodes are the floor of pass
 
 
 def add_holm(rows, metric, alpha):
@@ -98,17 +97,38 @@ def untested(row):
     return row
 
 
-def registered_floor(ctx):
-    """The floor of pass of the registered file (descriptive.floor_of_pass) as an exact fraction; an open floor stops the caller."""
-    floor = (cell_statistics.registered_of(ctx or {}).get("descriptive") or {}).get("floor_of_pass")
-    if floor is None:
-        raise registered.OpenValue("the registered value descriptive.floor_of_pass is not set yet, and the floor of every table reads it")
-    return Fraction(str(floor))
+def random_episodes(episodes):
+    """The episodes of the uniform random reference policy that the floor of a comparison reads: played in the gym mode at the main
+    level of every setting of its preset (episode_selection.at_main_levels), as POLICIES reads the reference policies. The policy
+    plays the rig's action server whatever surface the row it is paired with plays, so the surface is no part of its start."""
+    return [e for e in episodes if e.get("mode") == "gym" and e.get("agent") == RANDOM_POLICY and episode_selection.at_main_levels(e)]
 
 
-def floor_cells(reference, ctx=None):
-    """The floor of a comparison: the reference's verified passes k of its n episodes and whether k / n lies below the registered
-    floor of pass, as exact fractions, where the comparison is reported as uninformative. Empty without an episode."""
-    passes = [cell_statistics.value(e, "pass") for e in cell_statistics.with_metric(reference, "pass")]
-    k, n = int(sum(passes)), len(passes)
-    return {"reference_pass_k": k, "reference_pass_n": n, "at_floor": Fraction(k, n) < registered_floor(ctx) if n else ""}
+def start_of(episode):
+    """The start of an episode on its preset, on which an episode of a reference row meets its partner of the random policy: the
+    config, the seed and the scenario."""
+    return episode.get("config"), episode.get("seed"), episode.get("scenario_id") or ""
+
+
+def floor_cells(reference, random, ctx=None):
+    """The floor of a comparison: the reference's verified passes k of its n episodes and whether the row is at the floor, where the
+    comparison is reported as uninformative. Each episode of the reference meets the episode of the uniform random reference policy
+    on its start (random, random_episodes; start_of), so the passes of the random policy count over the same n episodes, once for
+    every episode that a pooled row pools. The row is at the floor when k lies below the smallest count that an exact one-sided
+    binomial test at the registered level separates from those passes (binomial_bar), and at every count when no count of n
+    separates. An episode of the reference that the random policy did not play stops the table and names its start, since its
+    floor is unknown. Empty without an episode."""
+    played = cell_statistics.with_metric(reference, "pass")
+    if not played:
+        return {"reference_pass_k": 0, "reference_pass_n": 0, "at_floor": ""}
+    partners = {start_of(e): e for e in random}
+    missing = sorted({start_of(e) for e in played if start_of(e) not in partners}, key=str)
+    if missing:
+        rows = ", ".join(sorted({str(e.get("agent")) for e in played}))
+        raise SystemExit(f"the floor of {rows} pairs each of its episodes with the episode of the random policy on the same start (config, seed, "
+                         f"scenario), and {len(missing)} of its starts have none, the first {missing[0]}: play the reference policy {RANDOM_POLICY} on them "
+                         "before the tables are built")
+    k = int(sum(cell_statistics.value(e, "pass") for e in played))
+    chance = int(sum(cell_statistics.value(partners[start_of(e)], "pass") or 0 for e in played))
+    bar = binomial_bar(len(played), chance, cell_statistics.registered_of(ctx or {})["level"])
+    return {"reference_pass_k": k, "reference_pass_n": len(played), "at_floor": bar is None or k < bar}

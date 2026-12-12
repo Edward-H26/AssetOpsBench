@@ -39,6 +39,7 @@ PLANTED = [  # (tool, key, value, words of the reason): one case per rule of the
     ("create_work_order", "ends", True, "ends, which fits an answer write alone"),
     ("read_sensors", "answer", "table", "the answer 'table'"),
     ("read_sensors", "fills", {"cycles": "fixed:2"}, "cycles under more than one of fills, each and omitted"),
+    ("create_work_order", "revisable_after", "repair", "revisable_after, which fits a write with commits alone"),
 ]
 
 

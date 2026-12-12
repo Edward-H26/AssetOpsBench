@@ -101,32 +101,32 @@ def _uv_tree(tmp_path, script):
 
 
 def test_the_environment_job_takes_up_a_sync_that_broke_off_from_the_cache_that_it_keeps_under_root(tmp_path):
-    """The sync of the lock breaks off once after a wheel arrived: the job syncs again and ends with CD_SETUP_DONE, uv keeps its
+    """The sync of the lock breaks off once after a wheel arrived: the job syncs again and ends with CAUSALDIAGNOSIS_SETUP_DONE, uv keeps its
     cache under ROOT, where the wheels stay after the job for the next one, and it fetches with the timeout of the fetches. The
     control: a sync that never brings a byte ends the job with status 3 after the retries of the rule."""
     tree, root, env = _uv_tree(tmp_path, "setup_env.sbatch")
     shutil.rmtree(root / "envs")
     done = _job(tree, "setup_env.sbatch", {**env, "FAKE_BREAKS": "1"})
-    assert done.returncode == 0 and done.stdout.splitlines()[-1] == "CD_SETUP_DONE", done.stderr
+    assert done.returncode == 0 and done.stdout.splitlines()[-1] == "CAUSALDIAGNOSIS_SETUP_DONE", done.stderr
     calls = (tmp_path / "log" / "uv_calls").read_text(encoding="utf-8").splitlines()
     assert len([call for call in calls if call.startswith("sync ")]) == 2 and "FETCH_RETRY 1 of 5 in 0 s, uv ended with status 2" in done.stderr
     assert sorted(p.name for p in (root / "cache" / "uv").iterdir()) == ["wheel0", "wheel1"]
     assert {f"UV_CACHE_DIR={root}/cache/uv", "UV_HTTP_TIMEOUT=300"} <= set((tmp_path / "log" / "uv_env").read_text(encoding="utf-8").splitlines())
     shutil.rmtree(root / "envs")
     done = _job(tree, "setup_env.sbatch", {**env, "FAKE_BREAKS": "99", "FAKE_NO_BYTES": "1", "FETCH_RETRIES": "1"})
-    assert done.returncode == 3 and "CD_SETUP_DONE" not in done.stdout and "FETCH_FAILED uv with status 2 after 1 retries" in done.stderr
+    assert done.returncode == 3 and "CAUSALDIAGNOSIS_SETUP_DONE" not in done.stdout and "FETCH_FAILED uv with status 2 after 1 retries" in done.stderr
 
 
 def test_the_training_environment_takes_up_an_install_that_timed_out(tmp_path):
     """The first install of the training environment times out at the package index, as on the cluster: the job installs again
-    from the cache under ROOT and ends with CD_TRAIN_SETUP_DONE."""
+    from the cache under ROOT and ends with CAUSALDIAGNOSIS_TRAIN_SETUP_DONE."""
     tree, root, env = _uv_tree(tmp_path, "setup_train_env.sbatch")
     shutil.copy(CLUSTER_JOBS / "0_setup" / "requirements-train.txt", _jobs(tree) / "0_setup" / "requirements-train.txt")
     venv = root / "train_venv" / "bin"
     venv.mkdir(parents=True)
     _stand_in(venv, "python", 'echo "torch 2.14.1 cuda 12.6"')
     done = _job(tree, "setup_train_env.sbatch", {**env, "FAKE_BREAKS": "1"})
-    assert done.returncode == 0 and done.stdout.splitlines()[-1] == "CD_TRAIN_SETUP_DONE", done.stderr
+    assert done.returncode == 0 and done.stdout.splitlines()[-1] == "CAUSALDIAGNOSIS_TRAIN_SETUP_DONE", done.stderr
     installs = [call for call in (tmp_path / "log" / "uv_calls").read_text(encoding="utf-8").splitlines() if call.startswith("pip install")]
     assert len(installs) == 3 and installs[0] == installs[1] and "torch==2.14.1" in installs[0] and "operation timed out" in done.stderr
     assert f"UV_CACHE_DIR={root}/cache/uv" in (tmp_path / "log" / "uv_env").read_text(encoding="utf-8").splitlines()
@@ -159,7 +159,7 @@ if [ "$n" -lt "${FAKE_BREAKS:-0}" ]; then head -c 9000 /dev/zero > "$target/shar
 def test_a_model_download_makes_its_folder_before_its_free_space_and_takes_up_a_download_that_broke_off(tmp_path):
     """A download into a models folder that no job has made yet reads the free space of a folder that exists, so its log holds
     no error of df, and a download that broke off after bytes arrived is made again, with the timeouts of the fetches handed to
-    huggingface_hub, and ends with CD_DOWNLOAD_DONE."""
+    huggingface_hub, and ends with CAUSALDIAGNOSIS_DOWNLOAD_DONE."""
     tree, _root, fake, env = _tree(tmp_path, ("download_model.sbatch",))
     log = tmp_path / "log"
     log.mkdir()
@@ -168,7 +168,7 @@ def test_a_model_download_makes_its_folder_before_its_free_space_and_takes_up_a_
     models = tmp_path / "fresh" / "models"
     done = _job(tree, "download_model.sbatch", {**env, "FAKE_LOG": str(log), "MODELS": str(models), "SHARED": "", "MODEL": AGENT,
                                                  "FAKE_COMMIT": PINS[AGENT], "FAKE_BREAKS": "1", "FETCH_PAUSE": "0"})
-    assert done.returncode == 0 and f"CD_DOWNLOAD_DONE {models / AGENT.split('/')[1]}" in done.stdout, done.stderr
+    assert done.returncode == 0 and f"CAUSALDIAGNOSIS_DOWNLOAD_DONE {models / AGENT.split('/')[1]}" in done.stdout, done.stderr
     assert "No such file or directory" not in done.stderr and (log / "attempts").read_text(encoding="utf-8").strip() == "2"
     assert set((log / "hf_env").read_text(encoding="utf-8").splitlines()) == {"HF_HUB_DOWNLOAD_TIMEOUT=300", "HF_HUB_ETAG_TIMEOUT=300"}
 
@@ -223,7 +223,7 @@ def test_a_failed_setup_job_takes_the_jobs_after_it_out_of_the_queue_so_that_a_s
 
 def test_the_image_job_pulls_the_images_of_the_frameworks_even_beside_a_shared_sglang_image(tmp_path):
     """With the SGLang image readable in SHARED the job pulls no SGLang image and still calls every function of IMAGE_PULLS that
-    the job_services.sh of a framework lists, with its node local folder, before CD_IMAGE_DONE."""
+    the job_services.sh of a framework lists, with its node local folder, before CAUSALDIAGNOSIS_IMAGE_DONE."""
     tree, _root, fake, env = _tree(tmp_path, ("pull_image.sbatch",))
     _services(tree).write_text('pull_stand_in() { echo "PULLED into $1"; }\nIMAGE_PULLS+=(pull_stand_in)\n', encoding="utf-8")
     _stand_in(fake, "apptainer", APPTAINER_PULL)
@@ -232,7 +232,7 @@ def test_the_image_job_pulls_the_images_of_the_frameworks_even_beside_a_shared_s
     sif.parent.mkdir(parents=True)
     sif.write_text("image", encoding="utf-8")
     done = _job(tree, "pull_image.sbatch", {**env, "SHARED": str(tmp_path / "shared"), "SIF": str(sif)})
-    assert done.returncode == 0 and done.stdout.splitlines()[-1] == f"CD_IMAGE_DONE {sif}", done.stderr
+    assert done.returncode == 0 and done.stdout.splitlines()[-1] == f"CAUSALDIAGNOSIS_IMAGE_DONE {sif}", done.stderr
     assert any(line.startswith("PULLED into ") for line in done.stdout.splitlines()), done.stdout
 
 
@@ -384,7 +384,7 @@ def test_no_step_of_the_setup_reads_the_scenario_file_of_the_anchored_preset(tmp
     if not default_facts_path().exists():
         pytest.skip("needs the data file of record")
     monkeypatch.setenv(anchors.SCENARIOS_ENV, str(tmp_path / "absent.json"))
-    monkeypatch.setenv("CD_TABLES_READ_ONLY", "1")
+    monkeypatch.setenv("CAUSALDIAGNOSIS_TABLES_READ_ONLY", "1")
     asked = []
     real = anchors.load_scenarios
     monkeypatch.setattr(anchors, "load_scenarios", lambda *args, **kwargs: asked.append(args) or real(*args, **kwargs))
@@ -404,7 +404,7 @@ def test_no_step_of_the_setup_reads_the_scenario_file_of_the_anchored_preset(tmp
 
 def test_a_failed_fetch_of_optional_data_names_its_dataset_and_the_data_job_goes_on(tmp_path):
     """A fetch of OPTIONAL_DATA_FETCHES, the name of its dataset and then its command, runs after the data check; one that fails
-    prints one warning that names its dataset, the job goes on and closes with CD_DATA_DONE and the optional datasets missing,
+    prints one warning that names its dataset, the job goes on and closes with CAUSALDIAGNOSIS_DATA_DONE and the optional datasets missing,
     and one that succeeds is not listed. The control: a fetch of DATA_FETCHES that fails stops the job with status 3 before the
     data check. The AssetOpsBench rows list the scenario fetch as optional, under the dataset that the fetch pins."""
     from CausalDiagnosis.frameworks.AssetOpsBench.scenarios import download_scenarios
@@ -416,10 +416,10 @@ def test_a_failed_fetch_of_optional_data_names_its_dataset_and_the_data_job_goes
     warnings = [line for line in done.stderr.splitlines() if line.startswith("WARNING ")]
     assert done.returncode == 0 and len(warnings) == 2 and "org/kept" not in done.stderr, done.stderr
     assert warnings[0].startswith("WARNING the optional dataset org/lost is missing: its fetch failed")
-    assert done.stdout.splitlines()[-1] == "CD_DATA_DONE optional datasets missing: org/lost org/gone"
+    assert done.stdout.splitlines()[-1] == "CAUSALDIAGNOSIS_DATA_DONE optional datasets missing: org/lost org/gone"
     services.write_text('DATA_FETCHES+=("false required_fetch")\n', encoding="utf-8")
     done = _job(tree, "fetch_data.sbatch", env)
-    assert done.returncode == 3 and "CD_DATA_DONE" not in done.stdout and "WARNING" not in done.stderr
+    assert done.returncode == 3 and "CAUSALDIAGNOSIS_DATA_DONE" not in done.stdout and "WARNING" not in done.stderr
     text = (AOB_JOBS / "job_services.sh").read_text(encoding="utf-8")
     entry = f'OPTIONAL_DATA_FETCHES+=("{download_scenarios.DATASET} python -m {download_scenarios.__name__}")'
     assert entry in text.splitlines() and "DATA_FETCHES+=(" not in text.replace("OPTIONAL_DATA_FETCHES+=(", "")
@@ -432,7 +432,7 @@ def test_setup_status_reads_the_closing_line_with_the_optional_datasets_missing_
     (root / "logs").mkdir(parents=True, exist_ok=True)
     assert _setup(tmp_path, tree, env).returncode == 0
     _write_logs(root, {"image", "agent_model", "judge_model", "environment", "data", "tables", "digests"})
-    closing = "CD_DATA_DONE optional datasets missing: ibm-research/AssetOpsBench"
+    closing = "CAUSALDIAGNOSIS_DATA_DONE optional datasets missing: ibm-research/AssetOpsBench"
     for row in next((root / "setup").glob("*.jobs")).read_text(encoding="utf-8").splitlines():
         step, _job_id, log = row.split()
         if step == "data":

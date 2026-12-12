@@ -52,7 +52,7 @@ def test_setup_submits_seven_jobs_with_the_afterok_edges_of_the_chain(tmp_path):
     assert f"--dependency=afterok:{jobs['fetch_data.sbatch'][0]}" in _call_of(calls, "precompute_tables.sbatch")[0]
     digests = _call_of(calls, "cpu_job.sbatch")[0]
     assert f"--dependency=afterok:{jobs['precompute_tables.sbatch'][0]}" in digests and f"python -m {DIGESTS_MODULE} " in digests
-    assert "--label clone" in digests and "CD_DIGESTS_DONE" in digests
+    assert "--label clone" in digests and "CAUSALDIAGNOSIS_DIGESTS_DONE" in digests
     downloads = _call_of(calls, "download_model.sbatch")
     assert "--export=ALL,MODEL=org/judge-model" in downloads[1] and "MODEL=" not in downloads[0]
     # both downloads fetch with the uv that the environment job installs, so they follow it as the data job does
@@ -68,8 +68,8 @@ def test_setup_submits_seven_jobs_with_the_afterok_edges_of_the_chain(tmp_path):
 def _write_logs(root, done_steps, failed=()):
     """Writes the log of every recorded job: its DONE line for a step of done_steps, a last error line for a failed one."""
     record = next((root / "setup").glob("*.jobs"))
-    lines = {"image": "CD_IMAGE_DONE /sif", "agent_model": "CD_DOWNLOAD_DONE /m/a", "judge_model": "CD_DOWNLOAD_DONE /m/j",
-             "environment": "CD_SETUP_DONE", "data": "CD_DATA_DONE", "tables": "CD_TABLES_DONE", "digests": "CD_DIGESTS_DONE"}
+    lines = {"image": "CAUSALDIAGNOSIS_IMAGE_DONE /sif", "agent_model": "CAUSALDIAGNOSIS_DOWNLOAD_DONE /m/a", "judge_model": "CAUSALDIAGNOSIS_DOWNLOAD_DONE /m/j",
+             "environment": "CAUSALDIAGNOSIS_SETUP_DONE", "data": "CAUSALDIAGNOSIS_DATA_DONE", "tables": "CAUSALDIAGNOSIS_TABLES_DONE", "digests": "CAUSALDIAGNOSIS_DIGESTS_DONE"}
     for row in record.read_text(encoding="utf-8").splitlines():
         step, _job, log = row.split()
         if step in done_steps:
@@ -113,7 +113,7 @@ def test_setup_status_prints_setup_ok_only_on_seven_done_lines(tmp_path):
     done = _setup(tmp_path, tree, env, "status")
     assert done.returncode == 1 and "SETUP_OK" not in done.stdout
     assert re.search(r"^digests \d+ FAILED the data could not be fetched$", done.stdout, re.M)
-    assert re.search(r"^data \d+ CD_DATA_DONE$", done.stdout, re.M)
+    assert re.search(r"^data \d+ CAUSALDIAGNOSIS_DATA_DONE$", done.stdout, re.M)
     _write_logs(root, steps | {"digests"})
     done = _setup(tmp_path, tree, env, "status")
     assert done.returncode == 0 and done.stdout.splitlines()[-1] == "SETUP_OK" and len(done.stdout.splitlines()) == 8

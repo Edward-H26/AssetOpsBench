@@ -162,6 +162,8 @@ def placed_episodes(episodes, ablation, varied):
 
 
 SWITCH_ABLATIONS = ("L2", "L3", "L5")  # the switches of SWITCHES, while L1 has the table MISDIAGNOSIS_PRICE of its own, with no test
+# the revision after repair of layer 4, the toggle whose arm the two rows of the CausalDiagnosis agent play, with the table REVISE_AFTER_REPAIR of its own
+REVISION_ABLATION = "L4r"
 
 
 def arm_episodes(episodes, ablations):

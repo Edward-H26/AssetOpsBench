@@ -53,7 +53,7 @@ def table_layers_pairs(episodes, ctx):
     difference over an incomplete or refused row is not computed (row_status), and the pooled test of a layer is not run when any row
     it pools is, entering the Holm at p = 1."""
     rows = []
-    main = [e for e in episode_selection.agent_episodes(episodes) if episode_selection.at_main_levels(e)]
+    main, random = [e for e in episode_selection.agent_episodes(episodes) if episode_selection.at_main_levels(e)], family_correction.random_episodes(episodes)
     for (model, surface), eps in cell_statistics.groups(main, "model", "surface").items():
         family = []
         for below, preset in zip(LADDER, LADDER[1:]):
@@ -74,7 +74,7 @@ def table_layers_pairs(episodes, ctx):
             if pooled:
                 status = next((s for s in statuses if s), "")
                 family.append(cell_statistics.trace(ctx, {"model": model, "surface": surface, "config": preset, "reference_config": below, "agent": "pooled", "status": status,
-                                          **cell_statistics.paired_difference([] if status else pooled, "pass", ctx), **family_correction.floor_cells(against, ctx)}, used, against))
+                                          **cell_statistics.paired_difference([] if status else pooled, "pass", ctx), **family_correction.floor_cells(against, random, ctx)}, used, against))
         family_correction.holm_over(family, ("pass",), ctx["alpha"], family_correction.registered_size(ctx, "layers"))
         for row in family:  # the keys of the layer effects that main_tables reads
             row["holm_p"], row["reject"] = row.get("pass_holm_p", ""), row.get("pass_reject", "")
@@ -87,7 +87,7 @@ def table_full_environment(episodes, ctx):
     """The family full_environment: for each row with the MCP the paired difference of pass between the full environment, its cell
     without training in the training table, and the base layer, its cell of the main table, matched on seed and every factor but the
     preset and the clock mode, two-sided, Holm over the registered size, the base cell as the reference of the floor."""
-    main = [e for e in episode_selection.agent_episodes(episodes) if episode_selection.at_main_levels(e)]
+    main, random = [e for e in episode_selection.agent_episodes(episodes) if episode_selection.at_main_levels(e)], family_correction.random_episodes(episodes)
     rows = []
     for (model, surface), eps in cell_statistics.groups(main, "model", "surface").items():
         family = []
@@ -100,7 +100,7 @@ def table_full_environment(episodes, ctx):
                      "config": TRAINING_PRESET, "reference_config": AGENTS_PRESET, "status": cell_statistics.row_status(level, ctx) or cell_statistics.row_status(reference, ctx)}
             if not cells["status"]:
                 cells.update(cell_statistics.paired_difference(cell_statistics.matched(level, reference, LADDER_KEY, "pass"), "pass", ctx))
-            family.append(cell_statistics.trace(ctx, {**cells, **family_correction.floor_cells(reference, ctx)}, level, reference))
+            family.append(cell_statistics.trace(ctx, {**cells, **family_correction.floor_cells(reference, random, ctx)}, level, reference))
         for row in family_correction.holm_over(family, ("pass",), ctx["alpha"], family_correction.registered_size(ctx, "full_environment")):
             row["reading"] = family_correction.two_sided_reading(row, "pass")
             rows.append(row)

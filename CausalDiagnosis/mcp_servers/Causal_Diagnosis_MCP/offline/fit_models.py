@@ -23,7 +23,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from CausalDiagnosis.utils.atomic_writes_and_locks import files_digest, refuse_writing, write_json_atomically
+from CausalDiagnosis.utils.atomic_writes_and_locks import files_digest, locked, refuse_writing, write_json_atomically
 from CausalDiagnosis.datasets.dataset_loader.dataset_packages import table_path
 
 from CausalDiagnosis.datasets.dataset_loader.evidence_source import block_cap, segment_length
@@ -157,9 +157,20 @@ def models_file(path=None):
 
 
 def write_models(path=None, asset_id=None, **options):
-    out = {**fit(default_facts_path(asset_id), asset_id=asset_id, **options), "code": code_digest()}
-    write_json_atomically(models_file(path), out)
+    """Fit and write the models file under its lock, after any fit in flight on the same path, whatever the file holds."""
+    with locked(models_file(path)):
+        out = {**fit(default_facts_path(asset_id), asset_id=asset_id, **options), "code": code_digest()}
+        write_json_atomically(models_file(path), out)
     return out
+
+
+def _needs_fit(path, facts_path):
+    """Whether ensure_models fits the models file at path: when it is missing, in another format or fitted by other code. A
+    file of the current format fitted on another data file than facts_path is refused. Reads the file and writes nothing."""
+    stored = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    if stored.get("format") == MODELS_FORMAT:
+        require_same_data(path, stored.get("facts_sha256"), facts_sha256(facts_path), REFIT)
+    return stored.get("format") != MODELS_FORMAT or stored.get("code") != code_digest()
 
 
 def ensure_models(path=None, asset_id=None, facts_path=None):
@@ -168,15 +179,19 @@ def ensure_models(path=None, asset_id=None, facts_path=None):
 that no stale
     file is served and none is replaced unseen. facts_path is the data file to fit on and to compare
     with, the data file of that asset when None, so the file of another asset is fitted for that asset when it is named.
-    Without a path the file is MODELS_PATH as the module holds it at the call, which the tests point at a copy."""
+    Without a path the file is MODELS_PATH as the module holds it at the call, which the tests point at a copy. The fit and
+    the write run under a lock on the file, so when two processes find at once that it needs a fit, one fits and the one that
+    waited reads the file the other wrote. A current file is read without the lock, and a process that may only read the tables is
+    refused before it asks for the lock. The lock is not reentrant, so neither writer is called from inside the lock of its
+    own path."""
     path = models_file(path)
     facts_path = default_facts_path(asset_id) if facts_path is None else facts_path
-    stored = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    if stored.get("format") == MODELS_FORMAT:
-        require_same_data(path, stored.get("facts_sha256"), facts_sha256(facts_path), REFIT)
-    if stored.get("format") != MODELS_FORMAT or stored.get("code") != code_digest():
-        refuse_writing(f"the models file {path}")
-        write_json_atomically(path, {**fit(facts_path, asset_id=asset_id), "code": code_digest()})
+    if not _needs_fit(path, facts_path):
+        return path
+    refuse_writing(f"the models file {path}")
+    with locked(path):
+        if _needs_fit(path, facts_path):  # another process may have written a current file while this one waited
+            write_json_atomically(path, {**fit(facts_path, asset_id=asset_id), "code": code_digest()})
     return path
 
 

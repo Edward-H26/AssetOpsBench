@@ -69,7 +69,7 @@ class AobSurface(Surface):
         return Declaration(asset_id=self.asset, kind=tool_table.KIND, surface="aob", vocabulary=Vocabulary(noun=self.noun, short_noun=self.noun),
                            rows={**binding.rows(), **diagnostics}, listed_rows=listed_rows, server_roles=roles, cards=(),
                            advice=tool_table.advice_records(diagnostics), events=tuple(contract["clock"]["notifying_events"]), rules=None,
-                           binding=binding)
+                           binding=binding, stopping_events=tuple(contract.get("stopping_events", ())))
 
     def contract_listing(self, declaration, servers):
         """The listing that a run whose sessions list nothing joins with: on the four servers every tool of their contract that the
@@ -233,8 +233,8 @@ class AobSurface(Surface):
     # ----- the answers -----
     def parse(self, kind, tool, text, board, **fields):
         """The envelope of a call from AssetOpsBench's text: the receipt line gives the budget left, the steps left and, on
-        the clock rows, the cycle and the notifications; without a receipt the surface's own call count gives the steps
-        left; the body becomes the result of the kind, or the refusal when it is an error object."""
+        the clock rows, the cycle, the notifications and the open work orders; without a receipt the surface's own call count
+        gives the steps left; the body becomes the result of the kind, or the refusal when it is an error object."""
         body, receipt = split_receipt(text)
         reply = json_object(body)
         # the meter answers every call that reached the episode with a JSON object, its refusals included, so an answer that is
@@ -251,6 +251,8 @@ class AobSurface(Surface):
             notifications = [n for n in receipt.get("notifications") or [] if isinstance(n, dict)]
             data["notifications"] = notifications
             self.events += notifications
+            if "open_work_orders" in receipt:  # before the reader, which takes an order's row from it (_read_order)
+                data["open_work_orders"] = receipt["open_work_orders"]
         if reply is None:
             data["refused"] = not_json(tool, body)
         elif set(reply) == {"error"}:
@@ -332,9 +334,12 @@ class AobSurface(Surface):
         return {"sensor_group": sensor_group, "served": served, "stopped": 0}
 
     def _read_order(self, reply, board, data, component, prediction_id, evidence):
-        """The order as the rig's envelope describes one: created now, open until its notification where a clock runs, and closed
-        inside its call where none runs. These servers list no open orders, so the board estimates the close
-        of an open order as the environment schedules its visit (board.visit_closes)."""
+        """The order as the rig's envelope describes one: its row of the open orders that the receipt lists on the rows with a
+        clock, and else created now, open until its notification where a clock runs, and closed inside its call where none runs,
+        the board then estimating the close of an open order as the environment schedules its visit (board.visit_closes)."""
+        row = next((o for o in data.get("open_work_orders") or [] if isinstance(o, dict) and o.get("id") == reply.get("wonum")), None)
+        if row is not None:
+            return {"work_order": {**row, "source": "agent", "closed_t": None}}
         created = data.get("time", board.time)
         return {"work_order": {"id": reply.get("wonum"), "component": component, "created_t": created, "expected_close_t": None if self.clock else created,
                                "status": "open" if self.clock else "closed", "source": "agent", "closed_t": None if self.clock else created}}

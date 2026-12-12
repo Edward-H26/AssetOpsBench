@@ -1,6 +1,7 @@
 """The metering layer over the memory store and the stub engine."""
-import fcntl
 import json
+import subprocess
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -208,6 +209,18 @@ def test_unmapped_identifiers_pass_unchanged():
 
 # ----- the state file -----
 
+# asked in a process that holds no lock on the file: a record lock on the whole lock file without waiting, refused (EACCES or
+# EAGAIN) while another process holds the lock
+RECORD_LOCK_PROBE = ("import errno, fcntl, sys\n"
+                     "with open(sys.argv[1], 'a') as lock:\n"
+                     "    try:\n"
+                     "        fcntl.lockf(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+                     "    except OSError as error:\n"
+                     "        if error.errno not in (errno.EACCES, errno.EAGAIN):\n"
+                     "            raise\n"
+                     "        print('refused')\n")
+
+
 async def test_state_file_sessions_lock_replay_and_save(tmp_path):
     state_path = tmp_path / "state.json"
     # the stub's configuration beside every other field of a new state of the action server, the call logs and the thinking
@@ -219,11 +232,11 @@ async def test_state_file_sessions_lock_replay_and_save(tmp_path):
     held = []
 
     def replay(state):
-        with open(tmp_path / "state.json.lock", "a") as other:  # a second process would wait here
-            try:
-                fcntl.flock(other.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                held.append(True)
+        # a second process is refused the lock of the state file while the call holds it, so it would wait here
+        probe = subprocess.run([sys.executable, "-c", RECORD_LOCK_PROBE, str(tmp_path / "state.json.lock")],
+                               capture_output=True, text=True, check=True)
+        if probe.stdout == "refused\n":
+            held.append(True)
         return engine_stub.replay(state)
 
     store = MemoryServer()
@@ -258,7 +271,7 @@ def test_the_meter_takes_the_site_the_class_keys_and_the_statistics_from_the_ass
                          ids=["another site", "control: the episode's site and an asset it does not have"])
 async def test_an_order_at_another_site_is_refused_with_the_site_and_counts_its_step(row, site, asset, refused):
     """An order at another site than the episode's reaches the engine as an action on no component, which the engine refuses
-    as an unknown component; the agent reads the site as the cause, on every row, and the refused call takes its step as before.
+    as an unknown component; the agent reads the site as the cause, on every row, and the refused call takes its step.
     The control: an order at the episode's site on an asset it does not have keeps the engine's refusal, with the child assets."""
     meter, engine, store, sessions = make(row)
     with bound(store, NAMES):

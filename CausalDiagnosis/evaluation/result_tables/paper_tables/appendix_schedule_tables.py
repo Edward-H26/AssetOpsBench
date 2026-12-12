@@ -1,4 +1,4 @@
-from CausalDiagnosis.utils.csv_rows import as_bool, as_float
+from CausalDiagnosis.utils.csv_rows import as_float
 from CausalDiagnosis.experiments.table_definitions.experiment_tables import MCP, PARALLEL_CONTRAST_ROWS, row_label
 from . import table_cells
 
@@ -50,12 +50,6 @@ def parallel_table(sheet):
 def parallel_pair_table(sheet):
     row = sheet.cite("parallelpair", "pair", "PARALLEL_pairs", sheet.first("PARALLEL_pairs", model=sheet.model))
 
-    def margin(metric):
-        if row is None:
-            return table_cells.plain(table_cells.NO_RUN)
-        bound, met = as_float(row.get(f"margin_{metric}")), as_bool(row.get(f"margin_{metric}_met"))
-        return table_cells.plain(table_cells.NO_VALUE if bound is None else f"{bound:.2f}, {table_cells.NO_VALUE if met is None else 'met' if met else 'not met'}")
-
     def split(kind):
         if row is None:
             return table_cells.plain(table_cells.NO_RUN)
@@ -65,14 +59,16 @@ def parallel_pair_table(sheet):
     pairs = table_cells.plain(table_cells.NO_RUN) if row is None else table_cells.plain(f"{row['pairs']} in {row['clusters']} test combinations")
     lines = [(["Pairs"], [pairs]), ([f"{table_cells.DELTA}Repair, declared cycles"], [table_cells.difference(row, "repair_declared")]), (["Exact p"], [table_cells.holm_cell(row, "repair_declared_p")]),
              (["Holm p"], [table_cells.holm_cell(row, "repair_declared_holm_p")]), (["Reading"], [table_cells.word(row, "reading")]), ([f"{table_cells.DELTA}Pass"], [table_cells.difference(row, "pass")]),
-             (["Margin on Pass"], [margin("pass")]), ([f"{table_cells.DELTA}Cost / oracle"], [table_cells.difference(row, "cost_normalized")]), (["Margin on cost"], [margin("cost")]),
+             (["Loss of Pass detected"], [table_cells.flag(row, "pass_loss_detected")]), ([f"{table_cells.DELTA}Cost / oracle"], [table_cells.difference(row, "cost_normalized")]),
+             (["Rise in cost detected"], [table_cells.flag(row, "cost_rise_detected")]),
              (["Pairs without a cost"], [table_cells.number(row, "cost_pairs_without_cost", ".0f")]), (["Holds"], [table_cells.flag(row, "holds")]),
              (["With a refuted repair"], [split("refuted")]), (["Without a refuted repair"], [split("unrefuted")])]
     lines = [sheet.counted("parallelpair", "pair", labels, cells) for labels, cells in lines]
     return table_cells.MainTable("parallelpair", "The schedule of candidate plans, on against off",
                      f"{SCHEDULE[0].upper()}{SCHEDULE[1:]} on less off on the same seeds: the paired difference of the time to repair in declared cycles "
                      "with its 95 percent interval, its exact p value and its Holm decision over the registered size of its family, the paired differences "
-                     "of Pass and of the cost over the oracle with their 95 percent intervals beside their registered margins, the pairs left out of the "
+                     "of Pass and of the cost over the oracle with their 95 percent intervals, whether the interval of Pass lies wholly below zero, a "
+                     "detected loss, and whether the interval of the cost lies wholly above zero, a detected rise, the pairs left out of the "
                      "second for an episode without a cost, and whether the comparison holds. The last two lines describe and test nothing: the mean "
                      "paired difference of the time to repair over the pairs in which an episode met a refuted repair, the only place the mechanism acts, "
                      "and over the pairs in which neither did.",

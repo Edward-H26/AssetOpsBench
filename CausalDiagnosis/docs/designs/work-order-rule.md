@@ -1,6 +1,6 @@
 # Work orders tied to the agent's own beliefs
 
-Status: settled, not built on this commit. This page is the whole design of two rules of the CausalDiagnosis agent (an order must follow from the agent's own stated beliefs, and a diagnosis must follow a reading), of the board texts that remove the cause of a repeated order, and of a fix to how the plan check counts the run of orders.
+Status: settled and built on this commit. This page is the whole design of two rules of the CausalDiagnosis agent (an order must follow from the agent's own stated beliefs, and a diagnosis must follow a reading), of the board texts that remove the cause of a repeated order, and of a fix to how the plan check counts the run of orders. It stays as its record, so section 2 describes the agent before the change.
 
 Base: the build lands after the alignment change of the agent, which renames the plan field that names the followed candidate from `branch` to `follow`, removes the plan mode, lets a diagnosis write its levels out, and makes the controller write itself the prediction identifier that an order cites. Paths and names below are those of this commit. Where the alignment change renames a field, the design says which behavior it means.
 
@@ -151,7 +151,7 @@ What removes the cause, each from a fact that the board holds:
 1. The steps behind a surprise are shown as "not run" (section 3.5), where today they stay "pending".
 2. After a cut, the last plan on the board holds only the steps that ran, and a note names the cut steps with their reasons (`_cut_plan`). Unchanged.
 3. The reason of a refused order lists the components of the diagnosis that have no work order yet and those that have one (section 3.5).
-4. The board lists every work order with its status and its expected close, and where a clock runs the status names the open orders and their closes. Unchanged.
+4. The board lists every work order with its status and its expected close, and where a clock runs the status names the open orders and their closes, which on the AssetOpsBench rows with a clock come from `open_work_orders` in the receipt of every answer. Unchanged.
 5. The advice after a commitment names only the components that still hold no standing order (section 3.3, item 2).
 6. The repair plan column of the troubleshooting table marks a component that already holds a work order of the agent's (section 3.5). It is the last hunk of the board change and can be dropped alone, and nothing above rests on it.
 

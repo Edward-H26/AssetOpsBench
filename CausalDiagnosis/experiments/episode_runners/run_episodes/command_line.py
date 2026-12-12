@@ -173,7 +173,7 @@ def frameworks_judges():
 
 def hold_tables(reasons):
     """A registered run, one whose start check gave no reason, reads the generated tables as they are and computes none: it
-    sets CD_TABLES_READ_ONLY=1 for itself and for every server process it starts, which inherits it, so that a missing table
+    sets CAUSALDIAGNOSIS_TABLES_READ_ONLY=1 for itself and for every server process it starts, which inherits it, so that a missing table
     stops the run by name instead of changing the data under it (CausalDiagnosis.utils.atomic_writes_and_locks.refuse_writing)."""
     if not reasons:
         os.environ[READ_ONLY_TABLES] = "1"

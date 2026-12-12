@@ -24,7 +24,7 @@ from CausalDiagnosis.experiments.table_definitions.training_variants import TRAI
 from CausalDiagnosis.experiments.episode_runners.audit_reports import run_summary
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.briefing import BRIEFING_VERSION
 from CausalDiagnosis.utils import frameworks
-from CausalDiagnosis.agents.utils.mcp_sessions import SESSIONS
+from CausalDiagnosis.agents.utils.mcp_sessions import SESSIONS, publish_left_logs
 from . import agent_kinds
 
 
@@ -294,7 +294,8 @@ def intact_rows(run_dir):
 def set_aside_unfinished(run_dir, names, kept):
     """[(episode, folder under ledger.INTERRUPTED)] of every folder of a planned episode that the run does not keep, and of the
     scratch folder of the tool listing, each moved into ledger.INTERRUPTED of the run folder, where a second copy of a name takes
-    the suffix -2, -3 and so on; nothing is deleted."""
+    the suffix -2, -3 and so on; nothing is deleted, and a server start that the stopped job left with its private file alone gets
+    its error log there in public form (mcp_sessions.publish_left_logs)."""
     aside = []
     for name in [*(name for name in names if name not in kept), harness_rule.SERVER_CHECK_FOLDER]:
         folder = Path(run_dir) / name
@@ -305,6 +306,7 @@ def set_aside_unfinished(run_dir, names, kept):
             moved, n = f"{name}-{n}", n + 1
         (Path(run_dir) / ledger.INTERRUPTED).mkdir(exist_ok=True)
         shutil.move(str(folder), str(Path(run_dir) / ledger.INTERRUPTED / moved))
+        publish_left_logs(Path(run_dir) / ledger.INTERRUPTED / moved)
         aside.append((name, moved))
     return aside
 

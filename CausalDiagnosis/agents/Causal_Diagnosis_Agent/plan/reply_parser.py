@@ -371,3 +371,31 @@ def parse_differential(text):
             raise plan_schema.PlanError(f"differential entry {i}: failure_mode_ids must be a list of strings")
         out.append({"component": item["component"], "expected_symptoms": str(item.get("expected_symptoms", "")), "failure_mode_ids": ids})
     return out
+
+
+# the reasons for a reply to a next-step request that names no usable step: two of form, a missing number and one that is no integer,
+# and one of rule, a number past the list
+NO_STEP = 'the reply needs the number of one offered step under step; return {"why": "<one line>", "step": <number>}, and nothing else'
+STEP_NOT_INTEGER = "step must be the number of one offered step, an integer, not {value!r}"
+STEP_OUT_OF_RANGE = "step {value} is not among the offered steps, which are numbered 1 to {count}"
+
+
+def parse_next_step(text, count):
+    """The reply to a next-step request (plan/offered_steps.py): (why, number), the number under step from 1 to count, the count of the
+    offered steps, read from the last JSON object of the reply as a plan is, or a PlanError that names the reason. A reply without an
+    object, without step or with a step that is no integer, a boolean included, is refused for its form, and an integer outside the
+    list for the rule; the schema cannot hold the number to the list, since the engine's grammar admits numbers past a bound."""
+    data = last_json_object(text or "")
+    if data is None:
+        raise plan_schema.PlanError(NO_OBJECT)
+    if "step" not in data:
+        raise plan_schema.PlanError(NO_STEP)
+    number = data["step"]
+    if not isinstance(number, int) or isinstance(number, bool):
+        raise plan_schema.PlanError(STEP_NOT_INTEGER.format(value=number))
+    if not 1 <= number <= count:
+        raise plan_schema.PlanError(STEP_OUT_OF_RANGE.format(value=number, count=count))
+    why = data.get("why", "")
+    if not isinstance(why, str):
+        raise plan_schema.PlanError("why must be a string")
+    return why.strip(), number

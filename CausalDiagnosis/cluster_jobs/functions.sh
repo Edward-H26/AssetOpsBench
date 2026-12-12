@@ -19,7 +19,7 @@ fork_root() {
 FORK=$(fork_root) || exit 2                          # the tree of these scripts, so that a job runs the code of its own tree
 GRIDS=$HPC_DIR/grids                                 # the grid files, the folder that GRIDS of CausalDiagnosis/utils/paths.py names
 PYTHON_VERSION=${PYTHON_VERSION:-$(head -n 1 "$FORK/.python-version" 2>/dev/null)}   # the Python of the lock
-CD_FUNCTIONS=1                                       # env.sh sourced this file, which an env.sh older than this file does not
+CAUSALDIAGNOSIS_FUNCTIONS=1                          # env.sh sourced this file, which an env.sh older than this file does not
 # Every fetch from outside the cluster follows one rule, that of CausalDiagnosis/utils/download_retry.py, whose defaults a test
 # compares with these. A compute node fetches over a link that breaks off and stalls, so an attempt waits at most FETCH_TIMEOUT
 # seconds for its next bytes wherever its tool takes a timeout, the timeout under which the training environment passed on a
@@ -200,7 +200,7 @@ grid_tables() {
   # development starts, which the fillers play, with the run options of the launch. A launch is named as for its serving job,
   # by GRID_FILE (a file of the folder grids, or a path), GRID_STARTS and GRID_EXTRA; without GRID_FILE every grid file of the
   # folder grids is taken. With $1 compute the call writes every missing table, which the tables job alone does on a clone, so
-  # it runs with CD_TABLES_READ_ONLY=0; with $1 check it writes nothing and returns 3 when a table is missing or of other code.
+  # it runs with CAUSALDIAGNOSIS_TABLES_READ_ONLY=0; with $1 check it writes nothing and returns 3 when a table is missing or of other code.
   local mode=${1:-compute} f folder grids=() starts=() check=() read_only=0
   folder=$(tree_location GRIDS) || return 4
   if [ -n "${GRID_FILE:-}" ]; then
@@ -211,7 +211,7 @@ grid_tables() {
   if [ "$mode" = check ]; then check=(--check); read_only=1; fi
   [ -z "${GRID_STARTS:-}" ] || starts=(--starts "$GRID_STARTS")
   # shellcheck disable=SC2086
-  ( cd "$FORK" && export CD_TABLES_READ_ONLY=$read_only \
+  ( cd "$FORK" && export CAUSALDIAGNOSIS_TABLES_READ_ONLY=$read_only \
       && python -m CausalDiagnosis.experiments.cluster_runs.precompute_grid_tables ${check[@]+"${check[@]}"} --grid-presets "${grids[@]}" ${starts[@]+"${starts[@]}"} ${GRID_EXTRA:-} \
       && python -m CausalDiagnosis.experiments.cluster_runs.precompute_grid_tables ${check[@]+"${check[@]}"} --grid-presets --starts development "${grids[@]}" ${GRID_EXTRA:-} )
 }
@@ -240,7 +240,7 @@ lock_id() {
 env_synced() {
   # Whether the environment $1 holds the mark that setup_env.sbatch writes after a sync that finished, the SHA-256 of the lock of
   # this tree; a sync that stopped halfway leaves bin/python and no mark.
-  [ "$(cat "$1/.cd_synced" 2>/dev/null)" = "$(sha256_of "$FORK/uv.lock")" ]
+  [ "$(cat "$1/.causaldiagnosis_synced" 2>/dev/null)" = "$(sha256_of "$FORK/uv.lock")" ]
 }
 
 fork_python() {
@@ -255,7 +255,7 @@ fork_python() {
   export PATH=$env/bin:$PATH PYTHONPATH=$FORK:$FORK/src
   # every job reads the generated tables and writes neither them nor byte code into the clone that other jobs run; the
   # tables job alone writes the tables (grid_tables compute), so that no table changes under a run in flight
-  export PYTHONDONTWRITEBYTECODE=1 CD_TABLES_READ_ONLY=1
+  export PYTHONDONTWRITEBYTECODE=1 CAUSALDIAGNOSIS_TABLES_READ_ONLY=1
   where=$(cd "$FORK" && python -c 'import os, CausalDiagnosis, servers; print(os.path.dirname(os.path.abspath(CausalDiagnosis.__file__)), os.path.dirname(os.path.abspath(servers.__file__)))' 2>/dev/null)
   [ "$where" = "$FORK/CausalDiagnosis $FORK/src/servers" ] \
     || { echo "the packages CausalDiagnosis and servers import from ${where:-nowhere}, not from $FORK/CausalDiagnosis and $FORK/src/servers" >&2; exit 2; }

@@ -158,7 +158,10 @@ def write_released(state_path, env, compose=briefing):
         status["day"] = config.date_of(env.time)
     if config.budget is not None:
         status["budget_left"] = env.budget_left()
-    status.update({"steps_left": config.max_steps - env.steps, "open_work_orders": env.public_work_orders(), "episode_over": env.done})
+    status["steps_left"] = config.max_steps - env.steps
+    if config.time_reminder:  # the cycles before the horizon, as the envelope states them while the time reminder is on
+        status["cycles_left"] = config.horizon - env.time
+    status.update({"open_work_orders": env.public_work_orders(), "episode_over": env.done})
     released = {
         "format": RELEASED_FORMAT,
         "asset_id": config.asset_id,

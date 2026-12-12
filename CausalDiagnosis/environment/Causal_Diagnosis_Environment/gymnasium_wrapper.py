@@ -114,7 +114,8 @@ class HydraulicRigGym(_EnvBase):
     config is an EpisodeConfig, facts_path the recorded cycles, and seed_offset is added to every seed so that
     parallel instances fed the same seed sequence play disjoint episodes. reset(seed) returns the briefing and the
     asset profile as one text with an info dict; step(action) takes a dict or a JSON string of an action of the
-    environment and returns the answer envelope as JSON, the reward, the terminated and truncated flags and info.
+    environment and returns the answer envelope as JSON, with cycles_left after steps_left while the time reminder is on, the
+    reward, the terminated and truncated flags and info.
     terminated marks an end by the state of the episode (finish, budget, failure), truncated an end by the horizon
     or the step cap, or an end whose verifier could not run (reward 0.0 in the tuple, None in info). info carries
     the cost of every step, which is the prices that the step paid alone, the time, the environment steps so far under steps,

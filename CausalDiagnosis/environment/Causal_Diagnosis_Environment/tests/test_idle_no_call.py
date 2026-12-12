@@ -1,7 +1,10 @@
 """The idle hook sends one no_call step only for an iteration that made no counted call, nothing outside an episode, and
-the environment counts the no_call as a step that charges nothing and logs the event no_call. A no_call step answers no
-agent, so the notices of its thinking reach the next counted call."""
+the environment counts the no_call as a step that charges nothing and logs the event no_call. The answer of a no_call step
+lists the notices of its own cycles, and no later answer lists them again; the driver's entry hands that answer to the hook's
+inbox, from which the design that took the step reads it."""
 import asyncio
+import json
+import random
 
 import pytest
 
@@ -22,6 +25,40 @@ def test_the_hook_steps_only_for_an_idle_iteration_and_only_inside_an_episode():
 def test_the_hook_reports_the_end_the_environment_gave():
     with idle.bound(lambda: True):
         assert idle.iteration_end(False) is True
+
+
+def test_the_inbox_hands_over_the_delivered_answers_in_order_once_and_only_inside_an_episode():
+    """deliver then take returns the answers in the order delivered and empties the inbox, take outside an episode is empty,
+    an answer delivered outside an episode is dropped, and bound starts an episode with an empty inbox and drops what is left."""
+    idle.deliver("outside")
+    assert idle.take() == []
+    with idle.bound(lambda: False):
+        assert idle.take() == []
+        idle.deliver("first")
+        idle.deliver("second")
+        assert idle.take() == ["first", "second"] and idle.take() == []
+        idle.deliver("left")
+    assert idle.take() == []
+    with idle.bound(lambda: False):
+        assert idle.take() == []  # nothing of the earlier episode is left
+
+
+def test_for_any_sequence_of_deliveries_and_takes_the_takes_joined_equal_the_deliveries():
+    """The inbox as a property over seeded random sequences of deliver and take: the takes joined in order equal the delivered
+    answers, and a take right after a take is empty."""
+    for seed in range(200):
+        rng = random.Random(seed)
+        delivered, taken = [], []
+        with idle.bound(lambda: False):
+            for n in range(rng.randrange(1, 30)):
+                if rng.random() < 0.6:
+                    delivered.append(f"answer {n}")
+                    idle.deliver(delivered[-1])
+                else:
+                    taken += idle.take()
+                    assert idle.take() == [], seed
+            taken += idle.take()
+        assert taken == delivered, seed
 
 
 def test_a_no_call_step_counts_a_step_charges_nothing_and_is_logged(make_env):
@@ -65,29 +102,33 @@ def _closes(envelope):
     return [(n["id"], n["t"]) for n in envelope["notifications"] if n.get("event") == "work_order_closed"]
 
 
+def _listed(envelope):
+    """The notifications an answer lists, each as its JSON text, the stop message of an ended episode left out."""
+    return [json.dumps(n, sort_keys=True) for n in envelope["notifications"] if n.get("event") != "end"]
+
+
 @pytest.mark.parametrize("after", ["read", "wait"])
-def test_the_notices_of_a_no_call_step_reach_the_next_call(make_env, after):
-    """A no_call step answers no agent, so the close of a work order inside its thinking stays pending: the next call, a read or a
-    wait, carries it with the cycle of the close, a wait returns at once on it, and the call after that does not carry it again.
-    The answer of the no_call step lists it too, as the record of that step."""
+def test_the_notices_of_a_no_call_step_stay_in_its_own_answer(make_env, after):
+    """The answer of the no_call step lists the close inside its thinking with the cycle of the close; the next call, a read or a
+    wait, lists no event that the no_call answer listed, and the wait runs: it waits at least one cycle, as many as the clock
+    moved."""
     env, no_call, close = _closed_inside_a_no_call(make_env)
     assert _closes(no_call) == [(close["id"], close["t_end"])]
     before = env.time
     answer = read(env)[0] if after == "read" else wait(env, 5)[0]
-    assert _closes(answer) == [(close["id"], close["t_end"])], answer["notifications"]
+    assert not set(_listed(answer)) & set(_listed(no_call)), answer["notifications"]
     if after == "wait":
-        assert answer["result"]["ended_by"] == "notification" and answer["result"]["waited"] == 0 and env.time == before
-    assert _closes(read(env)[0]) == []
+        assert 1 <= answer["result"]["waited"] == env.time - before, answer["result"]
 
 
-def test_every_no_call_step_in_a_row_lists_the_pending_notices_and_the_next_call_carries_them_once(make_env):
-    """No_call steps in a row: the answer of each lists every notice pending since the last counted call, the next counted call
-    carries them once, and the log holds the event once."""
+def test_no_call_steps_in_a_row_each_list_only_the_notices_of_their_own_cycles(make_env):
+    """No_call steps in a row: the second lists nothing that the first listed, the next read lists none of it either, and the log
+    holds the event once."""
     env, first, close = _closed_inside_a_no_call(make_env)
     second = env.step({"type": "no_call"})[0]
-    assert _closes(first) == _closes(second) == [(close["id"], close["t_end"])]
-    assert _closes(read(env)[0]) == [(close["id"], close["t_end"])]
-    assert _closes(read(env)[0]) == []
+    assert _closes(first) == [(close["id"], close["t_end"])]
+    assert not set(_listed(second)) & set(_listed(first)), second["notifications"]
+    assert not set(_listed(read(env)[0])) & set(_listed(first))
     assert len(events(env.log, "work_order_closed")) == 1
 
 

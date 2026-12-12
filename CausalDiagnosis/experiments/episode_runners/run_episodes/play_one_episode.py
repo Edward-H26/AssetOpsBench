@@ -24,6 +24,7 @@ from CausalDiagnosis.mcp_servers.utils import transcript
 from CausalDiagnosis.utils.atomic_writes_and_locks import locked
 from CausalDiagnosis.utils.public_rules.visits import is_no_call
 from CausalDiagnosis.agents.utils import idle_hook as idle
+from CausalDiagnosis.agents.utils import time_reminder
 from CausalDiagnosis.utils import model_request_retry as retry
 from CausalDiagnosis.utils import outside_calls
 from CausalDiagnosis.utils import episode_trace
@@ -157,7 +158,7 @@ class EpisodeRunner:
         store, the finish) is evidence of kind harness and ends the attempt. The runners catch what their agents raise and return
         it as their error, so what leaves run_agent is no failure of an attempt."""
         record = {"entry_offset": None, "combination": None, "result": None, "error": None, "extra": {}, "calls": [], "tools": [],
-                  "harness_error": None, "finish_by": "", "finish": None, "cache_flush": None, "cut_probe": None}
+                  "harness_error": None, "finish_by": "", "finish": None, "cache_flush": None, "cut_probe": None, "cut_facts": None}
         CUT_FACTS.pop(str(ep_dir), None)
         started = time.perf_counter()
         try:
@@ -177,7 +178,7 @@ class EpisodeRunner:
             # it leaves out (CausalDiagnosis.utils.outside_calls)
             ledger = ep_dir if charges_wall_seconds(episode_config) else None
             with token_clock.episode(ep_dir), outside_calls.episode(ledger, outside_servers(self.servers)), retry.episode_deadline(wall.deadline), \
-                    idle.bound(self.no_call_entry(ep_dir)), episode_trace.bound(ep_dir):
+                    idle.bound(self.no_call_entry(ep_dir)), time_reminder.bound(episode_config), episode_trace.bound(ep_dir):
                 result, error, extra, calls, tools = self.run_agent(launchers, with_task_block(question, self.task_block), name, ep_dir, seed,
                                                                     episode_config)
             ended = time.time()
@@ -193,6 +194,8 @@ class EpisodeRunner:
         facts = CUT_FACTS.pop(str(ep_dir), {})
         record["cut_at"] = facts.get("at_wall") if record["cut"] else None
         record["cut_end"], record["cut_probe"] = self.cut_end(facts) if record["cut"] else ("", None)
+        # the three facts of the cut that cut_end read, None for a fact that run_limited did not take, and None without a cut
+        record["cut_facts"] = {name: facts.get(name) for name in harness_rule.CUT_FACTS} if record["cut"] else None
         record["runner_end"] = harness_rule.runner_end_of(self.agent, record["result"], record["error"])
         # the error of a tool answer (a refusal, an argument the schema refuses) is an answer, so a tool call is evidence only
         # when it got no answer at all
@@ -244,15 +247,24 @@ class EpisodeRunner:
         """The episode's no_call entry for CausalDiagnosis.agents.utils.idle_hook, None where the row has no in-process entry: on the rig's own rows one
         no_call step through episode.call, a counted call stamped and charged by the clock itself, which returns whether the
         environment ended the episode. The rows of AssetOpsBench step through the meter of their task process
-        (CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.metering_layer.Meter.no_call) under the meter and state locks with the store
+        (CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.metering_layer.Meter.no_call_step) under the meter and state locks with the store
         sync. The hook calls the entry outside the event loop (CausalDiagnosis.agents.utils.idle_hook runs it in a thread for an async design), so the
-        meter's coroutine gets a loop of its own."""
+        meter's coroutine gets a loop of its own. Before it returns, the entry hands the answer of the step, the text the server of
+        the row writes for it, to the hook's inbox (idle_hook.deliver), from which the design that took the step reads it before
+        its next model request, and feeds the same text to the time reminder of the episode (time_reminder.read)."""
         if self.store:
-            return lambda: asyncio.run(self.episode_store(ep_dir).meter().no_call())
+            def entry():
+                over, answer = asyncio.run(self.episode_store(ep_dir).meter().no_call_step())
+                idle.deliver(answer)
+                time_reminder.read(answer)
+                return over
+            return entry
         state_path = ep_dir / STATE_FILE
 
         def entry():
-            episode.call(state_path, "no_call", {}, {"type": "no_call"})
+            answer = episode.call(state_path, "no_call", {}, {"type": "no_call"})
+            idle.deliver(answer)
+            time_reminder.read(answer)
             return episode.replay(episode.load_state(state_path), env_class=self.env_class).done
         return entry
 

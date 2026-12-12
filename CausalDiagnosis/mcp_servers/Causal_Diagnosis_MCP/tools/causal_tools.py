@@ -4,6 +4,7 @@ from pathlib import Path
 import numpy as np
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import STOPPED
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.verifier import COMMIT_EVENTS, RELEASED_FORMAT  # the released writes after which no advice is given
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment.tool_contract import REVISION_KEY  # the key of a released row that accepts one revision
 from CausalDiagnosis.mcp_servers.utils import transcript
 from CausalDiagnosis.utils.atomic_writes_and_locks import locked, write_json_atomically
 from CausalDiagnosis.utils.public_rules.repair_completion import verifies
@@ -69,6 +70,17 @@ def repaired_components(view, events, new):
         if not any(t >= last and verifies(view.sensor_groups.get(g, ()), components, indicating, view.sensor_groups) for g, t in reads):
             repaired |= set(components)
     return sorted(repaired)
+
+
+def _revision_open(view, events):
+    """Whether one revision of the diagnosis is open: a row of the released tool table states the key revisable_after, which the
+    profile of an episode states only while the switch revise_after_repair holds, the one commitment among the released events is
+    a diagnosis, and a work order has closed after it."""
+    if not any(row.get(REVISION_KEY) for row in view.rules.get("tools", ())):
+        return False
+    commits = [i for i, event in enumerate(events) if event.get("event") in COMMIT_EVENTS]
+    return (len(commits) == 1 and events[commits[0]].get("event") == "submit_diagnosis"
+            and any(event.get("event") == "work_order_closed" for event in events[commits[0]:]))
 
 
 class CausalTools:
@@ -600,9 +612,10 @@ class CausalTools:
         and no work order when it has no fault. Under the fixed cut of the ablation a declaration stands where the top mass lies
         below the cut and no read is left. Every advice carries, per measure, the chance of a start that both separability
         labels mark inseparable above which a declaration would score more than the diagnosis, None where it never does. None
-        once a diagnosis or a declaration is among the released events."""
+        once a diagnosis or a declaration is among the released events, except after a close where the released rules accept one
+        revision of the diagnosis (_revision_open), where the advice names the diagnosis of the most probable combination again."""
         if any(event.get("event") in COMMIT_EVENTS for event in released.events):
-            return None
+            return self._revision_advice(view, released, post, order) if _revision_open(view, released.events) else None
         top = post.candidates[order[0]]
         above = declare_above(float(post.probabilities[order[0]]))
         if batch:
@@ -619,6 +632,22 @@ class CausalTools:
         return Advice(action="diagnose", rank=1, declare_above=above,
                       text=(f"diagnose rank 1, {tool_texts.combo_text(view, top)}, and {orders}. A declaration scores zero on the diagnosis and on "
                             f"the pass."))
+
+    @staticmethod
+    def _revision_advice(view, released, post, order):
+        """The advice after a close where the released rules accept one revision: the diagnosis of the most probable combination
+        once more, with one work order for each of its faulty components that holds none. The engine keeps the level of every
+        component with a work order, so the advice keeps no account of the levels that stood; a declaration is refused after a
+        diagnosis, so declare_above is None for every measure."""
+        top = post.candidates[order[0]]
+        ordered = {event.get("component") for event in released.events if event.get("event") == "work_order_created"}
+        faulty = [c for c in view.faulty(top) if c not in ordered]
+        orders = (f"create one work order for each of its faulty components without one ({', '.join(faulty)})" if faulty else
+                  "create no further work order")
+        never = {measure: None for measure in declare_above(float(post.probabilities[order[0]]))}
+        return Advice(action="diagnose", rank=1, declare_above=never,
+                      text=(f"diagnose rank 1 once more, {tool_texts.combo_text(view, top)}, and {orders}. A component with a work "
+                            "order keeps the level that stood when its order was created."))
 
     @staticmethod
     def _bearing_ids(view, combo, episode, newest=False):

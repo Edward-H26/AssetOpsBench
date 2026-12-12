@@ -27,8 +27,8 @@ class OnlineLoop:
     """The online loop over a player, play(candidate, seed, call) returning the row and the folder of one scored episode, and a
     reflection model, an LLMBackend. identity is what a resume compares."""
 
-    def __init__(self, play, reflection, run_dir, feedback, stream, block=3, window=2, children=1, max_episodes=240,
-                 gepa_seed=0, reflection_model=None, reflection_endpoint=None, *, horizon, unanswered_proposals, proposal_attempts,
+    def __init__(self, play, reflection, run_dir, feedback, stream, block=3, window=2, children=1,
+                 gepa_seed=0, reflection_model=None, reflection_endpoint=None, *, max_episodes, horizon, unanswered_proposals, proposal_attempts,
                  asset_id, training_fold, split=REGISTERED, agent="causal", training_variant=AS_RELEASED, identity=None):
         if feedback not in FEEDBACK:
             raise ValueError(f"the feedback card is one of {FEEDBACK}, not {feedback!r}")

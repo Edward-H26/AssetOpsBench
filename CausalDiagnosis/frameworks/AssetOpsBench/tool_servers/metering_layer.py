@@ -8,7 +8,9 @@ order, which closes inside the order call on the rows without a clock. The produ
 the step recorded, and only then does AssetOpsBench's own tool run, in this process and over the episode's databases,
 so the database never holds a future row and the rows served are the rows charged. The agent reads AssetOpsBench's text
 byte for byte, followed from the priced row on by one JSON line with the price, the budget left and the steps left, and
-in the clock rows the cycle and the notifications. Every call appends one entry to the state file's tool_calls.
+in the clock rows the cycle, the notifications and the open work orders; there the reply of an accepted order is the stored
+document as a read of the order shows it in the same cycle (work_order_progress.py). Every call appends one entry to the state
+file's tool_calls.
 The task tools of the rig's action server run through the same lock, step, store writes, receipt and log: the asset
 profile, one diagnosis or one declaration, finish and, from the real time clock row on, the two time tools.
 
@@ -36,6 +38,7 @@ import servers.iot.main as iot_server
 import servers.wo.main as wo_server
 from CausalDiagnosis.mcp_servers.utils import profile_levels, response_levels, transcript
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import aob_tool_contract as layer_contract, episode_start_and_replay as rows
+from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import work_order_progress as progress
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.aob_briefing import data_span_sentences
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.aob_tool_contract import AOB_SERVERS, TASK_SERVER, WORK_TYPE_MODES, history_order_id
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.in_memory_couchdb import SOURCE_AGENTS, SOURCE_TRIGGERS
@@ -61,7 +64,7 @@ DEFINITIONS_ONLY = Path(os.devnull)  # the rig's action server is built for its 
 class Row:
     name: str
     receipt: bool  # the agent sees the receipt line from the priced row on
-    clock: bool  # the receipt adds the cycle and the notifications in the two clock rows
+    clock: bool  # the receipt adds the cycle, the notifications and the open work orders on the rows with a clock
 
 
 ROWS = {row.name: row for row in (Row("base", False, False), Row("priced", True, False), Row("real_time", True, True),
@@ -216,12 +219,18 @@ class Meter:
                 self._sessions.leave(server, entered, outcome)
 
     async def no_call(self):
+        """The no_call step of an iteration of the agent that called no tool (no_call_step), returning whether the episode is
+        over after it."""
+        return (await self.no_call_step())[0]
+
+    async def no_call_step(self):
         """The no_call step of an iteration of the agent that called no tool: an internal entry of
         the task process and no listed tool. It is a counted call of the thinking clock, entered, stamped and charged by the clock
         itself at its entry with no cycles passed, under the same lock as every metered step, and it goes through _step with the
         store sync on, so the cycles it plays reach the store as after any step. The engine counts it as one step of the step cap
         and logs the event no_call apart from the refusals; the engine ends the episode at the step cap as it does on the rig.
-        Returns whether the episode is over after it."""
+        Returns whether the episode is over after it and the text that _close recorded for the transcript, the answer that the
+        driver hands to the design that took the step (CausalDiagnosis.agents.utils.idle_hook.deliver)."""
         async with self._lock:
             entered = self._sessions.enter(TASK_SERVER, NO_CALL_ACTION)
             outcome = "raised"
@@ -232,10 +241,10 @@ class Meter:
                         envelope, refusal = session.engine.envelope(refused=episode.EPISODE_OVER), episode.EPISODE_OVER
                     else:
                         envelope, refusal = await self._step(session, {"type": NO_CALL_ACTION})
-                    self._close(session, TASK_SERVER, NO_CALL_ACTION, {}, before, envelope, Reply(json.dumps(envelope.get("result"))), 0, {}, refusal)
+                    sent = self._close(session, TASK_SERVER, NO_CALL_ACTION, {}, before, envelope, Reply(json.dumps(envelope.get("result"))), 0, {}, refusal)
                     over = session.engine.done
                 outcome = "answered"
-                return over
+                return over, sent.text
             except asyncio.CancelledError:
                 outcome = "cancelled"
                 raise
@@ -345,6 +354,13 @@ class Meter:
         if reply.is_error or _error_of(reply.text) is not None:
             raise MeterError(f"the engine created {order['id']} but wo refused it: {reply.text}")
         await self._producer.sync(session.engine)  # the order's status changes, once its document exists
+        if self.config.row.clock:
+            # the reply that a read of the order in the same cycle agrees with, after the synchronization
+            stored = await self._aob("wo", "get_workorder", {"wonum": order["id"], "site_id": parsed["site_id"]})
+            if stored.is_error or _error_of(stored.text) is not None:
+                raise MeterError(f"the engine created {order['id']} but wo cannot read it back: {stored.text}")
+            body = progress.accepted_reply(json.loads(reply.text), order["id"], envelope, json.loads(stored.text)["work_order"])
+            reply = Reply(json.dumps(body, indent=2, ensure_ascii=False))
         return self._close(session, "wo", "generate_work_order", arguments, before, envelope, reply, envelope["result"]["price"],
                            {"work_order": order})
 
@@ -443,7 +459,7 @@ class Meter:
         """The agent's text and the call's entry in tool_calls."""
         receipt = {"price": price, "budget_left": envelope.get("budget_left"), "steps_left": envelope["steps_left"]}
         if self.config.row.clock:
-            receipt.update(cycle=envelope["time"], notifications=envelope["notifications"])
+            receipt.update(cycle=envelope["time"], notifications=envelope["notifications"], open_work_orders=progress.open_work_orders(envelope))
         line = json.dumps(receipt, separators=(",", ":"), ensure_ascii=False)
         if refusal is not None:
             reply = Reply(json.dumps({"error": refusal}, indent=2, ensure_ascii=False), True)

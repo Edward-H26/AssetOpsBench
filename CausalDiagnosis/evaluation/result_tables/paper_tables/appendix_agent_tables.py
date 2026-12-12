@@ -73,5 +73,5 @@ def exact_match_table(sheet):
                      "Layer 0, the rows of the agents table. Exact match is the share of the episodes of a row whose diagnosis names exactly the faulty "
                      f"components, the mean and, with the sign {table_cells.PLUS_MINUS}, its standard error. The majority-class baseline is the share of the episodes "
                      "of the row that fall on the most frequent faulty set of the test combinations it played, the rate of an agent that always names that set. The "
-                     "floor of a row is the larger of that baseline and the floor of Pass, and a row at or below its floor is marked.",
+                     "floor of a row is that baseline, the chance level of the exact match, and a row at or below its floor is marked.",
                      ["Agent", "Exact match", "Majority-class baseline", "Floor", "At floor"], "lcccc", sheet.six("exactmatch", cells))

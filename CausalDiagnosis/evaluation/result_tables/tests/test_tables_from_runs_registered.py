@@ -196,6 +196,12 @@ def test_the_declared_time_lies_between_the_lead_and_downtime_of_the_repair_and_
 
 
 def test_the_exact_match_baseline_is_the_share_of_the_most_frequent_faulty_set():
+    """The floor of the exact match is its constant answer baseline alone, the share of the most frequent faulty set, with no maximum
+    with a floor of pass and no registered value to read: a rate at the baseline is at the floor and one above it is not, on three
+    episodes of one faulty set beside a healthy start and on one start of every faulty set of the asset."""
+    import inspect
+    from itertools import product
+
     profile = get_profile(DEFAULT_ASSET)
     healthy = [profile.healthy[c] for c in profile.components]
     one = list(healthy)
@@ -205,6 +211,13 @@ def test_the_exact_match_baseline_is_the_share_of_the_most_frequent_faulty_set()
     assert (cells["faulty_set_right_baseline_k"], cells["faulty_set_right_baseline_n"]) == (3, 4)
     assert cells["faulty_set_right_floor"] == 0.75 and cells["faulty_set_right_at_floor"] is True
     assert aggregate.exact_match_floor([{"block": b} for b in blocks], 0.8)["faulty_set_right_at_floor"] is False
+    faulty = [next(level for level in profile.levels[c] if level != profile.healthy[c]) for c in profile.components]
+    every = [json.dumps([f if bad else h for f, h, bad in zip(faulty, healthy, mask)]) for mask in product((False, True), repeat=len(healthy))]
+    cells = aggregate.exact_match_floor([{"block": b} for b in every], 0.0)
+    share = cells["faulty_set_right_baseline_k"] / cells["faulty_set_right_baseline_n"]
+    assert cells["faulty_set_right_baseline_n"] == len(every) and cells["faulty_set_right_floor"] == cells["faulty_set_right_baseline"] == aggregate._r(share)
+    assert [aggregate.exact_match_floor([{"block": b} for b in every], rate)["faulty_set_right_at_floor"] for rate in (share, share + 0.001)] == [True, False]
+    assert list(inspect.signature(aggregate.exact_match_floor).parameters) == ["episodes", "rate"]
 
 
 def test_the_healthy_control_enters_no_agents_table():
@@ -249,8 +262,8 @@ def test_every_interval_column_has_its_standard_error():
 
 def test_the_pair_of_the_parallel_switch_holds_only_its_columns_and_aggregate_writes_it(tmp_path):
     """Both arms of the pair of ablation Ag9 on a made-up run folder of four starts each: the row of PARALLEL_pairs holds only the
-    columns of the table, since its two margins are read on the intervals of the differences and carry no p value, and aggregate
-    writes every table of record with the pair in it."""
+    columns of the table, since its two flags of a detected loss of pass and a detected rise in cost are read on the intervals of the
+    differences and carry no p value, and aggregate writes every table of record with the pair in it."""
     from CausalDiagnosis.experiments.table_definitions import experiment_tables as design
     from CausalDiagnosis.evaluation.result_tables.tests.test_tables_from_runs import BASE_META, _h_row, _run, _start
 
@@ -488,10 +501,11 @@ def test_the_parallel_table_counts_the_advised_batches_the_model_kept_and_the_sh
     other design and 0 for the second. With the switch on, the model keeps the advised batch on the first start and reverses it on the
     second, the rule plans the third, and on the fourth the model writes a plan without a schedule and then one that keeps the seven
     advised reads cut to six, so it kept two of three batches. The switch explains half of the gap of the first design, and the second
-    design is ahead of the row with the switch on, which leaves no gap."""
+    design is ahead of the row with the switch on, which leaves no gap. The random policy plays the same four starts, the floor of the
+    comparisons of H1 that the two other designs give on the top rung."""
     from CausalDiagnosis.experiments.table_definitions import experiment_tables as design
     from CausalDiagnosis.evaluation.result_tables import paper_tables as main_tables
-    from CausalDiagnosis.evaluation.result_tables.tests.test_tables_from_runs import BASE_META, _h_row, _run, _start
+    from CausalDiagnosis.evaluation.result_tables.tests.test_tables_from_runs import BASE_META, _h_row, _random_run, _run, _start
 
     profile = get_profile(DEFAULT_ASSET)
     healthy, first = dict(profile.healthy), profile.components[0]
@@ -515,6 +529,7 @@ def test_the_parallel_table_counts_the_advised_batches_the_model_kept_and_the_sh
                     "plan": {"steps": [*({"tool": "read_sensors", "args": {"sensor_group": g, "cycles": c}} for g, c in steps), {"tool": "submit_diagnosis", "args": {}}]}}
                    for source, advised, steps in records]
         (folders[on] / f"seed{s:06d}" / "plans.json").write_text(json.dumps({"plans": written}), encoding="utf-8")
+    _random_run(runs, [_h_row(s, "", False, _start(s), config=design.PARALLEL_PRESET) for s in range(4)])
     rows = {(row["agent"], row["switch"]): row for row in aggregate.table_parallel(aggregate.add_derived_fields(aggregate.load_episodes(runs)), CTX)}
     assert list(rows) == [(on, "on"), (off, "off"), (first_design, ""), (second_design, "")]
     assert [rows[key]["repair_declared"] for key in rows] == [10, 20, 30, 0]

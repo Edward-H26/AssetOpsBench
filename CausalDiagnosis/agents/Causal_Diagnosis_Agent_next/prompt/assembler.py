@@ -33,7 +33,7 @@ def active_rules(table, board, options, modules):
     rows = _rows(table)
     binding = table.declaration.binding
     has_candidates = any(row.candidate for row in rows)
-    forms = expectation_forms(table, tuple(modules)) if options.expectations else {}
+    forms = expectation_forms(table, tuple(modules)) if options.predictions else {}
     limits = board.ledger.limits()
     applicable = {
         "known_tool": True, "arguments": True,
@@ -121,7 +121,7 @@ def _tool_line(row, table, board, options, forms):
             required = parameters.get("requirements", {}).get(row.name)
             if required:
                 pieces.append(_requirement(parameters["state"], required))
-    if options.expectations:
+    if options.predictions:
         own = forms.get(row.name, {})
         if "outside" in own:
             example = ", such as " + vocabulary.example_field if vocabulary.example_field else ""
@@ -162,11 +162,19 @@ def _commitment(table):
     return " ".join(parts)
 
 
+def _events(declaration, options):
+    """The sentence on the events of EXPECTATIONS: with the predictions on, the events that a step may name; with them off, the
+    stopping events, which the controller judges on every step; empty where the declaration lists none."""
+    if options.predictions:
+        return core.EVENTS.format(names=", ".join(declaration.events)) if declaration.events else ""
+    return core.STOPPING_EVENTS.format(names=", ".join(declaration.stopping_events)) if declaration.stopping_events else ""
+
+
 def rendered_blocks(table, board, options, modules):
     """Return named blocks without modifying a rendered sentence afterward."""
     modules = tuple(modules)
     rows, vocabulary = _rows(table), table.declaration.vocabulary
-    forms = expectation_forms(table, modules) if options.expectations else {}
+    forms = expectation_forms(table, modules) if options.predictions else {}
     roles = {"observe": f"observe for the tools that read the {vocabulary.short_noun}",
              "knowledge": "knowledge for what is known about it", "act": "act for the work on it",
              "task": "task for the tools that read or answer the task"}
@@ -199,10 +207,10 @@ def rendered_blocks(table, board, options, modules):
     series = vocabulary.terms.get("series") if any(row.series for row in rows) else None
     slots = {"noun": vocabulary.noun, "short_noun": vocabulary.short_noun, "step_key": "tool",
              "roles": "", "writes": "", "parts": "; ".join(parts), "candidate_arguments": candidate_arguments,
-             "commitment": _commitment(table), "events": core.EVENTS.format(names=", ".join(table.declaration.events)) if table.declaration.events else "",
+             "commitment": _commitment(table), "events": _events(table.declaration, options),
              "carried": core.EVIDENCE_CARRIED.format(tools=", ".join(carried)) if carried else "",
              "identifiers": " Identifier forms: " + "; ".join(f"{form}: {meaning}" for form, meaning in identifiers) + "." if identifiers else "",
-             "expect": ', "expect": {...}' if options.expectations else "",
+             "expect": ', "expect": {...}' if options.predictions else "",
              "follow": "<rank of the candidate you follow, or null>" if candidate else "null",
              "candidate_list": "[{...}, ...]" if candidate else "[]",
              "count": f" and at most {options.plan_length} entries; a longer plan is refused and you are asked again" if options.plan_length is not None else f", as many as {_limits(board, table)} pay; a plan they cannot pay is refused and you are asked again",

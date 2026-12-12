@@ -1,3 +1,4 @@
+import math
 from fractions import Fraction
 from statistics import stdev
 from CausalDiagnosis.utils.csv_rows import as_bool, as_float
@@ -7,7 +8,7 @@ from CausalDiagnosis.experiments.episode_runners import run_configuration  # the
 from CausalDiagnosis.experiments.table_definitions import training_variants as training  # the folds of a split (fold_ids)
 from CausalDiagnosis.experiments.table_definitions import registered_analysis as registered
 from CausalDiagnosis.experiments.table_definitions.training_variants import REGISTERED
-from CausalDiagnosis.evaluation.metrics.table_statistics import cluster_bootstrap, cluster_proportion, paired_cluster_bootstrap, ratio, sign_flip_p
+from CausalDiagnosis.evaluation.metrics.table_statistics import SPREAD_CLUSTERS, cluster_bootstrap, cluster_proportion, paired_cluster_bootstrap, ratio, resampled_values, sign_flip_p
 from CausalDiagnosis.evaluation.metrics.table_statistics import rounded as _r  # the one rounding rule of a table cell, which mcp_metrics shares
 
 
@@ -220,8 +221,8 @@ def proportion_cells(hits, clusters, ctx, counted=None):
 
 def summary(episodes, metric, ctx):
     """Mean of a metric with its interval and standard error from a bootstrap that resamples recorded clusters: the share of a
-    proportion through proportion_cells, the mean of any other metric through the paired bootstrap against zero. Below the
-    registered smallest number of clusters the estimate prints alone (too_few_clusters)."""
+    proportion through proportion_cells, the mean of any other metric through the paired bootstrap against zero. Below
+    SPREAD_CLUSTERS clusters the estimate prints alone (too_few_clusters)."""
     eps = with_metric(episodes, metric)
     if not eps:
         return {metric: "", f"{metric}_low": "", f"{metric}_high": "", f"{metric}_se": "", f"{metric}_n": 0}
@@ -239,38 +240,68 @@ def summary(episodes, metric, ctx):
 
 
 def too_few_clusters(clusters, ctx):
-    """Whether a cell over this many clusters prints its estimate alone, below the registered smallest number (none while it is empty)."""
-    least = registered_of(ctx)["intervals"].get("min_clusters")
-    return (ctx.get("read") or {}).get("kind") == "cut" or (least is not None and clusters < least)
+    """Whether a cell over this many clusters prints its estimate alone: below SPREAD_CLUSTERS, where its bootstrap has no spread,
+    and at every count in a cut look."""
+    return (ctx.get("read") or {}).get("kind") == "cut" or clusters < SPREAD_CLUSTERS
 
 
 def cluster_floor(ctx):
     """The smallest number of clusters below which a cell prints its estimate alone, for a reader with an argument of its own:
-    above every count in a cut look (too_few_clusters)."""
-    return 10 ** 9 if (ctx.get("read") or {}).get("kind") == "cut" else registered_of(ctx)["intervals"].get("min_clusters")
+    SPREAD_CLUSTERS, and above every count in a cut look (too_few_clusters)."""
+    return 10 ** 9 if (ctx.get("read") or {}).get("kind") == "cut" else SPREAD_CLUSTERS
 
 
 def blank_spread(cells, keys, clusters, ctx):
-    """The cells with their interval and standard error emptied below the registered smallest number of clusters."""
+    """The cells with their interval and standard error emptied where too_few_clusters holds."""
     return {**cells, **{key: "" for key in keys}} if too_few_clusters(clusters, ctx) else cells
 
 
 def interval_cells(name, boot, ctx, estimate="estimate"):
     """The cells of one statistic from a bootstrap of table_statistics.py (cluster_bootstrap, cluster_proportion or paired_cluster_bootstrap):
-    the estimate, its interval and its standard error, the last three empty below the registered smallest number of clusters."""
+    the estimate, its interval and its standard error, the last three empty where too_few_clusters holds."""
     cells = {name: _r(boot[estimate]), f"{name}_low": _r(boot["low"]), f"{name}_high": _r(boot["high"]), f"{name}_se": _r(boot.get("se"))}
     return blank_spread(cells, (f"{name}_low", f"{name}_high", f"{name}_se"), boot["clusters"], ctx)
 
 
-def ratio_of_sums(episodes, numerator, denominator, name, ctx):
+def ratio_of_sums(episodes, numerator, denominator, name, ctx, with_resamples=False):
     """The sum of one metric over the sum of another across the episodes that hold both, as the cells of name with the interval
     and the standard error of the bootstrap that resamples clusters (cluster_bootstrap of ratio), and name_n, the number of those
-    episodes: a total per counted episode when the denominator is a flag, a share when it is a total. Empty where the denominator
-    sums to zero."""
+    episodes: a total per counted episode when the denominator is a flag and the numerator is not, a share otherwise. Empty where the
+    denominator sums to zero. A resample whose denominator sums to zero has no value. The interval of a share leaves it out, as
+    cluster_bootstrap does, while a total per counted episode, which nothing bounds on such a resample, takes its interval at the
+    level 1 - alpha over every resample, that one counted above every value (limits_over_every_resample), so its upper limit is
+    empty when more than alpha / 2 of the resamples have no value. With with_resamples, name_resamples is the number of resamples
+    that had a value."""
     kept = [e for e in episodes if value(e, numerator) is not None and value(e, denominator) is not None]
-    boot = cluster_bootstrap([[value(e, numerator), value(e, denominator)] for e in kept], [cluster_of(e) for e in kept], ratio,
-                             ctx["resamples"], ctx["seed"])
-    return {**interval_cells(name, boot, ctx), f"{name}_n": len(kept)}
+    columns, clusters = [[value(e, numerator), value(e, denominator)] for e in kept], [cluster_of(e) for e in kept]
+    if denominator in PROPORTIONS and numerator not in PROPORTIONS:
+        level = 1 - ctx["alpha"]
+        boot = cluster_bootstrap(columns, clusters, ratio, ctx["resamples"], ctx["seed"], level)
+        if boot["estimate"] is not None and boot["resamples_used"] < ctx["resamples"]:
+            values = resampled_values(columns, clusters, ratio, ctx["resamples"], ctx["seed"])
+            boot = {**boot, **dict(zip(("low", "high"), limits_over_every_resample(values, level)))}
+    else:
+        boot = cluster_bootstrap(columns, clusters, ratio, ctx["resamples"], ctx["seed"])
+    cells = {**interval_cells(name, boot, ctx), f"{name}_n": len(kept)}
+    return {**cells, f"{name}_resamples": boot["resamples_used"]} if with_resamples else cells
+
+
+def limits_over_every_resample(values, level):
+    """(low, high), the percentile interval at level of the bootstrap values by the linear rule of numpy's percentile, which
+    cluster_bootstrap applies, taken over every resample with a value that is no number counted above every value: a limit whose
+    position reaches such a value is None."""
+    finite = sorted(float(v) for v in values if math.isfinite(v))
+    tail = (1 - level) / 2
+    limits = []
+    for share in (tail, 1 - tail):
+        position = share * (len(values) - 1)
+        if position > len(finite) - 1:
+            limits.append(None)
+            continue
+        below = int(position)
+        above = min(below + 1, len(finite) - 1)
+        limits.append(finite[below] + (finite[above] - finite[below]) * (position - below))
+    return tuple(limits)
 
 
 def spread(episodes, metric):

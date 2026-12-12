@@ -359,7 +359,7 @@ def test_a_turn_of_standing_steps_alone_takes_one_step_and_the_next_request_name
     assert {"answered", "calls", "retired_notes", "reply_schema"} <= set(plans["board"])
     assert ["profile", {}] in plans["board"]["answered"] and ["fix_history", {}] in plans["board"]["answered"]
     assert plans["board"]["reply_schema"]["carried"] is False and plans["board"]["reply_schema"]["bound"] == 0
-    assert row["standing_steps"] == 2
+    assert row["saved_steps"] == 2
 
 
 def test_a_cut_plan_whose_steps_before_the_cut_stand_names_both_sections_the_steps_that_did_not_run_first(tmp_path):
@@ -685,4 +685,4 @@ def test_the_column_of_standing_steps_is_empty_for_every_agent_but_the_causal_on
     from CausalDiagnosis.experiments.episode_runners.run_folder_layout import COLUMNS, read_rows
     run_episodes.main(["--config", "static", "--agent", "oracle", "--seeds", "1", "--out", str(tmp_path / "run")])
     rows = read_rows(next(p for p in (tmp_path / "run").iterdir() if p.is_dir()))
-    assert "standing_steps" in COLUMNS and rows and all(row["standing_steps"] == "" for row in rows)
+    assert "saved_steps" in COLUMNS and rows and all(row["saved_steps"] == "" for row in rows)

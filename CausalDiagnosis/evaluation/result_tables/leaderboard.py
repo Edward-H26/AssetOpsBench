@@ -31,7 +31,6 @@ import csv
 import re
 import sys
 import time
-from datetime import date
 from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
@@ -56,8 +55,9 @@ ABLATIONS = (  # identifier, family and short name of the supporting ablations o
     ("Sc3", "Scoring", "the static answering"),
     ("En4", "Environment", "the verifier scope"), ("En5", "Environment", "the abstention rule"), ("En6", "Environment", "the price table"),
     ("En7", "Environment", "the guidance level"), ("En9", "Environment", "the ranking model"),
-    ("L1", "Environment", "the misdiagnosis price of layer 1"), ("L2", "Environment", "the thinking time of layer 2"), ("L3", "Environment", "the action durations of layer 3"),
-    ("L5", "Environment", "the deterioration and failure of layer 5"),
+    ("L1", "Environment", "the misdiagnosis price of layer 1"), ("L2", "Environment", "the thinking time of layer 2"),
+    ("L3", "Environment", "the action durations of layer 3"),
+    ("L4r", "Environment", "the revision after repair of layer 4"), ("L5", "Environment", "the deterioration and failure of layer 5"),
     ("Ag1", "Agent", "the candidate troubleshooting plans"), ("Ag2", "Agent", "the number of candidate troubleshooting plans"),
     ("Ag3", "Agent", "the plan length"), ("Ag7", "Agent", "the read the board advises"),
     ("Ag9", "Agent", "the schedule of candidate plans"), ("Ag10", "Agent", "the structured output of the replies"),
@@ -74,7 +74,9 @@ SWITCHES = {
     "seq": ("Ag9", "the schedule of candidate plans off, every read step alone with its own ranking"),
     "noschema": ("Ag10", "structured output off, the planning and the orientation replies decoded without the JSON schema of their form, as the two reimplemented designs decode"),
 }
-REFERENCES = ("oracle", "do_nothing", "greedy", "random", "declare", "scripted", "mcp_follower")  # labels without a model, of which the page shows ANCHORS
+# the labels without a model, the policies of the table POLICIES and the scripted wiring check, of which the page shows ANCHORS;
+# every use is a membership test
+REFERENCES = (*aggregate.POLICY_TABLE_LABELS, "scripted")
 ANCHORS = ("oracle", "declare")  # the best of the five reference policies and the most a constant declaration can earn, under the main table and on no other line
 STATIC_AGENT = ("Sc3", "one model call over the question, without the gym")
 FACTORS = {  # setting of RUNS.csv and the ablation that varies it, its level in a row being that of the row's preset
@@ -517,7 +519,7 @@ def page(runs, since, running, left_out=(), chosen_starts=()):
            "- Scoring: the verifier of the environment on the outcome in the hidden state, and the AssetOpsBench judge on the closing summary as a "
            f"second scorer (judge models: {', '.join(judges) or 'none yet'})",
            f"- Runs counted: {cutoffs}, by the start time of the run",
-           f"- Written on {date.today().isoformat()} from {sum(len(run['run'].split()) for _, run in placed)} counted run folders",
+           f"- Written from {sum(len(run['run'].split()) for _, run in placed)} counted run folders",
            *(f"- Left out of every table: `{folder}`, {reason}" for folder, reason in left_out),
            *([f"- Left out of every table: {pooling_rules.chosen_starts_line(chosen_starts, quote='`')}"] if chosen_starts else []), "",
            "Pass is the verifier's pass with its 95 percent interval from a bootstrap that resamples start combinations, which on the lines of En4 also needs the read gate of the verifier scope all. The judge success rate is the share of episodes the judge "

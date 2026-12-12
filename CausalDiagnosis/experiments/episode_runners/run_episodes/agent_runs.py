@@ -124,7 +124,7 @@ def record_causal(ep_dir, result, calls):
         "surprises": len(result.surprises) if result is not None else "",
         "revisions": result.revisions if result is not None else "",
         "fallbacks": result.fallbacks if result is not None else "",
-        "standing_steps": sum(1 for plan in result.plans for step in plan["steps"] if (step.get("observed") or {}).get("stands")) if result is not None else "",
+        "saved_steps": sum(1 for plan in result.plans for step in plan["steps"] if (step.get("observed") or {}).get("stands")) if result is not None else "",
         "first_plan_mode": (result.mode_of_first_plan or "") if result is not None else "",
         "causal_calls": diagnostics_calls((r["server"], r.get("tool")) for r in trajectory),
     }

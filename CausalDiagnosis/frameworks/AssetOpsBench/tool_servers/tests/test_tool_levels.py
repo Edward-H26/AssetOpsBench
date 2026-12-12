@@ -13,6 +13,7 @@ from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.recorded_history_env 
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment import tool_contract as contract
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import aob_tool_contract as layer_contract
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.aob_tool_contract import AOB_SERVERS, COVERS, TASK_SERVER
+from CausalDiagnosis.experiments.cluster_runs import grid_files
 from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import SURFACES as SERVER_SETS, contract_tools, registered_servers
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.metering_layer import DEFINITIONS_ONLY
 from CausalDiagnosis.mcp_servers.Environment_Actions_MCP.main import build_server
@@ -40,7 +41,11 @@ def expected_task_tools(config):
 
 
 def test_the_grid_files_name_presets():
-    assert len(GRIDS) == 5 and len(PRESETS) == 19
+    """The grid files and their presets are those that grid_job_lists writes, so the tests below read every preset that a grid
+    plays, with no count typed here."""
+    written = grid_files.files()
+    assert [g.name for g in GRIDS] == sorted(written) and PRESETS
+    assert PRESETS == sorted({m for text in written.values() for m in re.findall(r"--config (\S+)", text)})
 
 
 @pytest.mark.parametrize("preset", PRESETS)

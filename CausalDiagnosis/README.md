@@ -16,6 +16,7 @@ The dataset folder describes an asset as data, the environment turns that descri
 Training (`training/`) and the episode viewer (`episode_viewer/`) read the same episodes and runs.
 Another benchmark connects through `frameworks/`: it declares what it brings (agents, tool servers, a judge, scenario sets, commands), and the code of this fork finds it by name without importing it.
 AssetOpsBench itself is connected that way, and on the rows of the paper's tables a model agent calls AssetOpsBench's own iot, fmsr and wo servers behind the metering layer of CausalDiagnosis.
+On the rows with a clock the receipt line that ends every answer of those servers lists the open work orders under `open_work_orders`, and the reply of an accepted `generate_work_order` is the stored order with `operation_status` and `expected_close_t` ([docs/designs/waits-and-notices.md](docs/designs/waits-and-notices.md), section 4.14).
 
 | Folder | What lives there |
 | --- | --- |
@@ -113,6 +114,7 @@ The table only starts the program, so `python -m CausalDiagnosis.<folder>.<modul
 | evaluation | `leaderboard` | the leaderboard page |
 | evaluation | `difficulty-table` | the difficulty table of the datasheet |
 | evaluation | `datasheet-statistics` | the counts and statistics of docs/dataset.md |
+| evaluation | `knowledge-correlations` | the measured association of every component with every channel of an asset, from its recordings |
 | evaluation | `publish-runs` | copy the readable part of the runs the tables read into one folder |
 | training | `rejection-sampling-examples` | select the good episodes and write the fine-tuning examples |
 | training | `train-lora` | LoRA fine-tuning of the agent model |
@@ -125,6 +127,7 @@ The table only starts the program, so `python -m CausalDiagnosis.<folder>.<modul
 | examples | `run-one-episode` | play one episode of the oracle and of the do-nothing policy, no model needed |
 | utils | `paths` | print a location of the repository by its name |
 | performance | `profile-table` | the stage profile of the episodes of run folders, per episode, cell and job |
+| performance | `request-times` | write the engine's times of every request of run folders into each of them, joined to the engine's export |
 | performance | `tracking-export` | send finished run folders and training folders to Weights and Biases, after a dry run that prints it all |
 | assetopsbench | `episode-judge` | The second scorer of an episode: the AssetOpsBench judge on the trajectory and the closing answer of the runner (CausalDiagnosis/docs/experiments.md). usage, from the fork root: python -m CausalDiagnosis.frameworks.AssetOpsBench.LLM_Judges.episode_judge --model MODEL [--base-url URL] [--protocol single|paper] [--agent-model ID] EPISODE_DIR [EPISODE_DIR ...] The judge is the rubric scorer of src/evaluation/scorers/llm_judge.py, run through the fork's own Evaluator rather than a copy, on the input of the judge of AssetOpsBench: the scenario's question is the episode's task text, its characteristic answer is composed from the hidden oracle, the trajectory is trajectory.json, the list of the tool calls that the runner of the agent keeps, one shape for every agent, and the final response is the closing answer of the runner, answer.txt (the registered judge.record) |
 | assetopsbench | `judge-finished-runs` | The AssetOpsBench judge over the episodes of finished runs whose judge did not answer, with scores.csv refreshed. A run's judge column stays empty when the judge could not run at all while the episode ended (run_episodes.run_judge records the failure instead of failing the episode), or when the run started without the in-run judge, and it reads False when every call of the judge failed, as when the endpoint was down, since a failed call counts as false (judge.summary_of) |
@@ -134,6 +137,7 @@ The table only starts the program, so `python -m CausalDiagnosis.<folder>.<modul
 | assetopsbench | `score-runs` | Score AssetOpsBench reproduction runs two ways (CausalDiagnosis/frameworks/AssetOpsBench/reproduction/README.md): the paper's rubric judge through the fork's Evaluator under two protocols, and the efficiency counts the driver recorded. usage, from the fork root with the fork's virtual environment first on PATH: python -m CausalDiagnosis.frameworks.AssetOpsBench.reproduction.score_runs RUN_DIR [RUN_DIR ...] [--scenarios FILE] [--judge-model NAME --judge-base-url URL] [--judge-protocols paper single] [--workers 4] [--rejudge-failed] Judge |
 | assetopsbench | `fetch-public-servers-and-data` | Layer B of the AssetOpsBench reproduction (CausalDiagnosis/frameworks/AssetOpsBench/reproduction/README.md): the paper-era ports over the servers and the data of IBM's public branches |
 | assetopsbench | `acceptance-check` | The acceptance check of the two paper-era ports on AssetOpsBench's own scenarios: the Agent-As-Tool port (agent_as_tool_paper) and the Plan-Execute port (plan_execute_paper). usage, from the fork root with the fork's virtual environment first on PATH, after score_runs.py judged the runs: python -m CausalDiagnosis.frameworks.AssetOpsBench.reproduction.acceptance_check RUN_DIR [RUN_DIR ...] [--port agent_as_tool_paper|plan_execute_paper] [--out DIR] A port is checked against the paper's values of its own design on runs that played it on the paper's scenarios, granite-3-3-8b-instruct on SGLang with the paper's decoding |
+| industryasseteqa | `qa` | Commands for downloading inputs, inspecting questions and checking answers. |
 
 ## Adding to it
 
@@ -149,7 +153,7 @@ The table only starts the program, so `python -m CausalDiagnosis.<folder>.<modul
 ## Tests
 
 ```bash
-python -m pytest src CausalDiagnosis benchmarks -q -p no:cacheprovider
+python -m pytest src CausalDiagnosis benchmarks scripts/tests -q -p no:cacheprovider
 ```
 
-These are the roots that the suite job of the cluster collects. The tests need the data file of hyd_1.
+The first three are the roots that the suite job of the cluster collects, and scripts/tests holds the tests of the commit hook scripts/check_env_templates.py. The tests need the data file of hyd_1.

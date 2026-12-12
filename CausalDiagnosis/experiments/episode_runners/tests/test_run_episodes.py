@@ -995,7 +995,7 @@ def test_a_model_agent_on_a_row_preset_plays_assetopsbench_servers_unless_asked_
     assert set(ROW_PRESETS) == {"base", "priced", "real_time", "advanced_real_time", "repair_rules", "deterioration", "deterioration_thinking_off",
                                 "deterioration_thinking_price_double", "deterioration_thinking_price_half",
                                 "deterioration_durations_off", "deterioration_mode_none", "deterioration_failure_off",
-                                "deterioration_misdiagnosis_budget", "scheduled",
+                                "deterioration_misdiagnosis_budget", "scheduled", "deterioration_revise_after_repair",
                                 "healthy_control", "real_time_token_clock", "advanced_real_time_token_clock", "repair_rules_token_clock",
                                 "deterioration_token_clock"}
     for agent in ("plan_execute", "agent_as_tool", "causal"):
@@ -1502,7 +1502,7 @@ def test_the_static_line_on_the_assetopsbench_rows_reads_their_first_cycle_and_d
 
 
 def test_a_registered_run_holds_the_tables_for_itself_and_the_servers_it_starts(monkeypatch):
-    """A run whose start check gives no reason sets CD_TABLES_READ_ONLY=1, which every server process it starts inherits, and a
+    """A run whose start check gives no reason sets CAUSALDIAGNOSIS_TABLES_READ_ONLY=1, which every server process it starts inherits, and a
     run with a reason leaves it unset."""
     import os
 

@@ -162,6 +162,41 @@ def test_a_role_or_a_row_key_that_does_not_fit_is_refused_by_name(change, words)
     assert any(words in p for p in layer_contract.row_problems(copy.deepcopy(data)))
 
 
+# the three rows that do not fit, each planted into one entry of a copy of the contract file, with the words of its refusal
+BAD_ROWS = [
+    ("iot", "history", {"bogus": 1}, "iot.history states bogus, which is neither a key of a tool entry nor a row key"),
+    ("iot", "history", {"role": "watch"}, "iot.history states the role 'watch'"),
+    ("wo", "generate_work_order", {"write": "verdict"}, "wo.generate_work_order states the write class 'verdict'"),
+]
+
+
+@pytest.mark.parametrize("server, tool, change, words", BAD_ROWS, ids=[next(iter(change)) for _s, _t, change, _w in BAD_ROWS])
+def test_a_contract_file_with_a_row_that_does_not_fit_is_refused_by_name_when_it_is_loaded(tmp_path, monkeypatch, server, tool, change,
+                                                                                            words):
+    """The load itself refuses the file, through the path that every reader of the contract takes; the cache of the load is
+    cleared before and after, so the rest of the session reads the file itself."""
+    import json
+    import re
+
+    def load(planted=None):
+        data = json.loads(layer_contract.CONTRACT_PATH.read_text(encoding="utf-8"))
+        if planted is not None:
+            data["tools"][server][tool].update(planted)
+        path = tmp_path / ("planted.json" if planted is not None else "unchanged.json")
+        path.write_text(json.dumps(data), encoding="utf-8")
+        monkeypatch.setattr(layer_contract, "CONTRACT_PATH", path)
+        layer_contract.load_contract.cache_clear()
+        return layer_contract.load_contract()
+
+    layer_contract.load_contract.cache_clear()
+    try:
+        assert tool in load()["tools"][server]  # control: the file as it stands loads
+        with pytest.raises(ValueError, match=re.escape(words)):
+            load(change)
+    finally:
+        layer_contract.load_contract.cache_clear()
+
+
 @pytest.mark.parametrize("change, words", [
     (lambda d: d["tools"]["task"]["finish"].pop("level"), "task.finish states the level None"),
     (lambda d: d["tools"]["task"]["finish"].update(level="sometimes"), "task.finish states the level 'sometimes'"),

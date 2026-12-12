@@ -225,11 +225,13 @@ def test_only_asset_model_reads_the_tables_of_an_asset():
     """Every module of the package and of its subpackages but asset_view imports from the rig packages at most the generic arithmetic of the
     classifiers, the environment's rules of the cost unit of a row and of a row without a clock, the key of the stopped rate, the
     key of a combination in the label table, and the public constant of
-    the reward for a correct declaration with the format of the released evidence and the events that commit an episode, so
+    the reward for a correct declaration with the format of the released evidence and the events that commit an episode, and the
+    key of a released tool row that accepts one revision, so
     the asset layer replaces one file."""
     allowed = {"CausalDiagnosis.environment.reference_policies.tier_classifiers": {"ALPHA_GRID", "dm_log_likelihood", "lda_fit", "lda_predict", "scatter"},
                "CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config": {"STOPPED", "cost_unit", "has_clock"},
                "CausalDiagnosis.environment.Causal_Diagnosis_Environment.start_state_seeds": {"combo_key"},
+               "CausalDiagnosis.environment.Causal_Diagnosis_Environment.tool_contract": {"REVISION_KEY"},
                "CausalDiagnosis.environment.Causal_Diagnosis_Environment.verifier": {"ABSTENTION_CREDIT", "COMMIT_EVENTS", "RELEASED_FORMAT"}}
     for path in sorted(p for p in PACKAGE.rglob("*.py") if "tests" not in p.relative_to(PACKAGE).parts):
         if path.name == "asset_view.py":

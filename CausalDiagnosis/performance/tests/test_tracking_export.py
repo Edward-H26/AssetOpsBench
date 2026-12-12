@@ -1034,7 +1034,7 @@ def made_up_jobs_folder(root, settings=True):
     if settings:
         (jobs / "env.sh").write_text(
             f"ROOT={root}/root\nUV_BIN={root}/made_up_uv\nWANDB_BASE_URL=https://api.made-up.invalid\nWANDB_ENTITY=made-up-team\n"
-            "WANDB_PROJECT=made-up-record-project\nWANDB_PROJECT_DEVELOPMENT=made-up-development-project\nCD_FUNCTIONS=1\n"  # pragma: allowlist secret
+            "WANDB_PROJECT=made-up-record-project\nWANDB_PROJECT_DEVELOPMENT=made-up-development-project\nCAUSALDIAGNOSIS_FUNCTIONS=1\n"  # pragma: allowlist secret
             f"fork_python() {{ PATH={bin_folder}:$PATH; }}\n", encoding="utf-8")
     return jobs / "4_after_run" / CLUSTER_SCRIPT.name
 

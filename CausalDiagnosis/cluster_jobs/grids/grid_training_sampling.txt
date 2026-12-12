@@ -1,209 +1,365 @@
 # The sampling runs of the fine tuning of the training table, written by
 # CausalDiagnosis/experiments/cluster_runs/grid_job_lists.py and never by hand, from training_variants.py and
-# CausalDiagnosis/configs/training/hyd_1/rft.json: 102 run lines, one run each, played with GRID_STARTS=training and
+# CausalDiagnosis/configs/training/hyd_1/rft.json: 180 run lines, one run each, played with GRID_STARTS=training and
 # without a judge, since the filter is the verifier's pass. A run plays the training start states of the model of its
 # fold once.
-# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 1 of 17
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 1 of 30
 --config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 1 --training-sample 1
-# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 2 of 17
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 2 of 30
 --config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 1 --training-sample 2
-# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 3 of 17
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 3 of 30
 --config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 1 --training-sample 3
-# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 4 of 17
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 4 of 30
 --config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 1 --training-sample 4
-# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 5 of 17
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 5 of 30
 --config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 1 --training-sample 5
-# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 6 of 17
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 6 of 30
 --config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 1 --training-sample 6
-# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 7 of 17
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 7 of 30
 --config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 1 --training-sample 7
-# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 8 of 17
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 8 of 30
 --config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 1 --training-sample 8
-# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 9 of 17
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 9 of 30
 --config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 1 --training-sample 9
-# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 10 of 17
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 10 of 30
 --config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 1 --training-sample 10
-# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 11 of 17
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 11 of 30
 --config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 1 --training-sample 11
-# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 12 of 17
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 12 of 30
 --config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 1 --training-sample 12
-# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 13 of 17
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 13 of 30
 --config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 1 --training-sample 13
-# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 14 of 17
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 14 of 30
 --config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 1 --training-sample 14
-# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 15 of 17
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 15 of 30
 --config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 1 --training-sample 15
-# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 16 of 17
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 16 of 30
 --config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 1 --training-sample 16
-# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 17 of 17
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 17 of 30
 --config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 1 --training-sample 17
-# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 1 of 17
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 18 of 30
+--config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 1 --training-sample 18
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 19 of 30
+--config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 1 --training-sample 19
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 20 of 30
+--config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 1 --training-sample 20
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 21 of 30
+--config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 1 --training-sample 21
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 22 of 30
+--config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 1 --training-sample 22
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 23 of 30
+--config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 1 --training-sample 23
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 24 of 30
+--config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 1 --training-sample 24
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 25 of 30
+--config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 1 --training-sample 25
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 26 of 30
+--config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 1 --training-sample 26
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 27 of 30
+--config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 1 --training-sample 27
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 28 of 30
+--config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 1 --training-sample 28
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 29 of 30
+--config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 1 --training-sample 29
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 1, sample 30 of 30
+--config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 1 --training-sample 30
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 1 of 30
 --config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 2 --training-sample 1
-# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 2 of 17
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 2 of 30
 --config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 2 --training-sample 2
-# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 3 of 17
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 3 of 30
 --config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 2 --training-sample 3
-# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 4 of 17
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 4 of 30
 --config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 2 --training-sample 4
-# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 5 of 17
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 5 of 30
 --config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 2 --training-sample 5
-# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 6 of 17
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 6 of 30
 --config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 2 --training-sample 6
-# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 7 of 17
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 7 of 30
 --config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 2 --training-sample 7
-# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 8 of 17
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 8 of 30
 --config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 2 --training-sample 8
-# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 9 of 17
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 9 of 30
 --config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 2 --training-sample 9
-# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 10 of 17
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 10 of 30
 --config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 2 --training-sample 10
-# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 11 of 17
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 11 of 30
 --config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 2 --training-sample 11
-# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 12 of 17
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 12 of 30
 --config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 2 --training-sample 12
-# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 13 of 17
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 13 of 30
 --config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 2 --training-sample 13
-# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 14 of 17
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 14 of 30
 --config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 2 --training-sample 14
-# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 15 of 17
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 15 of 30
 --config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 2 --training-sample 15
-# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 16 of 17
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 16 of 30
 --config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 2 --training-sample 16
-# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 17 of 17
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 17 of 30
 --config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 2 --training-sample 17
-# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 1 of 17
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 18 of 30
+--config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 2 --training-sample 18
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 19 of 30
+--config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 2 --training-sample 19
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 20 of 30
+--config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 2 --training-sample 20
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 21 of 30
+--config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 2 --training-sample 21
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 22 of 30
+--config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 2 --training-sample 22
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 23 of 30
+--config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 2 --training-sample 23
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 24 of 30
+--config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 2 --training-sample 24
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 25 of 30
+--config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 2 --training-sample 25
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 26 of 30
+--config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 2 --training-sample 26
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 27 of 30
+--config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 2 --training-sample 27
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 28 of 30
+--config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 2 --training-sample 28
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 29 of 30
+--config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 2 --training-sample 29
+# training table, sampling, Plan-and-Execute + CausalDiagnosis MCP, fold 2, sample 30 of 30
+--config deterioration --servers aob --store couchdb --agent plan_execute --training-fold 2 --training-sample 30
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 1 of 30
 --config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 1 --training-sample 1
-# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 2 of 17
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 2 of 30
 --config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 1 --training-sample 2
-# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 3 of 17
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 3 of 30
 --config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 1 --training-sample 3
-# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 4 of 17
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 4 of 30
 --config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 1 --training-sample 4
-# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 5 of 17
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 5 of 30
 --config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 1 --training-sample 5
-# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 6 of 17
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 6 of 30
 --config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 1 --training-sample 6
-# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 7 of 17
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 7 of 30
 --config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 1 --training-sample 7
-# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 8 of 17
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 8 of 30
 --config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 1 --training-sample 8
-# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 9 of 17
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 9 of 30
 --config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 1 --training-sample 9
-# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 10 of 17
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 10 of 30
 --config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 1 --training-sample 10
-# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 11 of 17
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 11 of 30
 --config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 1 --training-sample 11
-# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 12 of 17
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 12 of 30
 --config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 1 --training-sample 12
-# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 13 of 17
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 13 of 30
 --config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 1 --training-sample 13
-# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 14 of 17
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 14 of 30
 --config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 1 --training-sample 14
-# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 15 of 17
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 15 of 30
 --config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 1 --training-sample 15
-# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 16 of 17
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 16 of 30
 --config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 1 --training-sample 16
-# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 17 of 17
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 17 of 30
 --config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 1 --training-sample 17
-# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 1 of 17
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 18 of 30
+--config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 1 --training-sample 18
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 19 of 30
+--config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 1 --training-sample 19
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 20 of 30
+--config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 1 --training-sample 20
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 21 of 30
+--config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 1 --training-sample 21
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 22 of 30
+--config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 1 --training-sample 22
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 23 of 30
+--config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 1 --training-sample 23
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 24 of 30
+--config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 1 --training-sample 24
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 25 of 30
+--config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 1 --training-sample 25
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 26 of 30
+--config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 1 --training-sample 26
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 27 of 30
+--config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 1 --training-sample 27
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 28 of 30
+--config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 1 --training-sample 28
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 29 of 30
+--config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 1 --training-sample 29
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 1, sample 30 of 30
+--config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 1 --training-sample 30
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 1 of 30
 --config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 2 --training-sample 1
-# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 2 of 17
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 2 of 30
 --config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 2 --training-sample 2
-# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 3 of 17
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 3 of 30
 --config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 2 --training-sample 3
-# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 4 of 17
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 4 of 30
 --config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 2 --training-sample 4
-# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 5 of 17
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 5 of 30
 --config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 2 --training-sample 5
-# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 6 of 17
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 6 of 30
 --config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 2 --training-sample 6
-# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 7 of 17
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 7 of 30
 --config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 2 --training-sample 7
-# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 8 of 17
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 8 of 30
 --config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 2 --training-sample 8
-# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 9 of 17
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 9 of 30
 --config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 2 --training-sample 9
-# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 10 of 17
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 10 of 30
 --config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 2 --training-sample 10
-# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 11 of 17
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 11 of 30
 --config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 2 --training-sample 11
-# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 12 of 17
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 12 of 30
 --config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 2 --training-sample 12
-# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 13 of 17
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 13 of 30
 --config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 2 --training-sample 13
-# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 14 of 17
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 14 of 30
 --config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 2 --training-sample 14
-# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 15 of 17
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 15 of 30
 --config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 2 --training-sample 15
-# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 16 of 17
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 16 of 30
 --config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 2 --training-sample 16
-# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 17 of 17
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 17 of 30
 --config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 2 --training-sample 17
-# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 1 of 17
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 18 of 30
+--config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 2 --training-sample 18
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 19 of 30
+--config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 2 --training-sample 19
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 20 of 30
+--config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 2 --training-sample 20
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 21 of 30
+--config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 2 --training-sample 21
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 22 of 30
+--config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 2 --training-sample 22
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 23 of 30
+--config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 2 --training-sample 23
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 24 of 30
+--config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 2 --training-sample 24
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 25 of 30
+--config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 2 --training-sample 25
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 26 of 30
+--config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 2 --training-sample 26
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 27 of 30
+--config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 2 --training-sample 27
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 28 of 30
+--config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 2 --training-sample 28
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 29 of 30
+--config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 2 --training-sample 29
+# training table, sampling, Agents-as-Tools + CausalDiagnosis MCP, fold 2, sample 30 of 30
+--config deterioration --servers aob --store couchdb --agent agent_as_tool --training-fold 2 --training-sample 30
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 1 of 30
 --config deterioration --servers aob --store couchdb --agent causal --training-fold 1 --training-sample 1
-# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 2 of 17
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 2 of 30
 --config deterioration --servers aob --store couchdb --agent causal --training-fold 1 --training-sample 2
-# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 3 of 17
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 3 of 30
 --config deterioration --servers aob --store couchdb --agent causal --training-fold 1 --training-sample 3
-# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 4 of 17
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 4 of 30
 --config deterioration --servers aob --store couchdb --agent causal --training-fold 1 --training-sample 4
-# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 5 of 17
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 5 of 30
 --config deterioration --servers aob --store couchdb --agent causal --training-fold 1 --training-sample 5
-# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 6 of 17
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 6 of 30
 --config deterioration --servers aob --store couchdb --agent causal --training-fold 1 --training-sample 6
-# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 7 of 17
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 7 of 30
 --config deterioration --servers aob --store couchdb --agent causal --training-fold 1 --training-sample 7
-# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 8 of 17
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 8 of 30
 --config deterioration --servers aob --store couchdb --agent causal --training-fold 1 --training-sample 8
-# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 9 of 17
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 9 of 30
 --config deterioration --servers aob --store couchdb --agent causal --training-fold 1 --training-sample 9
-# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 10 of 17
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 10 of 30
 --config deterioration --servers aob --store couchdb --agent causal --training-fold 1 --training-sample 10
-# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 11 of 17
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 11 of 30
 --config deterioration --servers aob --store couchdb --agent causal --training-fold 1 --training-sample 11
-# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 12 of 17
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 12 of 30
 --config deterioration --servers aob --store couchdb --agent causal --training-fold 1 --training-sample 12
-# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 13 of 17
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 13 of 30
 --config deterioration --servers aob --store couchdb --agent causal --training-fold 1 --training-sample 13
-# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 14 of 17
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 14 of 30
 --config deterioration --servers aob --store couchdb --agent causal --training-fold 1 --training-sample 14
-# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 15 of 17
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 15 of 30
 --config deterioration --servers aob --store couchdb --agent causal --training-fold 1 --training-sample 15
-# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 16 of 17
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 16 of 30
 --config deterioration --servers aob --store couchdb --agent causal --training-fold 1 --training-sample 16
-# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 17 of 17
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 17 of 30
 --config deterioration --servers aob --store couchdb --agent causal --training-fold 1 --training-sample 17
-# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 1 of 17
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 18 of 30
+--config deterioration --servers aob --store couchdb --agent causal --training-fold 1 --training-sample 18
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 19 of 30
+--config deterioration --servers aob --store couchdb --agent causal --training-fold 1 --training-sample 19
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 20 of 30
+--config deterioration --servers aob --store couchdb --agent causal --training-fold 1 --training-sample 20
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 21 of 30
+--config deterioration --servers aob --store couchdb --agent causal --training-fold 1 --training-sample 21
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 22 of 30
+--config deterioration --servers aob --store couchdb --agent causal --training-fold 1 --training-sample 22
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 23 of 30
+--config deterioration --servers aob --store couchdb --agent causal --training-fold 1 --training-sample 23
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 24 of 30
+--config deterioration --servers aob --store couchdb --agent causal --training-fold 1 --training-sample 24
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 25 of 30
+--config deterioration --servers aob --store couchdb --agent causal --training-fold 1 --training-sample 25
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 26 of 30
+--config deterioration --servers aob --store couchdb --agent causal --training-fold 1 --training-sample 26
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 27 of 30
+--config deterioration --servers aob --store couchdb --agent causal --training-fold 1 --training-sample 27
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 28 of 30
+--config deterioration --servers aob --store couchdb --agent causal --training-fold 1 --training-sample 28
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 29 of 30
+--config deterioration --servers aob --store couchdb --agent causal --training-fold 1 --training-sample 29
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 1, sample 30 of 30
+--config deterioration --servers aob --store couchdb --agent causal --training-fold 1 --training-sample 30
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 1 of 30
 --config deterioration --servers aob --store couchdb --agent causal --training-fold 2 --training-sample 1
-# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 2 of 17
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 2 of 30
 --config deterioration --servers aob --store couchdb --agent causal --training-fold 2 --training-sample 2
-# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 3 of 17
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 3 of 30
 --config deterioration --servers aob --store couchdb --agent causal --training-fold 2 --training-sample 3
-# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 4 of 17
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 4 of 30
 --config deterioration --servers aob --store couchdb --agent causal --training-fold 2 --training-sample 4
-# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 5 of 17
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 5 of 30
 --config deterioration --servers aob --store couchdb --agent causal --training-fold 2 --training-sample 5
-# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 6 of 17
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 6 of 30
 --config deterioration --servers aob --store couchdb --agent causal --training-fold 2 --training-sample 6
-# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 7 of 17
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 7 of 30
 --config deterioration --servers aob --store couchdb --agent causal --training-fold 2 --training-sample 7
-# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 8 of 17
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 8 of 30
 --config deterioration --servers aob --store couchdb --agent causal --training-fold 2 --training-sample 8
-# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 9 of 17
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 9 of 30
 --config deterioration --servers aob --store couchdb --agent causal --training-fold 2 --training-sample 9
-# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 10 of 17
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 10 of 30
 --config deterioration --servers aob --store couchdb --agent causal --training-fold 2 --training-sample 10
-# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 11 of 17
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 11 of 30
 --config deterioration --servers aob --store couchdb --agent causal --training-fold 2 --training-sample 11
-# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 12 of 17
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 12 of 30
 --config deterioration --servers aob --store couchdb --agent causal --training-fold 2 --training-sample 12
-# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 13 of 17
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 13 of 30
 --config deterioration --servers aob --store couchdb --agent causal --training-fold 2 --training-sample 13
-# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 14 of 17
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 14 of 30
 --config deterioration --servers aob --store couchdb --agent causal --training-fold 2 --training-sample 14
-# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 15 of 17
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 15 of 30
 --config deterioration --servers aob --store couchdb --agent causal --training-fold 2 --training-sample 15
-# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 16 of 17
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 16 of 30
 --config deterioration --servers aob --store couchdb --agent causal --training-fold 2 --training-sample 16
-# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 17 of 17
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 17 of 30
 --config deterioration --servers aob --store couchdb --agent causal --training-fold 2 --training-sample 17
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 18 of 30
+--config deterioration --servers aob --store couchdb --agent causal --training-fold 2 --training-sample 18
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 19 of 30
+--config deterioration --servers aob --store couchdb --agent causal --training-fold 2 --training-sample 19
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 20 of 30
+--config deterioration --servers aob --store couchdb --agent causal --training-fold 2 --training-sample 20
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 21 of 30
+--config deterioration --servers aob --store couchdb --agent causal --training-fold 2 --training-sample 21
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 22 of 30
+--config deterioration --servers aob --store couchdb --agent causal --training-fold 2 --training-sample 22
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 23 of 30
+--config deterioration --servers aob --store couchdb --agent causal --training-fold 2 --training-sample 23
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 24 of 30
+--config deterioration --servers aob --store couchdb --agent causal --training-fold 2 --training-sample 24
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 25 of 30
+--config deterioration --servers aob --store couchdb --agent causal --training-fold 2 --training-sample 25
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 26 of 30
+--config deterioration --servers aob --store couchdb --agent causal --training-fold 2 --training-sample 26
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 27 of 30
+--config deterioration --servers aob --store couchdb --agent causal --training-fold 2 --training-sample 27
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 28 of 30
+--config deterioration --servers aob --store couchdb --agent causal --training-fold 2 --training-sample 28
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 29 of 30
+--config deterioration --servers aob --store couchdb --agent causal --training-fold 2 --training-sample 29
+# training table, sampling, CausalDiagnosis agent + CausalDiagnosis MCP, fold 2, sample 30 of 30
+--config deterioration --servers aob --store couchdb --agent causal --training-fold 2 --training-sample 30

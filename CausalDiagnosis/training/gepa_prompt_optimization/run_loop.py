@@ -62,11 +62,13 @@ def main(argv):
     config = drivers.played_config(settings, config, blocks)  # widened to the development starts in a loop of a trial
     check_fold(a.training_fold, config.asset_id, a.training_split)  # the parser takes any integer, so a fold the split does not name stops here
     loop_settings.with_registered_numbers(a, config.asset_id)
+    if config.anchors is not None:  # before the default budget, which counts the seeded start states of the fold
+        raise SystemExit(f"--config {a.config} anchors its scenarios, and the online loop needs the seeded starts of a stream")
+    if a.max_episodes is None:
+        a.max_episodes = loop_settings.registered_budget(a, config, cycles, blocks)
     for name in ("block", "window", "children", "max_episodes"):
         if getattr(a, name) < 1:
             raise SystemExit(f"--{name.replace('_', '-')} must be at least 1")
-    if config.anchors is not None:
-        raise SystemExit(f"--config {a.config} anchors its scenarios, and the online loop needs the seeded starts of a stream")
     stream = loop_settings.loop_stream(a, config, cycles, blocks)
     runner, _judge = drivers.build_runner(settings, config_name, config, price_table, cycles, blocks, facts_path)
     if drivers.is_marker(runner.adapter):

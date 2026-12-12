@@ -142,7 +142,7 @@ def _six_rows(root):
     n faults and one call to the MCP when it has it, and takes 100 and 120 seconds on the two single fault starts and 200 + 10 i on each
     two fault start. Every start submits its diagnosis but the fifth on a row that misses it, which declares insufficient evidence on the
     rows of DECLARING and writes nothing on the others, so the row at position i holds max(3 - i, 0) wrong diagnoses. Success is a pass
-    or a declaration, and the separability labels are those of _grade."""
+    or a declaration, and the separability labels are those of _grade. The random policy plays the same starts (_random_runs)."""
     folders = {}
     for i, row in enumerate(AGENT_ROWS):
         declares = i in DECLARING
@@ -153,6 +153,7 @@ def _six_rows(root):
         _logged(folders[row], [s for s in SEEDS if s != 4 or s <= i])
         if declares:
             _logged(folders[row], [4], "declare_insufficient_evidence")
+    _random_runs(root, (AGENTS_PRESET,))
     return folders
 
 
@@ -160,11 +161,12 @@ def _environment_lines(root):
     """The six rows in the CausalDiagnosis environment, all six big layers on, the five episodes of a row from initial states of one
     test combination, so that pass^k has a combination to count. The row at position i of AGENT_ROWS passes, and so succeeds on, the
     episodes below i, makes 3 + i model calls and costs 100 + 10 i against an oracle cost of 100, with a production loss of 5 i and a time
-    to repair of 3 + i cycles, on every episode. No judge reads these runs."""
+    to repair of 3 + i cycles, on every episode. No judge reads these runs. The random policy plays the same starts (_random_runs)."""
     for i, row in enumerate(AGENT_ROWS):
         _run(root, f"env_{FOLDERS[row]}", [_episode(s, row, TRAINING_PRESET, block=COMBINATIONS[0], n_faulty=N_FAULTY[0], llm_calls=3 + i, cost=100 + 10 * i,
                                                     cost_oracle=100, cost_normalized=1 + i / 10, downtime_total=5 * i, repair_delay=3 + i, success=s < i,
                                                     **{"pass": s < i}) for s in SEEDS], _meta(TRAINING_PRESET))
+    _random_runs(root, (TRAINING_PRESET,))
 
 
 # per row of AGENT_ROWS, whether it passes every start or none and whether it gets every diagnosis right or none, a pass needing the right
@@ -180,9 +182,11 @@ HYPOTHESES_BY_HAND = ((1, "0.875", 1, "0.875"), (0, "1.000", 0, "1.000"), (0, "1
 
 def _all_or_none_rows(root, rows=AGENT_ROWS):
     """The rows on the preset of the agents table as PASSES and TOP1 say, so every paired difference of the hypotheses is the same on every start, and its
-    exact sign flip p value over the five blocks is 1 for a difference of zero and 2 / 32 for any other, the two assignments of one sign."""
+    exact sign flip p value over the five blocks is 1 for a difference of zero and 2 / 32 for any other, the two assignments of one sign.
+    The random policy plays the same starts and passes none, so a baseline that passes none is at floor (_random_runs)."""
     for row in rows:
         _run(root, FOLDERS[row], [_episode(s, row, diagnosis_all_correct=TOP1[row], **{"pass": PASSES[row]}) for s in SEEDS], _meta())
+    _random_runs(root, (AGENTS_PRESET,))
 
 
 LADDER_PASS = {PE_MCP: (0, 1, 0, 1, 0, 1), AAT_MCP: (0, 1, 1, 0, 0, 1), CausalDiagnosis_MCP_ROW: (0, 1, 1, 1, 0, 1)}  # per preset of LADDER, whether the row passes every start or none
@@ -193,13 +197,14 @@ def _rung_runs(root, p, rows, passes_of):
     """The rows on the preset at position p of LADDER, five starts each. The row at position a of rows passes every start or none as
     passes_of says, gets the diagnosis right wherever it passes and the CausalDiagnosis agent on every start, and costs p + 1 + a / 10
     times the oracle. The judge answers true on task completion in all five calls after Base and in none on it, on data retrieval in a
-    of the five calls and on result verification in all of them."""
+    of the five calls and on result verification in all of them. The random policy plays the same starts on the preset (_random_runs)."""
     preset = LADDER[p]
     for a, row in enumerate(rows):
         passes = bool(passes_of[row])
         run = _run(root, f"{preset}_{FOLDERS[row]}", [_episode(s, row, preset, diagnosis_all_correct=passes or row[0] == CausalDiagnosis_ROW[0], cost_normalized=p + 1 + a / 10,
                                                             **{"pass": passes}) for s in SEEDS], _meta(preset))
         _judged(run, {**ALL_TRUE, "task_completion": 5 if p else 0, "data_retrieval_accuracy": a})
+    _random_runs(root, (preset,))
 
 
 def _ladder_runs(root, presets=LADDER):
@@ -218,8 +223,8 @@ def _baseline_runs(root):
 # per big layer of LADDER after Base on the runs of _ladder_runs: the difference of pass of each row of LADDER_ROWS, the pooled difference
 # and its Holm p. Every start pools the same three differences, so the pooled one has no spread either, four layers move it with the
 # exact sign flip p = 2 / 32, which Holm over the five layers raises to 5 x 0.0625 = 0.3125, printed 0.312, and the advanced clock moves it
-# by zero, with p = 1. No row passes on Base or with the repair rules, so the pooled Pass of the layer below the priced layer and below
-# deterioration lies at the floor of Pass and their lines carry the mark of an uninformative test
+# by zero, with p = 1. No row passes on Base or with the repair rules, so the pooled passes of the layer below the priced layer and below
+# deterioration are not separated from those of the random policy, which passes none, and their lines carry the mark of an uninformative test
 FLOOR_MARK = " (layer below at floor)"
 LAYERS_BY_HAND = ((f"+ priced reads and writes{FLOOR_MARK}", 1, 1, 1, 1, "0.312"), ("+ real-time clock", -1, 0, 0, -1 / 3, "0.312"),
                   ("+ advanced real-time clock", 1, -1, 0, 0, "1.000"), ("+ repair rules", -1, 0, -1, -2 / 3, "0.312"),
@@ -227,17 +232,31 @@ LAYERS_BY_HAND = ((f"+ priced reads and writes{FLOOR_MARK}", 1, 1, 1, 1, "0.312"
 REWARD = {"oracle": 10, "greedy": 8, "random": 4, "do_nothing": 0, "declare": 2, "mcp_follower": 6}  # the reward of a policy on Base, one less per big layer added
 
 
-def _policy_runs(root):
-    """The policies of POLICY_TABLE_POLICIES on every preset of LADDER, five starts each and no model, the reference policies over the rig's
+def _policy_run(root, preset, label):
+    """The run of one policy of POLICY_TABLE_POLICIES on a preset of LADDER, five starts and no model, a reference policy over the rig's
     action server and the MCP follower over AssetOpsBench's servers with the CausalDiagnosis MCP: the oracle passes every start and the
-    others none, and a policy earns its REWARD less the position of the preset in LADDER."""
-    reference = {label for label, _ in REFERENCE_POLICIES}
-    for p, preset in enumerate(LADDER):
+    others none, and the policy earns its REWARD less the position of the preset in LADDER. A run already written is kept."""
+    if (root / f"{preset}_{label}").exists():
+        return
+    p, reference = LADDER.index(preset), {name for name, _ in REFERENCE_POLICIES}
+    servers = [RIG_SERVER] if label in reference else list(METERED_SERVERS)
+    _run(root, f"{preset}_{label}", [_row(s, agent=label, model="", config=preset, clock_mode=aggregate.config_clock_mode(preset), diagnostics_server=label not in reference,
+                                         ranking_model=DEFAULT_RANKING_MODEL, block=f"block{s}", n_faulty=N_FAULTY[s], reward=REWARD[label] - p,
+                                         **{"pass": label == "oracle"}) for s in SEEDS], _meta(preset, model="", servers=servers))
+
+
+def _random_runs(root, presets):
+    """The run of the uniform random reference policy on each preset, the one of _policy_runs, which passes no start: the partner of
+    every episode that the floor of a comparison on the preset pairs (family_correction.floor_cells), on the same config and seed."""
+    for preset in presets:
+        _policy_run(root, preset, aggregate.RANDOM_POLICY)
+
+
+def _policy_runs(root):
+    """The policies of POLICY_TABLE_POLICIES on every preset of LADDER, as _policy_run plays them."""
+    for preset in LADDER:
         for label, _ in POLICY_TABLE_POLICIES:
-            servers = [RIG_SERVER] if label in reference else list(METERED_SERVERS)
-            _run(root, f"{preset}_{label}", [_row(s, agent=label, model="", config=preset, clock_mode=aggregate.config_clock_mode(preset), diagnostics_server=label not in reference,
-                                                 ranking_model=DEFAULT_RANKING_MODEL, block=f"block{s}", n_faulty=N_FAULTY[s], reward=REWARD[label] - p,
-                                                 **{"pass": label == "oracle"}) for s in SEEDS], _meta(preset, model="", servers=servers))
+            _policy_run(root, preset, label)
 
 
 VARIANTS = TRAINING_VARIANTS
@@ -299,7 +318,8 @@ def _training_runs(root, rows=TRAINING_ROWS, variants=None):
     the agent as released plays the five starts in one run, which names no variant and no fold in run.json and so reads as
     released, and each trained variant plays them in two runs, the model that holds out a fold playing the starts of that fold,
     each run with the fold its model holds out and the record of RECORDS in run.json where the row, the variant and the fold
-    have one. The judge answers true in every call on every episode, which the training table prints beside the verified outcome."""
+    have one. The judge answers true in every call on every episode, which the training table prints beside the verified outcome. The
+    random policy plays the same starts on the preset of training (_random_runs)."""
     for row in rows:
         for variant in variants or VARIANTS:
             passes, right = TRAINED[row][variant]
@@ -310,6 +330,7 @@ def _training_runs(root, rows=TRAINING_ROWS, variants=None):
                            [_episode(s, row, TRAINING_PRESET, block=COMBINATIONS[s], diagnosis_all_correct=_trained(right, s), **{"pass": _trained(passes, s)})
                             for s in seeds], _meta(TRAINING_PRESET, **fields))
                 _judged(run, seeds=seeds)
+    _random_runs(root, (TRAINING_PRESET,))
 
 
 def _record_runs(root):
@@ -368,6 +389,11 @@ def _line_index(row, preset):
 def _percent(share, error):
     """The cell of a share in the tables of the agents, a percentage with its standard error."""
     return f"{100 * share:.1f} {PM} {100 * error:.1f}"
+
+
+def _percent_alone(share):
+    """The cell of a share over fewer than two test combinations, the percentage with no standard error."""
+    return f"{100 * share:.1f}"
 
 
 def _st(mean):
@@ -623,16 +649,15 @@ def test_the_agents_table_holds_four_lines_per_design_with_the_judge_first_and_p
         assert rows[_line_index(row, AGENTS_PRESET)][1:] == [f"100.0 {PM} 0.0"] * 3 + [_percent(top1, bare["diagnosis_all_correct_se"]),
                                                                                        _percent(passes, bare["pass_se"]), "none"]
         # in the environment the one combination of a line passes on its episodes below i, so pass^k is the share of the k subsets of its
-        # five episodes that all pass, and one combination leaves the bootstrap no spread
+        # five episodes that all pass, and one combination, below the two that a standard error needs, prints each cell alone
         all_pass = math.comb(i, PASS_K) / math.comb(len(SEEDS), PASS_K)
-        assert rows[_line_index(row, TRAINING_PRESET)][1:] == ["no judge"] * 3 + [_percent(1.0, 0), _percent(i / len(SEEDS), 0), _percent(all_pass, 0)]
+        assert rows[_line_index(row, TRAINING_PRESET)][1:] == ["no judge"] * 3 + [_percent_alone(1.0), _percent_alone(i / len(SEEDS)), _percent_alone(all_pass)]
     tex = _tex(_latex(results), "agents")
     assert tex["format"] == "l" + "c" * 6 and tex["groups"] == [len(AGENT_LINES)] * 3
     assert tex["header"] == [r" & \multicolumn{3}{c}{Judge metrics (\%)} & \multicolumn{3}{c}{Verified outcome} \\", r"\cmidrule(lr){2-4}\cmidrule(l){5-7}",
                              rf"Agent & TC & DRA & RV & Top-1 & Pass & Pass$^{{{PASS_K}}}$ \\"]
     assert tex["body"] == _latex_lines("agents", rows)
-    one = r"\,{\scriptsize$\pm$\,0.0}"
-    assert tex["body"][2] == rf"\quad + CausalDiagnosis environment & no judge & no judge & no judge & 100.0{one} & 0.0{one} & 0.0{one} \\"
+    assert tex["body"][2] == r"\quad + CausalDiagnosis environment & no judge & no judge & no judge & 100.0 & 0.0 & 0.0 \\"
     assert (f"Pass^{PASS_K} is the probability that {main_tables.in_words(PASS_K)} episodes of one test combination from different initial states all "
             "pass, by the estimator of tau-bench, averaged over the test combinations.") in _caption(page, "agents")
     assert [main_tables.in_words(n) for n in (1, 5, 9, 10, 12)] == ["one", "five", "nine", "10", "12"]
@@ -642,7 +667,8 @@ def test_the_measures_of_the_agents_print_the_lines_of_the_agents_table_with_a_d
     """The table of the measures of the agents: the lines of the agents table and the columns of main_tables.AGENT_MEASURES, the verified
     outcome and the costs, then the cost in money, the production loss and the time to repair, which exist only with the layers on, so a
     line on the base layer prints a dash there. In the environment the row at position i of design.AGENT_ROWS costs 100 + 10 i with a
-    production loss of 5 i and a time to repair of 3 + i cycles on every episode (_environment_lines), so these cells have no spread."""
+    production loss of 5 i and a time to repair of 3 + i cycles on every episode (_environment_lines), and the five episodes of a line share
+    one combination, below the two that a standard error needs, so these cells print the mean alone."""
     runs = tmp_path / "runs"
     _six_rows(runs)
     _environment_lines(runs)
@@ -660,8 +686,7 @@ def test_the_measures_of_the_agents_print_the_lines_of_the_agents_table_with_a_d
         assert rows[_line_index(row, AGENTS_PRESET)][2:] == [_percent(success, bare["success_se"]), _percent(wrong, bare["diagnosis_wrong_se"]),
                                                              _percent(declared, bare["abstained_se"]), f"{3 + i:.1f} {PM} 0.0", f"{1 + i:.2f} {PM} 0.00",
                                                              *[main_tables.DASH] * 3]
-        assert rows[_line_index(row, TRAINING_PRESET)][5:] == [f"{3 + i:.1f} {PM} 0.0", f"{1 + i / 10:.2f} {PM} 0.00", f"{100 + 10 * i:.1f} {PM} 0.0",
-                                                               f"{5 * i:.1f} {PM} 0.0", f"{3 + i:.1f} {PM} 0.0"]
+        assert rows[_line_index(row, TRAINING_PRESET)][5:] == [f"{3 + i:.1f}", f"{1 + i / 10:.2f}", f"{100 + 10 * i:.1f}", f"{5 * i:.1f}", f"{3 + i:.1f}"]
     caption = _caption(page, "agentmeasures")
     assert caption.startswith(f"The lines of the agents table, {MODEL}, 5 episodes per line. Exact match is the share of episodes whose diagnosis names "
                               "exactly the faulty components.")
@@ -691,7 +716,7 @@ def test_a_column_list_drives_the_table_of_the_measures_of_the_agents(tmp_path, 
     rows = _table(page, "agentmeasures")
     for i, row in enumerate(AGENT_ROWS):
         assert rows[_line_index(row, AGENTS_PRESET)][1:] == ["no run"] * 2
-        assert rows[_line_index(row, TRAINING_PRESET)][1:] == [_percent(i / len(SEEDS), 0), f"{5 * i:.1f} {PM} 0.0"]
+        assert rows[_line_index(row, TRAINING_PRESET)][1:] == [_percent_alone(i / len(SEEDS)), f"{5 * i:.1f}"]
     assert _caption(page, "agentmeasures") == (
         f"The lines of the agents table, {MODEL}, 5 episodes per line. Success is the share of episodes that pass. Production loss is the loss of the "
         f"asset while it runs degraded. Success is a percentage. Production loss exists only with the layers on, so a line on the base layer prints "
@@ -707,12 +732,12 @@ def test_the_hypotheses_print_the_seven_comparisons_in_two_groups_with_the_diffe
     _all_or_none_rows(runs)
     tables, page, results = _aggregated(tmp_path, runs)
     rows = _table(page, "hyp")
-    # the baselines that pass no start, Plan-Execute without the MCP and Agent-As-Tool with it, are at floor, H1a and H1d uninformative,
-    # and the caption states the rule without a decision id
+    # the baselines that pass no start, Plan-Execute without the MCP and Agent-As-Tool with it, are at floor beside a random policy that
+    # passes none, H1a and H1d uninformative, and the caption states the rule in words without a decision id or a share
     at_floor = {"H1a", "H1d"}
     assert [row[:2] for row in rows] == [[name, f"{row[2]} against {reference[2]}" + (" (baseline at floor)" if name in at_floor else "")]
                                          for name, row, reference in HYPOTHESES]
-    assert "is at floor, and H1 against it is uninformative" in page and "below 5%" in page
+    assert "is at floor, and H1 against it is uninformative" in page and "are not separated from those of the random policy on the same episodes by an exact one-sided binomial test at the level of the registered tests is at floor" in page and "below 5%" not in page
     assert [row[2:] for row in rows] == [[_same(top1, "+.2f"), holm_top1, _same(passes, "+.2f"), holm_pass] for top1, holm_top1, passes, holm_pass in HYPOTHESES_BY_HAND]
     decided = {r["hypothesis"]: r for r in tables["AGENTS_pairs"] if r["hypothesis"] != "scoring"}
     assert list(decided) == [name for name, _, _ in HYPOTHESES] and {r["family_tests"] for r in decided.values()} == {14}
@@ -1201,7 +1226,7 @@ def test_the_tables_repeat_per_model_with_granite_first_and_name_a_second_episod
     _, page, results = _aggregated(tmp_path, runs)
     assert page.index(f"## {MODEL}\n") < page.index("## alpha\n") and page.count("(`tab:agents`)\n") == 2
     alpha = page.split("## alpha\n")[1]
-    assert _table(alpha, "agents")[_line_index(CausalDiagnosis_MCP_ROW, AGENTS_PRESET)][5] == f"100.0 {PM} 0.0" and _table(alpha, "agents")[0][5] == "no run"
+    assert _table(alpha, "agents")[_line_index(CausalDiagnosis_MCP_ROW, AGENTS_PRESET)][5] == _percent_alone(1.0) and _table(alpha, "agents")[0][5] == "no run"
     assert "The episode sets of the runs of the six rows are combinations and evaluation, master seed 42." in page
     assert "The episode set of the runs of the six rows is evaluation, master seed 42." in alpha
     assert _latex(results).count(r"\clearpage") == 1
@@ -1241,8 +1266,8 @@ def _expected_lines():
             "judgeagree": six, "strata": six, "mcpoffline": [[str(r)] for r in main_tables.OFFLINE_READINGS],
             "mcpvalue": [[setting, name] for setting in ("All six big layers", "Layer 0") for name in trained],
             "parallel": [[name] for name in main_tables.SWITCH_NAMES.values()] + [[row[2]] for row in PARALLEL_CONTRAST_ROWS],
-            "parallelpair": [["Pairs"], [f"{DELTA}Repair, declared cycles"], ["Exact p"], ["Holm p"], ["Reading"], [f"{DELTA}Pass"], ["Margin on Pass"],
-                             [f"{DELTA}Cost / oracle"], ["Margin on cost"], ["Pairs without a cost"], ["Holds"], ["With a refuted repair"], ["Without a refuted repair"]]}
+            "parallelpair": [["Pairs"], [f"{DELTA}Repair, declared cycles"], ["Exact p"], ["Holm p"], ["Reading"], [f"{DELTA}Pass"], ["Loss of Pass detected"],
+                             [f"{DELTA}Cost / oracle"], ["Rise in cost detected"], ["Pairs without a cost"], ["Holds"], ["With a refuted repair"], ["Without a refuted repair"]]}
 
 
 def _thinking_lines():
@@ -1391,7 +1416,7 @@ def test_a_page_without_a_run_holds_no_number_and_every_cell_says_no_run_exists(
     stripped = re.sub(rf"^\| (?:{readings}) \|", "|", page, flags=re.M)
     stripped = re.sub(r"\| [12] \| no record", "| no record", stripped)
     stripped = re.sub(r"Tables? \d+(?: of AssetOpsBench)?|Figure 5|[Ll]ayer 0|temperature 0\.3|[Tt]op-1|H[12][a-d]?|the (?:14|30) tests|E1[478]|five recordings|"
-                      r"fold [12]|below 5%|H2'[a-c]?|H0|95 percent|Pass\^\d+", "", stripped)
+                      r"fold [12]|H2'[a-c]?|H0|95 percent|Pass\^\d+", "", stripped)
     assert not re.search(r"\d", stripped)
     tex = _latex(results)
     assert r"\textbf{No run has been played on the current code" in tex and "granite" not in tex
@@ -1510,6 +1535,7 @@ def test_the_aggregate_tables_beside_the_main_tables_keep_the_planned_steps_the_
         _judged(folder, {**ALL_TRUE, "task_completion": 3})
     for s in SEEDS:
         _plans(CausalDiagnosis_run / f"seed{s:06d}", 3, 2)
+    _random_runs(runs, (AGENTS_PRESET,))  # the floor of H1a, which the two rows give
     tables, page, _ = _aggregated(tmp_path, runs)
     plans = {r["agent"]: r for r in tables["PLANS"]}
     planner = plans[f"plan_execute_{MODEL}"]
@@ -1636,25 +1662,31 @@ def test_the_page_names_every_source_table_but_the_runs_table(tmp_path):
     assert main_tables.SOURCES[-1] == "RUNS"
 
 
-def test_the_caption_of_the_hypotheses_table_states_the_floor_without_a_decision_id(tmp_path):
-    """The caption of tab:hyp states the floor rule of H1 at the registered share, in the page and in the LaTeX, and holds no
-    decision id, since both are published."""
+def test_the_caption_of_the_hypotheses_table_states_the_floor_rule_in_words_without_a_decision_id(tmp_path):
+    """The caption of tab:hyp states the floor rule of H1, the passes of a baseline against those of the random policy on the same
+    episodes under an exact binomial test at the registered level, in words and with no share, in the page and in the LaTeX, and holds
+    no decision id, since both are published."""
     _, page, results = _aggregated(tmp_path, tmp_path / "no_runs")
     caption = page.split("(`tab:hyp`)\n", 1)[1].split("\n| ", 1)[0]
     tex_caption = next(line for line in _latex(results).split("\\label{tab:hyp}", 1)[0].splitlines()[::-1] if line.startswith("\\caption{"))
     for text in (caption, tex_caption):
         assert "is at floor, and H1 against it is uninformative" in text and not re.search(r"\bD\d+\b", text), text
-    assert "below 5%" in caption and "below 5\\%" in tex_caption
+        assert "are not separated from those of the random policy on the same episodes by an exact one-sided binomial test at the level of the registered tests is at floor" in text and "%" not in text, text
 
 
-def test_the_floor_captions_follow_the_registered_floor_and_its_strict_rule(tmp_path, monkeypatch):
-    """The caption of tab:hyp prints the floor that decides at_floor, the registered floor of pass, and the captions of tab:layers and
-    tab:fullenv state the rule of floor_cells, a reference strictly below the floor."""
+def test_the_floor_captions_state_the_random_policy_rule_and_read_no_registered_floor(tmp_path, monkeypatch):
+    """The captions of tab:layers and tab:fullenv state the rule of floor_cells, the passes of the reference against those of the
+    random policy on the same episodes, with no floor of Pass, and a share of pass planted in the registered file as
+    descriptive.floor_of_pass, the deleted key, changes no caption of the three tables that print a floor."""
     from CausalDiagnosis.experiments.table_definitions import registered_analysis as registered
 
+    _, page, _ = _aggregated(tmp_path / "plain", tmp_path / "no_runs")
     load = registered.load
     monkeypatch.setattr(registered, "load", lambda *a, **k: {**load(*a, **k), "descriptive": {**load(*a, **k)["descriptive"], "floor_of_pass": 0.1}})
-    _, page, _ = _aggregated(tmp_path, tmp_path / "no_runs")
-    assert "lies below 10% is at floor" in _caption(page, "hyp")
+    _, planted, _ = _aggregated(tmp_path / "planted", tmp_path / "no_runs")
+    for label in ("hyp", "layers", "fullenv"):
+        assert _caption(planted, label) == _caption(page, label) and "%" not in _caption(page, label), label
     for label in ("layers", "fullenv"):
-        assert "lies below the floor of Pass is uninformative" in _caption(page, label) and "does not lie above" not in _caption(page, label)
+        caption = _caption(page, label)
+        assert "does not separate from those of the random policy on the same episodes is uninformative" in caption, caption
+        assert "the floor of Pass" not in caption and "does not lie above" not in caption, caption

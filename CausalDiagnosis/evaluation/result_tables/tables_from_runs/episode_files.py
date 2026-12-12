@@ -1,3 +1,4 @@
+import csv
 import json
 from pathlib import Path
 
@@ -125,6 +126,46 @@ def _answer(step):
 def ranking_answers(trajectory):
     """The parsed answers of the rank_root_causes calls of a trajectory that succeeded, in call order."""
     return [answer for step in trajectory or [] if step.get("tool") == "rank_root_causes" and (answer := _answer(step))]
+
+
+# the record of the engine's times of every request of a run, which the command request-times of the performance package writes
+# into the run folder, and the columns of it that the tables read: the episode, the attempt, the place of the call among the
+# generation calls of the attempt and the queue seconds
+REQUESTS_FILE = "engine_requests.csv"
+REQUEST_EPISODE, REQUEST_ATTEMPT, REQUEST_CALL, REQUEST_QUEUE = "episode", "attempt", "call", "queue_s"
+REQUEST_KEYS = (REQUEST_EPISODE, REQUEST_ATTEMPT, REQUEST_CALL)
+FAILED_ATTEMPTS_FILE = "model_failures.jsonl"  # the ledger of the failed attempts of model requests of one attempt
+
+
+def attempt_records(episode):
+    """[{attempt, folder, calls, failed_lines, harness_part}] of every attempt of an episode folder, the attempt set aside first
+    (harness_rule.attempt_folders): its records of llm_calls.json, None without the file, the lines of its ledger of failed attempts,
+    an empty list without the file, and its part of harness.json, set_aside or standing, None without the file. Empty for an
+    episode without a folder."""
+    from CausalDiagnosis.experiments.episode_runners.run_episodes import harness_rule  # at the call: the tables load no part of the driver otherwise
+
+    folder = episode.get("episode_dir")
+    if folder is None:
+        return []
+    harness = read_json(Path(folder) / harness_rule.HARNESS_FILE, None)
+    places = harness_rule.attempt_folders(folder)
+    records = []
+    for attempt, path in places:
+        ledger = Path(path) / FAILED_ATTEMPTS_FILE
+        lines = [json.loads(text) for text in ledger.read_text(encoding="utf-8").splitlines() if text.strip()] if ledger.is_file() else []
+        part = None if harness is None else harness.get("standing" if attempt == len(places) - 1 else "set_aside")
+        records.append({"attempt": attempt, "folder": path, "calls": read_json(Path(path) / "llm_calls.json", None),
+                        "failed_lines": lines, "harness_part": part})
+    return records
+
+
+def engine_requests(run_dir):
+    """The rows of the request file of a run folder (REQUESTS_FILE), none without it."""
+    path = Path(run_dir) / REQUESTS_FILE
+    if not path.is_file():
+        return []
+    with path.open(newline="", encoding="utf-8") as handle:
+        return list(csv.DictReader(handle))
 
 
 def _verdict(episode):

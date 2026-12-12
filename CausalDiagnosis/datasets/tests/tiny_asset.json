@@ -68,8 +68,7 @@
  "knowledge": {
   "fmea_source": "tiny_generator",
   "association_source": "tiny_generator",
-  "indicates": {"T1": ["fan"], "V1": ["belt", "bearing"], "I1": ["fan", "belt"]},
-  "correlations": {"fan": {"T1": 0.9, "I1": 0.5}, "belt": {"V1": 0.8, "I1": 0.4}, "bearing": {"V1": 0.7}}
+  "indicates": {"T1": ["fan"], "V1": ["belt", "bearing"], "I1": ["fan", "belt"]}
  },
  "records": {
   "label_keys": {"fan": "fan_state", "belt": "belt_tension", "bearing": "bearing_wear"},

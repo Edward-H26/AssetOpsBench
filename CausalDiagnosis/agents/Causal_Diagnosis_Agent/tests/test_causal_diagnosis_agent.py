@@ -2326,8 +2326,8 @@ def test_a_read_of_a_group_with_every_recorded_cycle_read_stands_on_a_declared_c
     AssetOpsBench's servers: a plan reads the whole record of tier3, then a plan reads tier3 again before a diagnosis and finish.
     The second read makes no history call and stands with the reason of the declared clock, and the diagnosis and the finish after
     it run. With a wait of two cycles first, the read calls history and serves the two cycles that the wait recorded. The control:
-    with the clause of the row without a clock alone, as before the declared clock stood a read, the second read calls history,
-    which serves no row, and its surprise stops the plan before the diagnosis."""
+    with the clause of the row without a clock alone, the second read calls history, which serves no row, and its surprise stops
+    the plan before the diagnosis."""
     if case == "rule_of_the_row_without_a_clock":
         monkeypatch.setattr(Board, "record_holds_between_calls", property(lambda board: not board.clock_runs))
 
@@ -4739,19 +4739,39 @@ def _on_first_development_start(config, blocks):
 RUN_NOTHING = (MADE_UP_READ_FIRST, MADE_UP_PROSE)
 
 
+def the_step_it_would_send(prompt, reply):
+    """A scripted model's answer to a next-step request: the number of the first step of the plan it would have sent that the list
+    offers as written, else that plan, which the reader refuses as it refuses any reply that names no step. Every other request gets
+    the reply as it is."""
+    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tests.test_next_step_turn import _written_in, offered_lines
+
+    lines = offered_lines(prompt)
+    if lines is None:
+        return reply
+    try:
+        steps = json.loads(reply).get("steps")
+    except (TypeError, ValueError, AttributeError):
+        return reply
+    for written in steps if isinstance(steps, list) else ():
+        number = next((n for n, line, _follow in lines if isinstance(written, dict) and _written_in(written, line)), None)
+        if number is not None:
+            return json.dumps({"why": "scripted: the first step of the plan that the list offers", "step": number})
+    return reply
+
+
 class OpeningAfterTheNotes(ScriptedPlanner):
     """A stand-in model that, before the profile is read, writes the made-up replies that run nothing in turn, the next one for
     every note of a turn that it sees on the board, and then the opening followed by further steps; after the profile its plans
-    answer. On a board that shows no note before the profile it never leaves its first reply, and where no plan runs in part it
-    never leaves the opening followed by further steps."""
+    answer. A next-step request it answers with the first step of that reply that the list offers. On a board that shows no note
+    before the profile it never leaves its first reply."""
 
     def generate(self, prompt, temperature=0.0):
         if PLANNING_HEADING in prompt and "No profile read yet" in prompt:
             self.prompts.append(prompt)
             seen = len(set(NOTE_OF_A_TURN.findall(prompt)))
             opening = MADE_UP_OPENING_AND_MORE_PER_COMPONENT if "one step per component" in prompt else MADE_UP_OPENING_AND_MORE
-            return RUN_NOTHING[seen] if seen < len(RUN_NOTHING) else opening
-        return super().generate(prompt, temperature)
+            return the_step_it_would_send(prompt, RUN_NOTHING[seen] if seen < len(RUN_NOTHING) else opening)
+        return the_step_it_would_send(prompt, super().generate(prompt, temperature))
 
 
 def act_now_reading_as_told(prompt, call):
@@ -4792,25 +4812,18 @@ def _assert_no_claim_of_steps_that_did_not_run(request, record):
         assert re.search(rf"^\| {n} \| {step['tool']} \|.*\| {statuses.get(n, behind)} \|$", table, re.MULTILINE), (n, table)
 
 
-def _assert_the_cut_of_the_opening(plans, prompts):
-    """The third plan, the made-up opening followed by further steps, ran its opening and was cut at its first step after it: the
-    record names that step, the steps that did not run and the reasons, and the next planning request, the first after the profile,
-    names those steps with the reasons, says that the steps before them ran and asks for a plan from the board as it stands. On a row
-    whose failure modes come one component per call the opening before the profile is the profile and the fix history (change 3)."""
-    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.prompts import NOT_RUN_CLOSING, NOT_RUN_HEADING
-    assert [p["source"] for p in plans[:3]] == ["no_plan_after_check_failure", "no_plan_after_parse_failure", "model_cut"], plans[:3]
-    cut = plans[2]
-    per_component = any("one step per component" in p for p in prompts if PLANNING_HEADING in p)
-    opening = ["profile", "fix_history"] if per_component else ["profile", "failure_modes", "fix_history"]
-    assert [kind_of(s) for s in cut["plan"]["steps"]] == opening and [s["status"] for s in cut["steps"]] == ["done"] * len(opening)
-    first = len(opening) + 1
-    assert cut["cut"]["step"] == first and cut["cut"]["steps"] == ["read_sensors", "submit_diagnosis", "finish"] and len(cut["cut"]["reasons"]) == 2
-    after = next(p for p in prompts if PLANNING_HEADING in p and "No profile read yet" not in p)
-    assert (f"{NOT_RUN_HEADING}\nSteps {first} (read_sensors), {first + 1} (submit_diagnosis) and {first + 2} (finish) did not run, "
-            "for these reasons:") in after
-    assert all(reason in after for reason in cut["cut"]["reasons"]) and after.endswith(NOT_RUN_CLOSING) and RETRY_HEADING not in after
-    _assert_no_claim_of_steps_that_did_not_run(after, cut)
-
+def _assert_the_pick_of_the_opening(plans, prompts):
+    """The third request, after two turns without a call, is a next-step request: the stand-in picks the first step of the opening
+    it would have sent, the profile, which runs as a plan of one step, and the next request, the first after the profile, asks for a
+    plan again."""
+    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.prompts import NEXT_STEP_HEADING
+    assert [p["source"] for p in plans[:3]] == ["no_plan_after_check_failure", "no_plan_after_parse_failure", "next_step"], plans[:3]
+    pick = plans[2]
+    offered = pick["offered"]
+    assert offered is not None and kind_of(offered["steps"][offered["picked"] - 1]["step"]) == "profile", offered
+    assert [kind_of(s) for s in pick["plan"]["steps"]] == ["profile"] and [s["status"] for s in pick["steps"]] == ["done"], pick
+    requests = [p for p in prompts if PLANNING_HEADING in p]
+    assert NEXT_STEP_HEADING in requests[2] and NEXT_STEP_HEADING not in requests[3], requests[3][-1500:]
 
 @pytest.mark.parametrize("server", [True, False])
 def test_before_the_profile_the_request_states_the_rule_that_the_check_refuses_by(server):
@@ -4850,15 +4863,15 @@ def test_the_board_shows_the_notes_on_one_line_before_and_after_the_profile():
 
 def test_before_the_profile_every_request_names_the_turns_refused_before_it(tmp_path):
     """Before the profile is read the board shows the controller's notes as it does after it, so a model can see that it repeats a
-    refused plan: a made-up plan whose first step is refused and prose without JSON run nothing, the request after them names both,
-    and the made-up opening followed by further steps runs its opening and comes back from its first step after it, so the episode
-    plays to its finish on a development start. A plan cut at a step is no fallback."""
+    refused plan: a made-up plan whose first step is refused and prose without JSON run nothing, the request after them names both
+    and, after two turns without a call, asks for one step, and the stand-in picks the first step of the opening it would have sent,
+    so the episode plays to its finish on a development start. A pick is no fallback."""
     ep_dir, row, backend = _play(tmp_path, OpeningAfterTheNotes(act_now_reading_as_told), {}, development=True)
     verdict = _assert_episode_files(ep_dir, row)
     prompts = [c["prompt"] for c in backend.calls]
     _assert_notes_of_every_earlier_turn(_requests_before_the_profile(prompts))
     plans = read_json(ep_dir / "plans.json")
-    _assert_the_cut_of_the_opening(plans["plans"], prompts)
+    _assert_the_pick_of_the_opening(plans["plans"], prompts)
     assert all(p["steps"] == [] and p["plan"]["steps"] == [] for p in plans["plans"][:2]) and verdict["end_reason"] == "finish"
     assert row["fallbacks"] == sum(1 for p in plans["plans"] if p["source"].startswith("no_plan")) < len(plans["plans"])
 
@@ -4867,8 +4880,8 @@ def test_through_the_driver_a_model_that_reads_the_board_leaves_the_opening_on_t
     """The path that ships: the driver's command on the base row of AssetOpsBench's servers with the CausalDiagnosis MCP, every
     model call through a local endpoint that answers with the made-up replies before the profile and with the opening once the
     board names every earlier turn, on the development starts that the start cap keeps, which cover every faulty level.
-    In every episode each request before the profile names every earlier turn, the opening runs from the plan that goes on after it
-    and its further steps come back with the reasons, and the episode plays to its finish."""
+    In every episode each request before the profile names every earlier turn, the third, after two turns without a call, asks for
+    one step, the stand-in picks the first step of the opening it would have sent, and the episode plays to its finish."""
     server, _requests = _planner_endpoint(OpeningAfterTheNotes(act_now_on_assetopsbench))
     monkeypatch.setenv("API_KEY", "stand-in-key")
     monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
@@ -4888,7 +4901,7 @@ def test_through_the_driver_a_model_that_reads_the_board_leaves_the_opening_on_t
         ep_dir = run_dir / f"seed{int(row['seed']):06d}"
         prompts = [c["prompt"] for c in read_json(ep_dir / "llm_calls.json")]
         _assert_notes_of_every_earlier_turn(_requests_before_the_profile(prompts))
-        _assert_the_cut_of_the_opening(read_json(ep_dir / "plans.json")["plans"], prompts)
+        _assert_the_pick_of_the_opening(read_json(ep_dir / "plans.json")["plans"], prompts)
         assert read_json(ep_dir / HIDDEN / "verdict.json")["end_reason"] == "finish", row
 
 
@@ -4970,7 +4983,7 @@ def test_no_reply_raises_out_of_the_planning_call_before_or_after_the_profile(pr
 def test_the_candidates_of_a_plan_before_the_profile_are_set_aside_and_the_episode_plays_on(tmp_path):
     """A made-up opening that lists candidates of its own runs before the profile is read with its candidates set aside, the next
     request says in one sentence that they were not kept and asks for them again, the note stays until a plan lists candidates
-    again, and the episode plays to its finish on a development start, where before it the controller raised."""
+    again, and the episode plays to its finish on a development start."""
     listed = plan_json([{"tool": "get_asset_profile"}, {"tool": "get_failure_modes", "args": {"component": ""}}, {"tool": "get_fix_history"}])
     candidates = [{"pump": 1, "cites": []}]
     listed = json.dumps({**json.loads(listed), "candidates": candidates})
@@ -5121,6 +5134,10 @@ REASON_RULES = {
     "candidates must be a list": '"candidates": [{"<component>": <level>, ..., "cites": ["fmea/<source>/<code>", ...]}, ...]',
     "must be an object of the arguments that state the answer": '"candidates": [{"<component>": <level>, ..., "cites": ["fmea/<source>/<code>", ...]}, ...]',
     "cites must be a list of identifier strings": '"candidates": [{"<component>": <level>, ..., "cites": ["fmea/<source>/<code>", ...]}, ...]',
+    # plan/reply_parser.py, the reply to a next-step request: the rule stands in the section that only that request holds
+    "the reply needs the number of one offered step under step": '"step": <the number of one step above>',
+    "must be the number of one offered step, an integer": '"step": <the number of one step above>',
+    "is not among the offered steps": "<the number of one step above>",
     # plan/readers.py: the typed readers, whose reasons read_step gives with the head of its step
     "must be a list, got": 'expect {"outside": [<the channel',
     "must be an object, got": '"args": {...}, "expect": {...}',
@@ -5200,7 +5217,7 @@ def test_every_reason_of_the_plan_check_and_the_parser_has_its_rule_in_the_texts
     """The class, not the instance: every reason that plan_check.py and reply_parser.py can give and every refusal of the reader
     in controller.py, read from their code, matches a row of REASON_RULES, no row is stale, and the texts that a model reads state the rule of every row in its words (the system
     prompts with and without the server and with a count of steps, the prompt on AssetOpsBench's servers, the board before the
-    profile and the orientation), or leave out what the row or the run does not offer. A new reason fails here until its row and
+    profile, the orientation and the section that only a next-step request holds), or leave out what the row or the run does not offer. A new reason fails here until its row and
     its rule are written."""
     package = Path(__file__).resolve().parents[1]
     reasons = (_reason_texts(package / "plan" / "plan_check.py") + _reason_texts(package / "plan" / "reply_parser.py") + _reason_texts(package / "controller.py")
@@ -5214,9 +5231,13 @@ def test_every_reason_of_the_plan_check_and_the_parser_has_its_rule_in_the_texts
 
 
 def _rule_texts():
-    """The texts that a model reads, where the rule of every reason stands."""
+    """The texts that a model reads, where the rule of every reason stands; of a next-step request only the section under its
+    heading, since the rest of it is the planning request of the same board."""
+    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.prompts import NEXT_STEP_HEADING, next_step_turn
+
+    next_step = next_step_turn(Board(), None, [])
     return [system_prompt(None), system_prompt(None, server=False), system_prompt(6), system_prompt(None, AobSurface()), Board().render(),
-            orientation_turn("q", _synthetic_board().profile, [], None)]
+            orientation_turn("q", _synthetic_board().profile, [], None), next_step[next_step.index(NEXT_STEP_HEADING):]]
 
 
 def _rules_missing(texts):
@@ -5256,7 +5277,7 @@ def test_a_plan_runs_up_to_its_first_step_that_the_controller_cannot_use(row):
     """The rule for any plan and any reason, on one planning turn with a made-up reply: the steps before the first step that does
     not parse or that the check refuses on its own run, while that step and the steps after it go to the record, the board's notes
     and the next request with the reasons; a plan whose first step cannot be used, or that a reason on the whole of it refuses,
-    here the budget and the branch, runs nothing, as before. A cut plan is no fallback."""
+    here the budget and the branch, runs nothing. A cut plan is no fallback."""
     steps, branch, source, kinds, cut = CUT_ROWS[row]
     loop_runner = controller.CausalLoopRunner(llm=ScriptedPlanner(lambda prompt, call: plan_json(steps, follow=branch)),
                                               server_paths={RIG_SERVER: "unused", CAUSAL_SERVER: "unused"}, surface=rig_surface())
@@ -5775,7 +5796,7 @@ def _odd_read(**fields):
     return plan_json([{"tool": "read_sensors", "args": {"sensor_group": "tier1", "cycles": fields.pop("cycles", 1)}, "expect": fields, "evidence": []}])
 
 
-# the odd values that made the planning call raise before the reader was total, each with the reason that now names it
+# odd values of the classes that the test below names, each with the reason that names it
 NAMED_REASONS = {
     "a tool written as a list": (plan_json([{"tool": ["get_asset_profile"]}]), 'step 1 names no tool; name the tool of every step under "tool"'),
     "a tool written as an object": (plan_json([{"tool": {"name": "get_asset_profile"}}]), 'step 1 names no tool; name the tool of every step under "tool"'),
@@ -5798,10 +5819,10 @@ NAMED_REASONS = {
 
 
 @pytest.mark.parametrize("row", sorted(NAMED_REASONS))
-def test_each_odd_value_that_raised_before_ends_in_a_reason_of_its_own(row):
-    """The classes that left the planning call as an exception, a kind that is no string, a count that str.isdigit takes and int()
-    refuses, a number past what a float holds and nesting past the decoder, each end in a reason of the parser that names what to
-    write, and none in the refusal of the last guard."""
+def test_each_odd_value_of_these_classes_ends_in_a_reason_of_its_own(row):
+    """Odd values of these classes, a kind that is no string, a count that str.isdigit takes and int() refuses, a number past what
+    a float holds and nesting past the decoder, each end in a reason of the parser that names what to write, and none in the
+    refusal of the last guard, so none leaves the planning call as an exception."""
     text, head = NAMED_REASONS[row]
     assert (_first_reason(text) or "").startswith(head), (row, (_first_reason(text) or "")[:300])
 

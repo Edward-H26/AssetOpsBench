@@ -14,9 +14,9 @@ carry the loss. The default system message of granite's template prints today's 
 pinned to the day of the call, which makes the tokens the ones of the request and the same on any training day, and the job stops
 when the encoded prompt of an example differs in length from the prompt tokens the server counted for its call. An example longer
 than the maximum length is left out and counted, never cut, since a cut prompt is a prompt the model never saw.
-SFTTrainer of TRL then trains the adapter of the LoRA settings of the asset's rft.json on the pre-tokenised examples, with the
-completion mask as the only loss mask, and saves a checkpoint every save_steps steps under checkpoints/<adapter> of the training
-folder. Before the first step it writes what the checkpoints are made from, SOURCE.json with the hashes of the examples, of the data
+SFTTrainer of TRL then trains the adapter of the LoRA settings of the asset's rft.json on the pre-tokenised examples, with the completion
+mask as the only loss mask, and saves a checkpoint by the save_strategy of rft.json and keeps every one under checkpoints/<adapter> of the
+training folder. Before the first step it writes what the checkpoints are made from, SOURCE.json with the hashes of the examples, of the data
 manifest, of rft.json and of this script and the commit of the base model, and after a requeue it resumes from the latest
 checkpoint only when that record equals the present one, else it stops and names the field that differs, and it moves and deletes
 nothing. adapters/<adapter> gets the adapter, which SGLang serves under that name, rft_<agent>_f<fold> for the filtered arm and
@@ -262,8 +262,8 @@ def main(argv):
         max_grad_norm=train["max_grad_norm"], per_device_train_batch_size=train["per_device_batch"],
         gradient_accumulation_steps=train["gradient_accumulation"], bf16=train["precision"] == "bf16",
         gradient_checkpointing=train["gradient_checkpointing"], gradient_checkpointing_kwargs={"use_reentrant": False},
-        seed=train["seed"], data_seed=train["seed"], logging_steps=train["logging_steps"], save_strategy="steps",
-        save_steps=train["save_steps"], save_total_limit=2, report_to="none", completion_only_loss=True,
+        seed=train["seed"], data_seed=train["seed"], logging_steps=train["logging_steps"], save_strategy=train["save_strategy"],
+        save_total_limit=None, report_to="none", completion_only_loss=True,
         max_length=train["max_length"], model_init_kwargs={"dtype": torch.bfloat16, "attn_implementation": train["attention"]},
         max_steps=1 if a.smoke else -1)
     peft_config = LoraConfig(r=lora["r"], lora_alpha=lora["alpha"], lora_dropout=lora["dropout"], target_modules=lora["target_modules"],

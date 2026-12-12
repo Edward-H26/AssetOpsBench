@@ -7,7 +7,7 @@ from CausalDiagnosis.environment.Causal_Diagnosis_Environment import verifier  #
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.start_state_seeds import REPLICATES
 from CausalDiagnosis.evaluation.metrics.table_statistics import cluster_bootstrap, majority_share, ratio
 from CausalDiagnosis.evaluation.metrics.table_statistics import rounded as _r  # the one rounding rule of a table cell, which mcp_metrics shares
-from . import cell_statistics, declaration_cells, family_correction, episode_selection, episode_fields, judge_tables
+from . import cell_statistics, declaration_cells, episode_selection, episode_fields, judge_tables
 
 
 def turns_summary(episodes, ctx):
@@ -109,7 +109,7 @@ def table_agents(episodes, ctx):
         row.update(turns_summary(eps, ctx))
         row.update(pass_hat_k(eps, ctx))
         row.update(judge_tables.judge_kappa(eps, ctx))
-        row.update(exact_match_floor(eps, row["faulty_set_right"], ctx))
+        row.update(exact_match_floor(eps, row["faulty_set_right"]))
         row.update(replay_cells(eps))
         row.update(declaration_cells.declaration_cells(eps, ctx))
         rows.append(cell_statistics.trace(ctx, row, eps))
@@ -126,15 +126,15 @@ def faulty_set_of(episode):
     return tuple(c for c, level in zip(asset.components, json.loads(block)) if level != asset.healthy[c])
 
 
-def exact_match_floor(episodes, rate, ctx=None):
+def exact_match_floor(episodes, rate):
     """The constant-answer baseline of the exact match of the faulty set over the episodes of a row, the share of them whose faulty
-    set is the most frequent one (stats.majority_share), its floor, the larger of the registered floor of pass and that share, and whether the
-    rate of the row lies at or below the floor."""
+    set is the most frequent one (stats.majority_share), its floor, the chance level of the exact match, which is that share, and
+    whether the rate of the row lies at or below the floor."""
     k, n = majority_share(s for s in (faulty_set_of(e) for e in episodes) if s is not None)
     if not n:
         return {"faulty_set_right_baseline_k": "", "faulty_set_right_baseline_n": 0, "faulty_set_right_baseline": "", "faulty_set_right_floor": "",
                 "faulty_set_right_at_floor": ""}
-    floor = max(family_correction.registered_floor(ctx), Fraction(k, n))
+    floor = Fraction(k, n)
     measured = as_float(rate)
     return {"faulty_set_right_baseline_k": k, "faulty_set_right_baseline_n": n, "faulty_set_right_baseline": _r(Fraction(k, n)),
             "faulty_set_right_floor": _r(floor), "faulty_set_right_at_floor": "" if measured is None else Fraction(measured).limit_denominator(10 ** 6) <= floor}

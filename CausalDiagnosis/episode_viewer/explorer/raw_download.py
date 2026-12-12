@@ -20,6 +20,7 @@ import gzip
 import json
 import math
 import os
+import zlib
 from pathlib import Path
 
 from CausalDiagnosis.experiments.run_verification import run_ledger as ledger
@@ -100,7 +101,7 @@ def value_of(path, shorten_for=None):
     if name.endswith(".gz"):
         try:
             raw, name = gzip.decompress(raw), name[:-3]
-        except (OSError, EOFError):  # no gzip file, so its bytes stand as they are
+        except (OSError, EOFError, zlib.error):  # no gzip file, a cut or a damaged one, so its bytes stand as they are
             pass
     try:
         text = raw.decode("utf-8")

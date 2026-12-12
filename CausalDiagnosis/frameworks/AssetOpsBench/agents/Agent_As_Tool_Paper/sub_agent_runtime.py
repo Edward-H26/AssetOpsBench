@@ -5,6 +5,7 @@ import time
 import concurrent.futures
 from CausalDiagnosis.utils import model_request_retry as retry
 from CausalDiagnosis.utils.model_request_retry import DeadlineReached
+from CausalDiagnosis.agents.utils import idle_hook
 from CausalDiagnosis.agents.utils.mcp_sessions import SESSIONS
 from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import action_servers
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import text_completion_route as completion, agent_builders, react_tool_adapter, sub_agent_registry
@@ -69,6 +70,7 @@ class Runtime:
         self.on_idle = on_idle
         self._no_calls = 0  # the no_call steps the run took through on_idle
         self._supervisor_mark = (0, 0)  # mark() at the supervisor's last step
+        self._supervisor_rounds = 0  # the rounds of the supervisor at its last call of stop_when (deliver)
         self.action = action_servers()  # the servers whose calls step the episode, by the rule of the clock (servers_of_a_run)
         self.example_start = example_start  # {component: level} of the registered example start, from which mcp_row writes the McpRow
         self.example_asset = example_asset  # the asset of the run, whose site, field and profile the examples of a run with the MCP show
@@ -122,33 +124,48 @@ class Runtime:
 
     def supervisor_turn(self):
         """stop_when of the supervisor, read before each of its steps: the step before it ends an iteration, acted when its
-        sub-agent runs took a step of the episode's step cap (acted_since), and the supervisor stops once the episode is over."""
+        sub-agent runs took a step of the episode's step cap (acted_since); before a step the supervisor reads the answers of
+        the no_call steps taken since (deliver); and the supervisor stops once the episode is over."""
         if self.supervisor is not None and self.supervisor.step_n > 1:
             self.iteration_end(self.acted_since(self._supervisor_mark))
             self._supervisor_mark = self.mark()
-        return self.episode_ended()
+        over = self.episode_ended()
+        if self.supervisor is not None:
+            self._supervisor_rounds = self.deliver(self.supervisor, self._supervisor_rounds, over)
+        return over
+
+    def deliver(self, agent, rounds, over):
+        """The delivery of the stop_when of a ReActXen agent: at a call that stands before a step of the agent, while the episode
+        is not over, the answers of the no_call steps taken since the last delivery (idle_hook.take), each on one line after one
+        space (react_tool_adapter.one_line, the form of every tool answer) at the end of its scratchpad, where the agent's next
+        request reads them: on the observation of its last step, or at the head of a scratchpad that is still empty. ReActXen
+        asks stop_when before every step and once after each round, when per_round_info has grown by one, so the call after a
+        round is the one at which that list is longer than the rounds seen at the previous call; an answer taken then would
+        reach an agent that takes no further step, so it stays for the next agent that does. Returns the rounds seen now."""
+        seen = len(getattr(agent, "per_round_info", None) or ())
+        if seen == rounds and not over:
+            for answer in idle_hook.take():
+                agent.scratchpad += " " + react_tool_adapter.one_line(answer)
+        return seen
 
     def step_charge(self, spec):
-        """The stop_when of the sub-agent or the step agent of spec with the charge of its ReAct steps when it has no step limit of
-        its own (ReactStepCharge, whose close run_react_agent calls after the agent's run), and None for an agent with a limit,
-        which stops as on a run without the CausalDiagnosis MCP."""
+        """The charge of the ReAct steps of the sub-agent or the step agent of spec when it has no step limit of its own
+        (ReactStepCharge, which its hook runs at each call of its stop_when and closes after the agent's run), and None for an
+        agent with a limit, which is charged nothing, as on a run without the CausalDiagnosis MCP."""
         return ReactStepCharge(self) if spec.max_steps == sub_agent_registry.NO_STEP_CAP else None
 
     def run_react_agent(self, spec, build):
-        """Runs the ReActXen sub-agent or step agent of spec: build(stop_when) gives the agent, whose stop_when is the charge of
-        its steps where it has no step limit of its own (step_charge) and episode_ended itself for every other agent. Returns the
-        agent and the result of its run. The charge closes however the run ends, so a step that the agent completed before its
-        engine raised is charged too."""
-        charge = self.step_charge(spec)
-        agent = build(charge if charge is not None else self.episode_ended)
-        if charge is not None:
-            charge.agent = agent
+        """Runs the ReActXen sub-agent or step agent of spec: build(stop_when) gives the agent, whose stop_when is its hook
+        (ReactHook), which charges its steps where it has no step limit of its own (step_charge), hands it the answers of the
+        no_call steps taken before its next step and answers episode_ended. Returns the agent and the result of its run. The
+        hook closes however the run ends, so a step that the agent completed before its engine raised is charged too."""
+        hook = ReactHook(self, self.step_charge(spec))
+        hook.bind(build(hook))
         try:
-            result = agent.run()
+            result = hook.agent.run()
         finally:
-            if charge is not None:
-                charge.close()
-        return agent, result
+            hook.close()
+        return hook.agent, result
 
     def tools_of(self, spec):
         """The LangChain tools of a sub-agent, one per MCP tool of its servers, built once per run."""
@@ -265,8 +282,36 @@ class Runtime:
         return json.dumps(reply, indent=2)
 
 
+class ReactHook:
+    """The stop_when of one ReActXen sub-agent or step agent of a run, on every run: at each call it charges the agent's ReAct
+    steps (charge, the ReactStepCharge of an agent without a step limit of its own, None for every other agent), then delivers
+    the answers of the no_call steps taken since to the agent's scratchpad at a call before a step (Runtime.deliver), and
+    answers whether the run must stop (Runtime.episode_ended). close charges and never delivers."""
+
+    def __init__(self, runtime, charge):
+        self.runtime, self.charge, self.agent = runtime, charge, None
+        self._rounds = 0  # the rounds of the agent at its last call (Runtime.deliver)
+
+    def bind(self, agent):
+        self.agent = agent
+        if self.charge is not None:
+            self.charge.agent = agent
+
+    def __call__(self):
+        if self.charge is not None:
+            self.charge.close()
+        over = self.runtime.episode_ended()
+        self._rounds = self.runtime.deliver(self.agent, self._rounds, over)
+        return over
+
+    def close(self):
+        if self.charge is not None:
+            self.charge.close()
+
+
 class ReactStepCharge:
-    """The stop_when of a sub-agent or a step agent without a step limit of its own: one no_call step for each of its ReAct steps
+    """The charge of a sub-agent or a step agent without a step limit of its own, which its hook (ReactHook) runs at each call of
+    its stop_when: one no_call step for each of its ReAct steps
     that made no counted call (a call of the MCP, Finish, an invalid action), as a planning turn of the CausalDiagnosis agent
     without one takes it, so that the step cap of the episode ends its run. ReActXen asks stop_when before every step and once after its round, and the caller calls close after
     the agent's run, so each step is charged once, read from the agent's step counter, which every step advances by one. The

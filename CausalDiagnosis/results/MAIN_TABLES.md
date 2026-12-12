@@ -46,7 +46,7 @@ The lines of the agents table. Exact match is the share of episodes whose diagno
 
 #### The hypotheses H1 and H2 (`tab:hyp`)
 
-The hypotheses H1 on the agent and H2 on the CausalDiagnosis MCP as paired differences of the agents table by test combination and entry offset, each with its 95 percent interval from a bootstrap that resamples test combinations. H1, the CausalDiagnosis agent does better than each AssetOpsBench agent. H2, the CausalDiagnosis MCP helps every agent. A comparison holds when both differences lie above zero and both Holm decisions reject, Holm over the 14 tests of this table. A baseline whose verified pass rate on the test runs lies below 5% is at floor, and H1 against it is uninformative, its tests kept in the family.
+The hypotheses H1 on the agent and H2 on the CausalDiagnosis MCP as paired differences of the agents table by test combination and entry offset, each with its 95 percent interval from a bootstrap that resamples test combinations. H1, the CausalDiagnosis agent does better than each AssetOpsBench agent. H2, the CausalDiagnosis MCP helps every agent. A comparison holds when both differences lie above zero and both Holm decisions reject, Holm over the 14 tests of this table. A baseline whose verified passes on the test runs are not separated from those of the random policy on the same episodes by an exact one-sided binomial test at the level of the registered tests is at floor, and H1 against it is uninformative, its tests kept in the family.
 
 |  | Comparison | ΔTop-1 | Holm p | ΔPass | Holm p |
 |---|---|---|---|---|---|
@@ -128,7 +128,7 @@ Agents and the CausalDiagnosis MCP on layer 0 in the metrics of Table 3 of Asset
 
 #### Exact match and its majority-class baseline (`tab:exactmatch`)
 
-Layer 0, the rows of the agents table. Exact match is the share of the episodes of a row whose diagnosis names exactly the faulty components, the mean and, with the sign ±, its standard error. The majority-class baseline is the share of the episodes of the row that fall on the most frequent faulty set of the test combinations it played, the rate of an agent that always names that set. The floor of a row is the larger of that baseline and the floor of Pass, and a row at or below its floor is marked.
+Layer 0, the rows of the agents table. Exact match is the share of the episodes of a row whose diagnosis names exactly the faulty components, the mean and, with the sign ±, its standard error. The majority-class baseline is the share of the episodes of the row that fall on the most frequent faulty set of the test combinations it played, the rate of an agent that always names that set. The floor of a row is that baseline, the chance level of the exact match, and a row at or below its floor is marked.
 
 | Agent | Exact match | Majority-class baseline | Floor | At floor |
 |---|---|---|---|---|
@@ -184,7 +184,7 @@ Every row played in the mode that charges the wall seconds between tool calls as
 
 #### What each big layer changes (`tab:layers`)
 
-The paired difference of Pass between a layer and the layer below it for the three agents with the CausalDiagnosis MCP, by test combination and entry offset for the pooled difference, with its 95 percent interval. A layer has an effect when the difference pooled over the three agents differs from zero, Holm over the five layers. A test whose layer below has a pooled Pass that lies below the floor of Pass is uninformative.
+The paired difference of Pass between a layer and the layer below it for the three agents with the CausalDiagnosis MCP, by test combination and entry offset for the pooled difference, with its 95 percent interval. A layer has an effect when the difference pooled over the three agents differs from zero, Holm over the five layers. A test whose layer below has pooled passes that an exact one-sided binomial test at the level of the registered tests does not separate from those of the random policy on the same episodes is uninformative.
 
 | Layer added | ΔPass Plan-and-Execute + CausalDiagnosis MCP | ΔPass Agents-as-Tools + CausalDiagnosis MCP | ΔPass CausalDiagnosis agent + CausalDiagnosis MCP | pooled ΔPass | Holm p |
 |---|---|---|---|---|---|
@@ -209,7 +209,7 @@ Each design without the CausalDiagnosis MCP on all six big layers, at the misdia
 
 #### The full environment against the base layer (`tab:fullenv`)
 
-For each agent with the CausalDiagnosis MCP, the paired difference of Pass between its line without training in the training table, all six big layers on, and its line of the agents table on layer 0, on the same test combinations, entry offsets and seeds, with its 95 percent interval, the exact two-sided sign-flip p value over test combinations, Holm over the tests of this table and the reading, which gives the sign of a difference that holds. A test whose base line lies below the floor of Pass is uninformative.
+For each agent with the CausalDiagnosis MCP, the paired difference of Pass between its line without training in the training table, all six big layers on, and its line of the agents table on layer 0, on the same test combinations, entry offsets and seeds, with its 95 percent interval, the exact two-sided sign-flip p value over test combinations, Holm over the tests of this table and the reading, which gives the sign of a difference that holds. A test whose base line has passes that an exact one-sided binomial test at the level of the registered tests does not separate from those of the random policy on the same episodes is uninformative.
 
 |  | Agent | ΔPass | p | Holm p | Reading |
 |---|---|---|---|---|---|
@@ -434,7 +434,7 @@ The CausalDiagnosis agent with the CausalDiagnosis MCP and all six big layers on
 
 #### The schedule of candidate plans, on against off (`tab:parallelpair`)
 
-The schedule of candidate plans on less off on the same seeds: the paired difference of the time to repair in declared cycles with its 95 percent interval, its exact p value and its Holm decision over the registered size of its family, the paired differences of Pass and of the cost over the oracle with their 95 percent intervals beside their registered margins, the pairs left out of the second for an episode without a cost, and whether the comparison holds. The last two lines describe and test nothing: the mean paired difference of the time to repair over the pairs in which an episode met a refuted repair, the only place the mechanism acts, and over the pairs in which neither did.
+The schedule of candidate plans on less off on the same seeds: the paired difference of the time to repair in declared cycles with its 95 percent interval, its exact p value and its Holm decision over the registered size of its family, the paired differences of Pass and of the cost over the oracle with their 95 percent intervals, whether the interval of Pass lies wholly below zero, a detected loss, and whether the interval of the cost lies wholly above zero, a detected rise, the pairs left out of the second for an episode without a cost, and whether the comparison holds. The last two lines describe and test nothing: the mean paired difference of the time to repair over the pairs in which an episode met a refuted repair, the only place the mechanism acts, and over the pairs in which neither did.
 
 |  | On less off |
 |---|---|
@@ -444,9 +444,9 @@ The schedule of candidate plans on less off on the same seeds: the paired differ
 | Holm p | no run |
 | Reading | no run |
 | ΔPass | no run |
-| Margin on Pass | no run |
+| Loss of Pass detected | no run |
 | ΔCost / oracle | no run |
-| Margin on cost | no run |
+| Rise in cost detected | no run |
 | Pairs without a cost | no run |
 | Holds | no run |
 | With a refuted repair | no run |

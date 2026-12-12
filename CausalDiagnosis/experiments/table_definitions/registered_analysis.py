@@ -33,8 +33,7 @@ def load(path=None):
 # the five numbers of the reward (the block reward), which common.episode_reward passes to the verifier
 REWARD_KEYS = ("w_c", "w_t", "cost_cap", "declaration_credit", "stream_declaration_credit")
 # the numbers that the tables of registered runs read, each of which must be set before such tables are built
-TABLE_VALUES = ("descriptive.floor_of_pass", "counting.max_unscored_share", "counting.fraction_of_record", "intervals.min_clusters", "families.parallel_time.margin_pass",
-                "families.parallel_time.margin_cost", *(f"reward.{key}" for key in REWARD_KEYS))
+TABLE_VALUES = ("counting.max_unscored_share", "counting.fraction_of_record", *(f"reward.{key}" for key in REWARD_KEYS))
 
 
 def reward_numbers(path=None):
@@ -155,7 +154,7 @@ def missing(path=None):
 
 
 def value(name, path=None):
-    """The value of a dotted key, as development.valid_share. A null value stops the caller with the name of the key."""
+    """The value of a dotted key, as counting.max_unscored_share. A null value stops the caller with the name of the key."""
     node = load(path)
     for part in name.split("."):
         if not isinstance(node, dict) or part not in node:

@@ -3,9 +3,10 @@ the presets, the rows, the hypotheses, the training comparisons and the places o
 tables_from_runs/, leaderboard.py, paper_tables/, gepa_prompt_optimization/ and common.ROW_PRESETS take them from here, so a preset that is renamed
 or regrouped changes in this file alone. The training variants, their run.json keys, the folds of the cross-fitting and the fold of a
 combination come from training_variants/, their one definition."""
+import math
 from fractions import Fraction
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.layers import LADDER, layer_2_real_time as real_time
-from CausalDiagnosis.environment.Causal_Diagnosis_Environment.briefing import EPISODE_WALL_LIMIT_S  # noqa: F401  stated in both briefings, so the rule has one value
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment.briefing import EPISODE_WALL_LIMIT_S  # stated in both briefings, so the rule has one value
 from CausalDiagnosis.experiments.table_definitions.training_variants import AS_RELEASED, TRAINING_FOLD_KEY, TRAINING_FOLDS, TRAINING_MODE, TRAINING_VARIANT_KEY, TRAINING_VARIANTS, VISITS, asset_of, fold_of  # noqa: F401  re-exported, other modules import it from here
 from CausalDiagnosis.experiments.table_definitions.training_variants.held_out_folds import fold_ids  # noqa: F401
 
@@ -32,18 +33,33 @@ RUNS_IN_FLIGHT = 1
 # slower than the pilot's; a run that passes one job continues in the next from its last finished episode (run_episodes/ --resume)
 JOB_LIMIT_S = 12 * 3600
 PROJECTION_SHARE = Fraction(3, 4)
+
+
+def stop_after_failures(job_limit_s, projection_share, infrastructure_replays, wall_limit_s):
+    """The number of harness errors in a row that stops a run: the most that the reserve of one job holds, the share of its time
+    limit that the pilot leaves unprojected, when each lasts as long as a harness error row can before credits, its attempt and
+    the replays of the infrastructure under the wall limit each, and 1 when the reserve holds none. One more and the run could no
+    longer end within the time it was projected for even if the infrastructure came back, so the stop loses nothing that was
+    still reachable. None of the four quantities belongs to an asset, so the count is the same on every asset."""
+    reserve = Fraction(job_limit_s) * (1 - Fraction(projection_share))
+    return max(1, math.floor(reserve / ((1 + infrastructure_replays) * Fraction(wall_limit_s))))
+
+
 # the harness rule of every agent beside the wall limit EPISODE_WALL_LIMIT_S of the runner's part of an attempt (1800 s, the value
 # the upstream repository sets for one agent run, src/agent/opencode_agent/runner.py): one more attempt for an attempt the
-# infrastructure broke; the run stops after that many harness errors in a row; and the timeout of the one health check
+# infrastructure broke; the run stops after as many harness errors in a row as the reserve of one job holds (stop_after_failures);
+# and the timeout of the one health check
 INFRASTRUCTURE_REPLAYS = 1
-STOP_AFTER_FAILURES = 3
+STOP_AFTER_FAILURES = stop_after_failures(JOB_LIMIT_S, PROJECTION_SHARE, INFRASTRUCTURE_REPLAYS, EPISODE_WALL_LIMIT_S)
 HEALTH_TIMEOUT_S = 10
 # the small switches of layers 2, 3 and 5 that the supporting ablations set on all six big layers, each a preset of its own that
 # differs from the preset of training by one setting, as (ablation, arm) under the ids of the layers: the
 # thinking time of layer 2 off, the declared action durations of layer 3 off, and for layer 5 the deterioration off, the fixed
 # schedule of level drops against the random hazard rates, and the failure card off; the two prices of thinking time, half and twice the price, join the
 # thinking time off as the points of the time pressure curve, named by the price a second of thinking costs in cycles. For layer 1
-# the misdiagnosis price at the budget of the asset (L1) has a table of its own, which describes it with no test
+# the misdiagnosis price at the budget of the asset (L1) has a table of its own, which describes it with no test. The revision
+# after repair of layer 4 on (L4r), a toggle off on every row of the ladder, is the arm that the two rows of the CausalDiagnosis agent
+# play, each against its line on the preset of training on the same seeds
 ARM_PRESETS = {"deterioration_thinking_off": ("L2", "the thinking time off"),
                "deterioration_thinking_price_double": ("L2", "the thinking time at twice its price"),
                "deterioration_thinking_price_half": ("L2", "the thinking time at half its price"),
@@ -51,7 +67,8 @@ ARM_PRESETS = {"deterioration_thinking_off": ("L2", "the thinking time off"),
                "deterioration_mode_none": ("L5", "the deterioration off"),
                "scheduled": ("L5", "the fixed schedule of level drops against the random hazard rates"),
                "deterioration_failure_off": ("L5", "the failure rule off"),
-               "deterioration_misdiagnosis_budget": ("L1", "the misdiagnosis price at the budget")}
+               "deterioration_misdiagnosis_budget": ("L1", "the misdiagnosis price at the budget"),
+               "deterioration_revise_after_repair": ("L4r", "the revision after repair on")}
 # the priced layer, the second rung of the ladder, where the arms of Ag7 play against the agent that follows the advice of
 # the MCP on a row with prices
 PRICED_PRESET = LADDER[1]
@@ -104,7 +121,9 @@ ROWS_BY_ID = {row_id(row): row for row in AGENT_ROWS}
 # agents with it (H2), the guidance level on layer 0 with the six rows (the agents table), the price table and the small switches of
 # layers 2, 3 and 5 on all six big layers with the three agents without the MCP (FRAMEWORK_ROWS), where an arm of a small
 # switch plays its own preset of ARM_PRESETS against the preset of training, and the scoring method on layer 0, the verifier scope
-# over the runs of the six rows and the static agent of Sc3, which plays no row
+# over the runs of the six rows and the static agent of Sc3, which plays no row; the revision after repair of layer 4
+# (L4r) plays its preset with the two rows of the CausalDiagnosis agent, each against its line on the preset of training, which the
+# reference lines and the part environment play already
 # the switches of Ag7 keep the read of their arm against the advice of the MCP, which on a row with prices is one read of
 # the record and then the diagnosis of rank one, so they play the priced layer. Ag9 turns the schedule of candidate plans off on the top
 # layer, the one layer of its registered pair. A place whose rows do not play its preset in the main table, the ladder, the
@@ -116,7 +135,8 @@ ABLATION_PLACES = {**{ablation: (AGENTS_PRESET, (CausalDiagnosis_MCP_ROW,)) for 
                    **{ablation: (PRICED_PRESET, (CausalDiagnosis_MCP_ROW,)) for ablation in PRICED_ABLATIONS}, PARALLEL_ABLATION: (TRAINING_PRESET, (CausalDiagnosis_MCP_ROW,)),
                    "En5": (AGENTS_PRESET, MCP_ROWS), "En9": (AGENTS_PRESET, MCP_ROWS), "En7": (AGENTS_PRESET, AGENT_ROWS),
                    "En6": (TRAINING_PRESET, FRAMEWORK_ROWS), "L1": (TRAINING_PRESET, FRAMEWORK_ROWS), "L2": (TRAINING_PRESET, FRAMEWORK_ROWS),
-                   "L3": (TRAINING_PRESET, FRAMEWORK_ROWS), "L5": (TRAINING_PRESET, FRAMEWORK_ROWS), "Sc3": (AGENTS_PRESET, ()), "En4": (AGENTS_PRESET, AGENT_ROWS)}
+                   "L3": (TRAINING_PRESET, FRAMEWORK_ROWS), "L5": (TRAINING_PRESET, FRAMEWORK_ROWS), "Sc3": (AGENTS_PRESET, ()), "En4": (AGENTS_PRESET, AGENT_ROWS),
+                   "L4r": (TRAINING_PRESET, (CausalDiagnosis_ROW, CausalDiagnosis_MCP_ROW))}
 # the arm of that reference line, on the grid and on the leaderboard alike
 REFERENCE_ARM = "the reference, the agent as released"
 

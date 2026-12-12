@@ -9,7 +9,9 @@ that a kill cut off its start line alone. The driver binds the episode folder ar
 nothing is written. The binding is module-wide, so that a port that plays its steps in a thread reaches it, as the idle hook
 (CausalDiagnosis.agents.utils.idle_hook) does. Each write of a line, its copy, its comparison and its append, is one span of the
 ledger of the episode (CausalDiagnosis.utils.outside_calls.spanned), which the thinking clock does not charge where it charges
-wall seconds, so that the trace is not charged as the agent's thinking."""
+wall seconds, so that the trace is not charged as the agent's thinking. A caller whose record is not yet the dict of its fields
+hands a function of no arguments that makes it, as the CausalDiagnosis controller does with the copy of a plan, and the write
+calls it inside its span, so that this copy is part of the write too."""
 import copy
 import json
 from contextlib import contextmanager
@@ -49,19 +51,27 @@ def _append(kind, index, part, fields):
             trace.write(line + "\n")
 
 
+def _fields(fields):
+    """The fields of a record: the dict itself, or the dict that a function of no arguments makes, called here inside the span."""
+    return fields() if callable(fields) else fields
+
+
 def started(kind, index, fields):
-    """The start line of a record: its fields as they stand."""
+    """The start line of a record: its fields as they stand, or as the function fields makes them."""
     if _FOLDER is not None:
         with outside_calls.spanned(outside_calls.TRACE):
+            fields = _fields(fields)
             # a deep copy, so that a list or a dict that the record changes in place differs from its start value in ended
             _STARTS[(kind, index)] = copy.deepcopy(fields)
             _append(kind, index, "start", fields)
 
 
 def ended(kind, index, fields):
-    """The end line of a record: the fields that it gained or changed since its start line, every field without one."""
+    """The end line of a record: the fields that it gained or changed since its start line, every field without one; fields may
+    be a function that makes them, as in started."""
     if _FOLDER is not None:
         with outside_calls.spanned(outside_calls.TRACE):
+            fields = _fields(fields)
             start = _STARTS.pop((kind, index), {})
             _append(kind, index, "end", {key: value for key, value in fields.items() if key not in start or start[key] != value})
 

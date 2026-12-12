@@ -96,6 +96,39 @@ def test_a_commitment_stands_and_a_changed_commitment_is_refused_with_the_change
     assert inspect_plan(plan(step("answer", text="ready")), board, ledger, table, ()).steps[0].stood is None
 
 
+def test_the_key_revisable_after_lets_one_changed_commitment_through_after_a_repair_is_answered_and_closed():
+    """The clause of single_commitment read from the key revisable_after of the row of the commitment: once a write of the class
+    that the key names is answered on a target whose repair is no longer open, one changed commitment passes. Before that
+    write, while its repair is open, without the key, as the second changed commitment of one plan and after a second answered
+    commitment, the changed commitment is refused as before."""
+    table, ledger, board = setup("single")
+    answer = replace(table.tools["answer"], ends=False, revisable_after="repair")
+    repair = replace(answer, name="replace", role="act", write="repair", target="part", commits=False, candidate=(),
+                     revisable_after=None)
+    table = replace(table, tools={answer.name: answer, repair.name: repair})
+    board.table = table
+
+    def refused(problems):
+        return bool(problems) and all("another commitment" in reason for reason in problems)
+
+    changed = plan(step("answer", text="changed"))
+    record(board, step("answer", text="ready"))
+    assert refused(check_plan(changed, board, ledger, table, ()))  # no repair answered yet
+    record(board, step("replace", part="P1"))
+    assert check_plan(changed, board, ledger, table, ()) == []
+    ledger.open["P1"] = 5
+    assert refused(check_plan(changed, board, ledger, table, ()))  # its repair is still open
+    ledger.open.clear()
+    plain = replace(table, tools={**table.tools, answer.name: replace(answer, revisable_after=None)})
+    board.table = plain
+    assert refused(check_plan(changed, board, ledger, plain, ()))
+    board.table = table
+    twice = inspect_plan(plan(step("answer", text="changed"), step("answer", text="changed again")), board, ledger, table, ())
+    assert [index for index, _reason in twice.problems] == [2] and "another commitment" in twice.problems[0][1]
+    record(board, step("answer", text="changed"))
+    assert refused(check_plan(plan(step("answer", text="changed again")), board, ledger, table, ()))  # the one revision is made
+
+
 def test_standing_steps_do_not_spend_the_call_limit_and_checking_changes_no_live_state():
     table, ledger, board = setup(steps_left=1)
     item = step("get_asset_profile")

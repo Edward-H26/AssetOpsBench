@@ -182,9 +182,9 @@ def runner_header(t):
 PROMPT = "MADE_UP_PROMPT_TEXT"  # the made-up prompt in every made-up line of an engine export, which no output may hold
 
 
-def export_line(received, prompt_tokens, completion_tokens, queue=0.25, prefill=0.5, decode=2.0, cached=0):
+def export_line(received, prompt_tokens, completion_tokens, queue=0.25, prefill=0.5, decode=2.0, cached=0, id="made_up"):
     """One made-up line of the engine's export, with every key that the engine writes, of a request received at the epoch received,
-    queued for queue seconds, in its prefill for prefill seconds and in its decode for decode seconds."""
+    queued for queue seconds, in its prefill for prefill seconds and in its decode for decode seconds, under the id of its request."""
     forward = received + queue
     finished = forward + prefill + decode
     return {"request_received_ts": received, "api_server_dispatch_finish_ts": received, "queue_time": queue,
@@ -192,7 +192,7 @@ def export_line(received, prompt_tokens, completion_tokens, queue=0.25, prefill=
             "response_sent_to_client_ts": finished, "e2e_latency": finished - received, "decode_throughput": 0.0,
             "prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens, "cached_tokens": cached,
             "cached_tokens_details": None, "reasoning_tokens": 0, "finish_reason": {"type": "stop"}, "num_retractions": 0,
-            "id": "made_up", "dp_rank": None, "weight_version": "default", "weight_versions": None,
+            "id": id, "dp_rank": None, "weight_version": "default", "weight_versions": None,
             "request_parameters": json.dumps({"text": PROMPT, "stream": False})}
 
 

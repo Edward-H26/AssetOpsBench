@@ -5,7 +5,10 @@ The switch time_tools lists the two time tools get_current_time and wait_for_not
 AssetOpsBench rows, while the rig's action server lists them on every row as its wait. Off, the clock
 mode is declared and the time tools are not listed, so time passes only in a wait of the rig's own tools or in a declared
 duration of the advanced real-time clock. The switch think_seconds_per_cycle also takes the mapping {"scale": x}, x times
-the rate of the asset file, so the thinking price presets follow the value the asset file declares."""
+the rate of the asset file, so the thinking price presets follow the value the asset file declares. The switch time_reminder,
+a toggle that the layer leaves off when it is named and only a setting of the switch turns on, ends every model request of the
+CausalDiagnosis agent with the line of the time reminder (CausalDiagnosis.agents.utils.time_reminder) and adds cycles_left to the
+envelope and the status; the loader refuses it on a row without a clock, where no cycle runs that the line could count."""
 import math
 
 from CausalDiagnosis.datasets.dataset_loader.profile_registry import get_profile
@@ -13,7 +16,7 @@ from CausalDiagnosis.datasets.dataset_loader.profile_registry import get_profile
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.layers.small_switch import Switch, asset_value
 
 NAME = "real_time"
-FIELDS = ("clock_mode", "seconds_per_token", "think_seconds_per_cycle", "time_tools")
+FIELDS = ("clock_mode", "seconds_per_token", "think_seconds_per_cycle", "time_tools", "time_reminder")
 CLOCK_MODES = ("declared", "generation_time", "instant", "generated_tokens")
 # the mode whose thinking time is the tokens the agent's model generated since the previous call times seconds_per_token, so
 # that the charge of a call is the same whatever the load of the machine that serves the model
@@ -41,6 +44,9 @@ SWITCHES = {s.name: s for s in (
     Switch("think_seconds_per_cycle", ("think_seconds_per_cycle",), off=asset_value("think_seconds_per_cycle"), on=asset_value("think_seconds_per_cycle"),
            parameters=_scaled_think_seconds),
     Switch("time_tools", ("time_tools",), off=lambda profile: {"time_tools": False}, on=lambda profile: {"time_tools": True}),
+    # off in every registered preset
+    Switch("time_reminder", ("time_reminder",), off=lambda profile: {"time_reminder": False}, on=lambda profile: {"time_reminder": True},
+           toggle=True),
 )}
 
 

@@ -309,3 +309,101 @@ def test_the_note_of_an_episode_counts_its_unjoined_calls_its_differing_calls_an
     assert counts == (1, 2, 3) and len(set(counts)) == 3  # the control
     assert found["engine_note"] == ("1 model calls have no line of the engine; 2 joined calls differ in their token counts; 3 lines of "
                                     "retried attempts are added to their calls")
+
+
+def with_ids(parts, lines):
+    """The calls of an episode and the lines of its export with one distinct id on each call and on the line received just after it
+    starts, as the engine and both recorders keep them, the other lines keeping the made-up id of START."""
+    for k, call in enumerate(parts["llm_calls"]):
+        call["response_id"] = f"reply-{k}"
+    for k, (start, *_rest) in enumerate(CALLS):
+        for found in lines:
+            if found["request_received_ts"] == made_up.wall(start + 0.0625):
+                found["id"] = f"reply-{k}"
+
+
+def test_the_join_by_id_ties_the_same_calls_as_the_join_by_time_and_counts_its_lines(tmp_path):
+    """With a distinct id on every call and on its line, at one run in flight, every call answered at its first attempt keeps the
+    figures of the join by time (7.3), and the summary gains the two counts of the pass by id; without ids it keeps its eight keys."""
+    plain = profile(tmp_path, export(tmp_path))
+    parts = made_up.known_episode()
+    folder = export(tmp_path / "ided", change=lambda lines: with_ids(parts, lines))
+    tied = profile(tmp_path / "ided", folder, parts=parts)
+    assert len(plain[3]) == 8 and "id_lines" not in plain[3]
+    assert tied[3] == {**plain[3], "id_lines": 3, "duplicate_id_lines": 0}
+    assert tied[2] == plain[2]
+
+
+def test_the_pass_by_id_counts_a_duplicate_apart_and_a_call_whose_id_met_no_line_takes_none(tmp_path):
+    """Two lines with the id of the first call are counted apart and taken by none, and the first call, whose id met no single line,
+    takes no line by time either; a call whose id no line carries takes none, its line by time being passed over. The control is the
+    second call, tied by its id."""
+    parts = made_up.known_episode()
+
+    def change(lines):
+        with_ids(parts, lines)
+        lines.append({**next(found for found in lines if found["id"] == "reply-0"), "request_received_ts": made_up.wall(5.0)})
+        next(found for found in lines if found["id"] == "reply-2")["id"] = "made_up"
+    folder = export(tmp_path, change=change)
+    _row, _cell, calls, engine = profile(tmp_path, folder, parts=parts)
+    assert (engine["id_lines"], engine["duplicate_id_lines"]) == (1, 2)
+    assert [call["call"] for call in calls] == [1]  # the control: the second call alone is tied
+    assert engine["passed_lines"] == 3 + 1 and engine["joined_calls"] == 1
+
+
+def test_every_line_is_counted_once_and_the_pass_by_id_does_not_depend_on_the_order(tmp_path):
+    """P5: every line read is tied by id, tied by time, passed over, received while two calls were open or counted apart for a duplicate
+    id, exactly once; a call takes at most one line by id; and the pass by id gives the same ties for any order of the lines and of the
+    calls."""
+    import random
+    parts = made_up.known_episode()
+
+    def change(lines):
+        with_ids(parts, lines)
+        lines.append({**lines[2], "request_received_ts": made_up.wall(4.5), "id": "reply-1"})  # a second line of the id of the second call
+        lines.append(made_up.export_line(made_up.wall(10.0), 200, 50, id="retry"))  # a retried attempt of the second call
+    folder = export(tmp_path, change=change)
+    _row, _cell, calls, engine = profile(tmp_path, folder, parts=parts)
+    by_time = sum(call["engine_lines"] for call in calls) - engine["id_lines"]
+    assert engine["id_lines"] + by_time + engine["passed_lines"] + engine["ambiguous_lines"] + engine["duplicate_id_lines"] == engine["lines"]
+    _files, lines, _unread = engine_export.read_export([folder])
+    tied, apart, unmet = engine_export.tie_by_id(parts["llm_calls"], lines)
+    assert len(set(tied.values())) == len(tied) and not set(tied.values()) & apart
+    rng = random.Random(7)
+    for _ in range(5):
+        order_calls, order_lines = rng.sample(range(len(parts["llm_calls"])), len(parts["llm_calls"])), rng.sample(range(len(lines)), len(lines))
+        shuffled = engine_export.tie_by_id([parts["llm_calls"][i] for i in order_calls], [lines[j] for j in order_lines])
+        assert {order_calls[i]: order_lines[j] for i, j in shuffled[0].items()} == tied
+        assert {order_lines[j] for j in shuffled[1]} == apart and {order_calls[i] for i in shuffled[2]} == unmet
+
+
+def test_above_one_run_in_flight_the_join_is_by_id_alone_and_says_so(tmp_path):
+    """At more runs in flight than one a call with an id is tied by it (A2 of 7.3), the lines that no id ties are passed over, and the
+    printed line holds the note; without an id the refusal of START stands, the control."""
+    meta = made_up.model_meta(runs_in_flight=2)
+    parts = made_up.known_episode()
+    folder = export(tmp_path, change=lambda lines: with_ids(parts, lines))
+    _row, _cell, calls, engine = profile(tmp_path, folder, parts=parts, meta=meta)
+    assert [call["call"] for call in calls] == [0, 1, 2] and engine["passed_lines"] == 3 and engine["ambiguous_lines"] == 0
+    printed = profile_table.render_engine(engine)
+    assert printed[0].endswith("3 lines tied by id, 0 counted apart for a duplicate id") and printed[1] == engine["by_id_note"]
+    refused = profile(tmp_path / "plain", export(tmp_path / "plain"), meta=meta)[3]
+    assert refused == {"note": "the join by time needs one run in flight, and the model runs read play 2"}
+
+
+def test_a_line_received_while_two_calls_are_open_is_tied_by_its_id(tmp_path):
+    """A1 of 7.3: the second call starts before the first ends, so the rule by time counts the line of each apart, while the ids tie
+    each line to its call."""
+    def overlap(parts):
+        parts["llm_calls"][1]["started_at"] = made_up.wall(4.5)
+        return parts
+    plain = profile(tmp_path, export(tmp_path, change=lambda lines: lines.append(made_up.export_line(made_up.wall(5.0), 1, 1))),
+                    parts=overlap(made_up.known_episode()))[3]
+    parts = overlap(made_up.known_episode())
+
+    def change(lines):
+        with_ids(parts, lines)
+        lines.append(made_up.export_line(made_up.wall(5.0), 200, 50, id="reply-1"))
+        lines.remove(next(found for found in lines if found["request_received_ts"] == made_up.wall(9.5625)))
+    tied = profile(tmp_path / "ided", export(tmp_path / "ided", change=change), parts=parts)
+    assert plain["ambiguous_lines"] >= 1 and tied[3]["ambiguous_lines"] == 0 and [call["call"] for call in tied[2]] == [0, 1, 2]

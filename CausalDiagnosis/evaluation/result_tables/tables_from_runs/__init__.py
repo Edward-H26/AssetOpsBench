@@ -69,13 +69,15 @@ from .cell_statistics import (
     Fraction, JUDGE_CRITERIA, JUDGE_OUTCOMES, OUTCOME_COUNTING, PAPER_PROTOCOL, PROPORTIONS, STATIC_OUTCOMES, _r,
     cluster_floor, completeness, counting_text, counts_as_failure, groups, paired_difference, registered,
     registered_of, row_status, run_configuration, summary, too_few_clusters, training, value)
-from .family_correction import floor_cells, holm_joint, holm_over, reading, registered_floor, registered_size, untested
+from .family_correction import RANDOM_POLICY as RANDOM_POLICY, floor_cells, holm_joint, holm_over, reading, registered_size, untested
 from .episode_selection import (
     ABLATION_PLACES, AGENTS_PRESET, CONDITION, EN4_PRESET, HEALTHY_CONTROL_PRESET, MAIN_LEVELS, PRESET_LEVELS,
     POLICY_TABLE_LABELS, REFERENCE_LABELS, SWITCH_ABLATIONS, agent_episodes, at_main_settings, at_read, config_clock_mode, preset_config,
     read_of, switch_episodes, switch_of)
+from .episode_selection import REVISION_ABLATION as REVISION_ABLATION
 from .ablation_tables import (
     BINS, MISDIAGNOSIS_ABLATION, rankings, spearman, table_a12, table_misdiagnosis_price, verifier)
+from .ablation_tables import table_revise_after_repair as table_revise_after_repair
 from .episode_fields import (
     DETERIORATION_EVENTS, GENERATION_TIME, THINKING_SPLIT, add_derived_fields, deterioration,
     first_ranking_shares_faulty_set, foreign_judges, judge_fields, merged_spans, pairwise_agreement, planned_steps,

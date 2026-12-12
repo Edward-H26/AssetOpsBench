@@ -7,8 +7,9 @@
 # Adapted from are/simulation/apps/system.py and from Environment.wait_for_next_notification in
 # are/simulation/environment.py of facebookresearch/meta-agents-research-environments at commit
 # a9fd2edccb4bc7e22fbf45c8482a5fef30a2a5a4. Changes: the time is an integer cycle of a deterministic clock instead of a
-# wall clock timestamp, the tool descriptions speak of the cycles of the asset, the rig's by default, the timeout defaults
-# to the cycles left before the horizon, and the wait runs the clock one cycle at a time instead of jumping between
+# wall clock timestamp, the tool descriptions speak of the cycles of the asset, the rig's by default, the timeout has no
+# default and is at least one cycle, where ARE's defaults to 0 and takes 0, and the wait runs the clock one cycle at a
+# time instead of jumping between
 # timestamps, since every cycle of the rig runs processes whose events exist only once the cycle has run, and on a configuration
 # whose clock leaves out the waits for the calls of servers outside the environment the description of get_current_time says so.
 """The two time tools an agent has, after ARE's System app: get_current_time, which reads the clock and never moves it,
@@ -25,7 +26,7 @@ GET_CURRENT_TIME = ("Get the current time without moving the clock: the cycle, t
                     "clock mode the seconds between your calls, and in the generated_tokens clock mode the seconds_per_token of "
                     "every token you generate between them, add up, and every full think_seconds_per_cycle of them moves the "
                     "clock one cycle before your next call runs. Free, takes no time. Like every answer of this server, it also "
-                    "lists the notifications since the previous call.")
+                    "lists the notifications since the previous step.")
 
 
 # the words of the description of get_current_time after which a configuration that leaves out the waits for outside calls says so
@@ -55,7 +56,7 @@ def wait_for_notification_description(noun):
     return ("Wait for a specified number of cycles or until the next notification is received, whichever comes first, "
             f"and return what ended the wait. The {noun} runs while it waits, so downtime accrues. Use it only when there "
             "are no other tasks to perform, for example while work orders are open. timeout is the largest number of "
-            "cycles to wait, the cycles left before the horizon when it is left empty.")
+            "cycles to wait, a positive integer.")
 
 
 @dataclass

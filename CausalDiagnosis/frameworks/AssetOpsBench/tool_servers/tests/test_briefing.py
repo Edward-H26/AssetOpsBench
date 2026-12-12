@@ -152,7 +152,7 @@ def test_the_alarm_rule_stands_on_the_rows_that_list_notifications(world, row):
     that only a new reading shows a later excursion. No other row and no level 1 text says it."""
     level1, _ = text_of(world, row, level=1)
     level2, _ = text_of(world, row, level=2)
-    listed = "notifications since the previous call of" in level2
+    listed = "notifications since the previous step of" in level2
     assert listed == (row not in ("base", "priced"))
     assert (level1.count(ALARM_ONCE), level2.count(ALARM_ONCE)) == (0, 1 if listed else 0)
     assert "once per channel" in ALARM_ONCE and "summarize_changes_since" not in ALARM_ONCE

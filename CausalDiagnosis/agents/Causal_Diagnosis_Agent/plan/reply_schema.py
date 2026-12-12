@@ -21,6 +21,8 @@ from CausalDiagnosis.utils.json_digest import digest as json_digest
 
 
 PLAN, DIFFERENTIAL = "plan", "differential"  # the names of the two schemas in the request
+NEXT_STEP = "next_step"  # the name of the schema of the reply to a next-step request (NEXT_STEP_SCHEMA)
+# sixteen hex digits are 64 bits, so two of n schemas share a name with a probability of about n ** 2 / 2 ** 65
 DIGEST_DIGITS = 16  # the hex digits of the SHA-256 of the canonical JSON that name a schema in the records
 # the reply of the orientation turn: the list of the differential, each entry a component, the symptoms expected of it and the failure
 # mode identifiers behind it
@@ -55,6 +57,9 @@ HEAD_ORDER = ("why", "follow", "candidates", "steps")  # the free text first, so
 RANK = {"type": "integer", "minimum": 1}  # the rank of a candidate, the lower bound of its reader
 SPAN = {"type": "array", "items": {"type": "integer", "minimum": 1}, "minItems": 2, "maxItems": 2}  # the first and the last observation
 IDENTIFIERS = {"type": "array", "items": {"type": "string"}}  # the identifiers a step or a candidate cites
+# the reply to a next-step request: one line of why first, as in a plan, then the number of one offered step, which has the shape of a
+# rank; no fact is in it, so one schema serves every turn and every table, and the reader holds the number to the count of the list
+NEXT_STEP_SCHEMA = {"type": "object", "properties": {"why": {"type": "string"}, "step": dict(RANK)}, "required": ["why", "step"], "additionalProperties": False}
 
 
 def _passed(schema):

@@ -13,7 +13,7 @@ report of a run stays beside its synced run folder, outside the fork.
 
 ## Files
 
-- `run_folder_names.py`, `scenario_file.py` and `scenario_sets.py` holds the pinned scenario file (Hugging Face commit d925adb and its SHA-256), the 120 runnable ids by
+- `run_folder_names.py`, `scenario_file.py` and `scenario_sets.py` hold the pinned scenario file (Hugging Face commit d925adb and its SHA-256), the 120 runnable ids by
   family, the ten ids of the pilot mode, the family and task kind of an id, the names of the two ports and the file names
   of a run.
 - `fetch_public_servers_and_data.py` fetches the servers and the data of IBM's public branches by commit into a folder outside the repository,
@@ -23,6 +23,8 @@ report of a run stays beside its synced run folder, outside the fork.
   `--judge-model` it requires `--judge-base-url`, so that no trajectory leaves for a default endpoint.
 - `reproduction_tables.py` holds the paper's granite values that the check compares with and reads scored run folders of one model.
 - `acceptance_check.py` checks a port against the paper on scored runs and writes its report.
+- `ledger_fields.py` declares the kind of run that this reproduction writes as the run ledger reads it: its settings, its data,
+  its scorer code and the files its scorer writes after the run.
 - `tests/` plays each port on one scenario with a scripted completion endpoint and a stand-in MCP server, the scorer on a
   fixture, the reader of scored runs and the acceptance rule on hand-made `scores.csv` files, without network.
   `test_layer_b.py` runs layer B's functions without a network, and with `AOB_LAYER_B` naming a built folder also the
@@ -215,12 +217,13 @@ bash $H/submit.sh serve_model.sbatch --export=$E,RUN_AFTER_SERVE=$A/run_reproduc
 The full run is the same with `AOB_MODE=full`. A serving job that is already up takes the script as a step,
 `srun --jobid=<job> --overlap --export=ALL,AOB_MODE=pilot bash $A/run_reproduction.sh`, and a CPU job of its own works
 when a CPU node reaches the GPU node's port, `sbatch --export=ALL,AOB_MODE=full $A/run_reproduction.sh`.
-The script installs couchdb3 2.0.2 (the pin of `uv.lock`) into the fork's `.venv` when absent,
+The script stops with exit 2 when the environment of the lock lacks one of couchdb3, litellm, torch, transformers and
+tsfm_public (`setup_env.sbatch` builds that environment). Otherwise it
 downloads the scenario file into the data folder, builds layer B there once, pulls `docker://couchdb:3.5` once into
 `$WORK/images`, starts CouchDB on node local disk, runs the driver, scores the run (with the judge under both protocols when
 `JUDGE_MODEL` is set) and checks each port the run played, writing the reports into
 `$WORK/runs/aob_repro/<mode>_<job id>/results/`. `AOB_AGENTS` names the ports to play, both by default. The log carries
-`ACCEPTANCE_EXIT` and `PE_ACCEPTANCE_EXIT` with the exit code of each check and ends with `CD_AOB_REPRO_DONE`.
+`ACCEPTANCE_EXIT` and `PE_ACCEPTANCE_EXIT` with the exit code of each check and ends with `CAUSALDIAGNOSIS_AOB_REPRO_DONE`.
 
 The exit code of a check is 0 when every check that decides passes, 1 when one fails, and 3 when the runs cannot decide,
 which holds for an unfinished run, for a list of ids, for more than one run per scenario and for the pilot. A pilot run

@@ -1,6 +1,7 @@
 """The file lists of a run (design.CODE_LISTS, AGENT_LISTS) and its identity (run_ledger/): every file of the tree
-under the roots lies in one list or in agent lists only, the lists that an episode loads hold what it loads, the identity moves
-with the files of a run's own agent, and the tables of record are built without any module of the list rendering."""
+under the roots lies in one list or in agent lists only, a pattern that starts with a folder name matches at its own folder
+level alone, the lists that an episode loads hold what it loads, the identity moves with the files of a run's own agent, and the
+tables of record are built without any module of the list rendering."""
 import json
 import os
 import subprocess
@@ -11,7 +12,7 @@ from CausalDiagnosis.experiments.run_verification import run_identity_file_lists
 from CausalDiagnosis.experiments.run_verification import run_ledger as ledger
 from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import ROOT
 
-NOT_LOADED = ("scoring", "analysis", "training", "upstream", "rendering", "checks", "documents", "reproduction", "tool_loop")
+NOT_LOADED = ("scoring", "analysis", "training", "upstream", "rendering", "checks", "documents", "reproduction", "tool_loop", "program_core")
 
 
 def _fresh(code, cwd=ROOT):
@@ -60,6 +61,7 @@ def test_every_file_under_the_roots_lies_in_exactly_one_list_or_in_agent_lists_o
     assert run_identity_file_lists.role_of("cluster", "causal") == "bound" and "cluster" not in ledger.identity_lists("causal")
     assert run_identity_file_lists.lists_of("CausalDiagnosis/agents/utils/tool_call_loop.py") == ("tool_loop",)
     assert run_identity_file_lists.role_of("tool_loop", "causal") == "bound" and "tool_loop" not in ledger.identity_lists("causal")
+    assert run_identity_file_lists.lists_of("CausalDiagnosis/utils/code_mode/host.py") == ("program_core",) and run_identity_file_lists.lists_of("CausalDiagnosis/utils/code_mode/tests/test_worker.py") == ("checks",)
     assert run_identity_file_lists.lists_of("CausalDiagnosis/experiments/table_definitions/serving_of_record.json") == ("analysis",)
     assert run_identity_file_lists.lists_of("CausalDiagnosis/results/tables/AGENTS.csv") == () and run_identity_file_lists.lists_of("CausalDiagnosis/mcp_servers/Causal_Diagnosis_MCP/offline/models.json") == ()
 
@@ -76,6 +78,33 @@ def test_the_rule_of_the_inputs_of_a_framework_catches_only_the_data_folder_dire
     files = [path.relative_to(ROOT).as_posix() for path in (ROOT / run_identity_file_lists.FRAMEWORK_ROOT).rglob("*") if path.is_file()]
     outside = [path for path in files if run_identity_file_lists.matches(path, rule) and path.split("/")[depth + 1] != "data"]
     assert outside == [], outside[:5]
+
+
+def test_a_pattern_that_starts_with_a_folder_name_matches_at_its_own_folder_level_alone():
+    """A pattern of a list that starts with a plain folder name, such as the data script that the folder of every asset under
+    CausalDiagnosis/datasets keeps, matches a file at its own folder level alone, each * within one folder name, so a file of that
+    name a folder deeper down takes no list by it and lies in the list of the other files of its folder, as the rule of the inputs
+    of a framework catches only the data folder directly under a framework folder. A pattern whose first name holds *, such as
+    *.md, still matches at any depth."""
+    lists = (*run_identity_file_lists.CODE_LISTS.items(), *run_identity_file_lists.FRAMEWORK_LISTS, *run_identity_file_lists.AGENT_LISTS.items(),
+             ("excluded", run_identity_file_lists.EXCLUDED), ("upstream", run_identity_file_lists.UPSTREAM))
+    rules = [(name, rule) for name, listed in lists for rule in listed if "*" in rule]
+    crossing = {rule for _name, rule in rules if not rule.endswith("/") and "*" in rule.split("/", 1)[0]}
+    assert crossing and any(rule not in crossing for _name, rule in rules)
+
+    def made_up(rule, name):
+        """The path that puts name in place of every * of a rule, with a file inside the folder of a folder rule."""
+        return rule.replace("*", name) + ("made_up.py" if rule.endswith("/") else "")
+    level, deeper = "made_up_1", "made_up_1/made_up_2"  # one folder name, and two folder names where the rule has one
+    wrong = {rule: made_up(rule, deeper) for _name, rule in rules if not run_identity_file_lists.matches(made_up(rule, level), rule)
+             or run_identity_file_lists.matches(made_up(rule, deeper), rule) != (rule in crossing)}
+    assert wrong == {}
+    own = [(name, rule) for name, rule in rules if name in run_identity_file_lists.CODE_LISTS and not rule.endswith("/") and rule not in crossing]
+    assert own
+    for name, rule in own:
+        path = made_up(rule, deeper)
+        assert run_identity_file_lists.lists_of(made_up(rule, level)) == (name,), rule
+        assert run_identity_file_lists.lists_of(path) == run_identity_file_lists.lists_of(f"{path.rsplit('/', 1)[0]}/made_up.py"), path
 
 
 def test_no_module_of_scoring_analysis_training_or_upstream_is_loaded_by_an_episode():

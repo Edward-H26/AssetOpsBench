@@ -85,7 +85,7 @@ case "$PLAY" in /*) PLAY_PATH=$PLAY ;; *) PLAY_PATH=$GRIDS/$PLAY ;; esac
 # pipe early would make a long file read as one with nothing pending
 if ! awk '!/^#/ && /[^[:space:]]/ { found = 1; exit } END { exit !found }' "$PLAY_PATH"; then
   echo "nothing pending in $PLAY"
-  echo "CD_RUN_LINES_DONE $RUNS/grid_${SLURM_JOB_ID:-manual}"
+  echo "CAUSALDIAGNOSIS_RUN_LINES_DONE $RUNS/grid_${SLURM_JOB_ID:-manual}"
   exit 0
 fi
 require_module couchdb3
@@ -199,5 +199,5 @@ wait "$GRID_PID"
 STATUS=$?
 if [ -n "$FORWARDED" ]; then wait "$GRID_PID" 2>/dev/null; AGAIN=$?; [ "$AGAIN" = 127 ] || STATUS=$AGAIN; fi
 echo "RUN_GRID_EXIT $STATUS"
-[ "$STATUS" != 0 ] || echo "CD_RUN_LINES_DONE $RUNS/grid_${SLURM_JOB_ID:-manual}"
+[ "$STATUS" != 0 ] || echo "CAUSALDIAGNOSIS_RUN_LINES_DONE $RUNS/grid_${SLURM_JOB_ID:-manual}"
 exit "$STATUS"

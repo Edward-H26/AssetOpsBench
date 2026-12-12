@@ -1,6 +1,7 @@
 import hashlib
 import json
 from pathlib import Path
+from CausalDiagnosis.agents.utils.mcp_sessions import PRIVATE_SUFFIX
 from CausalDiagnosis.experiments.episode_runners.episode_launchers import LAUNCH_PRIVATE
 from CausalDiagnosis.experiments.run_verification.public_record import PRIVATE_FILE
 from CausalDiagnosis.utils.atomic_writes_and_locks import LOCK_SUFFIX
@@ -22,12 +23,13 @@ def sha256_of(path):
 
 
 def ignored(relative):
-    """Whether a path relative to a run folder is one that no ledger records: a name of IGNORED_NAMES, a lock file, which
+    """Whether a path relative to a run folder is one that no ledger records: a name of IGNORED_NAMES, the private file of the raw
+    error output of a server start (mcp_sessions.private_log), which lies outside the published set, a lock file, which
     atomic_writes_and_locks.locked leaves empty beside the file it locks and which records nothing of a run, or a path through a
     folder of IGNORED_DIRS. The ledger check (verify_results_folder.py) and the file table of a walkthrough page leave them out
     as well, also where a ledger recorded one."""
     relative = Path(relative)
-    return relative.name in IGNORED_NAMES or relative.name.endswith(LOCK_SUFFIX) or bool(IGNORED_DIRS & set(relative.parts))
+    return relative.name in IGNORED_NAMES or relative.name.endswith((PRIVATE_SUFFIX, LOCK_SUFFIX)) or bool(IGNORED_DIRS & set(relative.parts))
 
 
 def file_hashes(folder, exclude=()):

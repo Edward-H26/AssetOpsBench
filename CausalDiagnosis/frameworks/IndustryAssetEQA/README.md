@@ -58,8 +58,10 @@ data/pdm/
         upstream/
 ```
 
-`CausalDiagnosis/.gitignore` excludes `data/`, including generated facts, questions,
-upstream code copies and check reports. No dataset records are committed.
+`CausalDiagnosis/.gitignore` excludes the contents of the `data/` folder of every
+framework and keeps only a `CHECKSUMS.txt` directly inside it, so everything in the layout
+above, including the raw files, generated facts, questions, upstream code copies and check
+reports, stays out of the repository. No dataset records are committed.
 
 ## Build facts and descriptive questions
 

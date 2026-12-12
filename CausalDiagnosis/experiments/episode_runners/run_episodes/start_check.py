@@ -2,7 +2,7 @@ import os
 from CausalDiagnosis.utils import numeric_configuration
 from CausalDiagnosis.experiments.run_verification import run_ledger as ledger
 from CausalDiagnosis.experiments.table_definitions.experiment_tables import ARM_PRESETS, LADDER, RUNS_IN_FLIGHT, AGENTS_PRESET, HEALTHY_CONTROL_PRESET, TRAINING_PRESET, TOKEN_PRESETS
-from CausalDiagnosis.experiments.table_definitions.training_variants import DEVELOPMENT, adapter_of, block_of
+from CausalDiagnosis.experiments.table_definitions.training_variants import DEVELOPMENT, adapter_of, block_of, is_marker
 from . import agent_kinds, run_record
 
 
@@ -32,12 +32,49 @@ def tree_reasons():
     return ledger.code_identity.tree_record_reasons()
 
 
+def trained_inputs(a, config):
+    """The adapter and the block that the trained variant of a run plays, each under the name that a reason gives it and as run.json
+    records it (adapter_of, block_of), None for one that the variant does not play. The adapter of a fold whose gate left it without
+    one is the marker of that fold."""
+    adapter = adapter_of(a.agent, a.training_variant, a.training_fold, config.asset_id, split=a.training_split)
+    _text, block = block_of(a.agent, a.training_variant, a.training_fold, config.asset_id, split=a.training_split)
+    return (("the adapter", adapter), ("the block", block))
+
+
 def stamped_inputs(a, config):
     """The adapter and the block of the trained variant of a run that carry the stamp of the runs they were built from, which the
     data builder and the export of a loop write into their records, so that a run on them is not registered either."""
-    adapter = adapter_of(a.agent, a.training_variant, a.training_fold, config.asset_id, split=a.training_split)
-    _text, block = block_of(a.agent, a.training_variant, a.training_fold, config.asset_id, split=a.training_split)
-    return [name for name, record in (("the adapter", adapter), ("the block", block)) if (record or {}).get("stamp")]
+    return [name for name, record in trained_inputs(a, config) if (record or {}).get("stamp")]
+
+
+def behind(name, record):
+    """What the reason of foreign_code names behind an input of a trained variant: the data of an adapter, the data of a fold whose
+    gate left it without one, or the loop of a block."""
+    if name == "the block":
+        return f"the loop of the block {record['name']}"
+    if is_marker(record):
+        return f"the data of fold {record['fold']}, which trained no adapter,"
+    return f"the data of the adapter {record['name']}"
+
+
+def foreign_code(a, config):
+    """The reason that the trained variant of a run plays an adapter or a block of another code identity than the run's own, one
+    reason beside the one of the stamp, in a list of one or none. It names the run's identity and each input whose identity differs
+    with the identity behind it: behind an adapter, and behind a fold whose gate left it without one, the code_identity that the
+    data manifest of the agent and fold records, and behind a block the code identity of the run of its loop, which the export
+    writes into its record. A record without the field differs from every identity. The run's own identity is the one that
+    run.json of the run records (ledger.code_record), asked only of a run that plays an adapter or a block, so a run without
+    training never gets the reason."""
+    played = [(name, record) for name, record in trained_inputs(a, config) if record is not None]
+    identity = ledger.code_record(a.agent)["identity"] if played else None
+    differing = []
+    for name, record in played:
+        if (found := record.get("code_identity")) != identity:
+            held = f"has the code identity {found}" if found else "names no code identity"
+            differing.append(f"{behind(name, record)} {held}")
+    if not differing:
+        return []
+    return [f"the run of --training-variant {a.training_variant} has the code identity {identity}, and {' and '.join(differing)}"]
 
 
 FILLER_REASON = "a filler run keeps the runs in flight of its grid job and is never registered"
@@ -65,7 +102,7 @@ def registration(a, config, config_name, facts_path):
     read only, so a missing one stops it by name), the open values (rule 6), the serving of a model agent's endpoint and of a judge
     that judges in the run against the serving file of record, with the card of record (rules 7 and 8), the runs in flight of a preset
     with a clock (rule 9), the start set, the development split, the stamp of the adapter or the block that a trained variant
-    plays (rule 10). main() asks before any table could be written."""
+    plays and the code identity behind them, which is the run's own (rule 10). main() asks before any table could be written."""
     reasons = tree_reasons()
     filler = [FILLER_REASON] if getattr(a, "filler", False) else []
     # rule 3 for the loaded files of any list asks git about the commit, so it is asked only of a tree that passed the tree rules
@@ -88,6 +125,7 @@ def registration(a, config, config_name, facts_path):
         reasons.append(f"--training-split {a.training_split} plays the development split of a trial before the runs of record")
     if stamped := stamped_inputs(a, config):
         reasons.append(f"--training-variant {a.training_variant} plays {' and '.join(stamped)} built from runs that carry the stamp {STAMP}")
+    reasons += foreign_code(a, config)
     return reasons + filler
 
 

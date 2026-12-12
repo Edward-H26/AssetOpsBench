@@ -72,6 +72,8 @@ COMMANDS = {
         "leaderboard": ("evaluation.result_tables.leaderboard", "the leaderboard page"),
         "difficulty-table": ("evaluation.result_tables.difficulty_table", "the difficulty table of the datasheet"),
         "datasheet-statistics": ("evaluation.result_tables.datasheet_statistics", "the counts and statistics of docs/dataset.md"),
+        "knowledge-correlations": ("evaluation.result_tables.knowledge_correlations",
+                                   "the measured association of every component with every channel of an asset, from its recordings"),
         "publish-runs": ("evaluation.result_tables.publish_runs", "copy the readable part of the runs the tables read into one folder"),
     },
     "training": {
@@ -95,6 +97,8 @@ COMMANDS = {
     },
     "performance": {
         "profile-table": ("performance.profile_table", "the stage profile of the episodes of run folders, per episode, cell and job"),
+        "request-times": ("performance.request_times",
+                          "write the engine's times of every request of run folders into each of them, joined to the engine's export"),
         "tracking-export": ("performance.tracking_export",
                             "send finished run folders and training folders to Weights and Biases, after a dry run that prints it all"),
     },

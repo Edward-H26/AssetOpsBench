@@ -30,7 +30,7 @@ from CausalDiagnosis.mcp_servers.utils import ready_line as ready
 from CausalDiagnosis.mcp_servers.utils.transcript_hooks import transcribed
 
 from CausalDiagnosis.mcp_servers.Environment_Actions_MCP import episode_state as episode
-from CausalDiagnosis.environment.Causal_Diagnosis_Environment.briefing import DECLARATION_RULE, HOLD_SCORING, listed
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment.briefing import DECLARATION_RULE, HOLD_SCORING, listed, revision_sentences
 
 
 def _as_sent(json_type):
@@ -193,8 +193,9 @@ def descriptions(profile, config=None):
     """The descriptions of the tools that name the components, their number or the asset, from the asset profile: the
     hydraulic rig's texts for hyd_1. With the configuration of an episode the manual and the work order name the visit
     charge, the priority with the dependencies and the emergency mode only where the episode switches their card on
-    (repair_rules.cards, the rule of the briefing), and the time of a tool follows the clock; without one, as for a listing
-    before any episode, every clause stands."""
+    (repair_rules.cards, the rule of the briefing), the time of a tool follows the clock, and the diagnosis states the rule of the
+    revision after repair while that switch holds; without one, as for a listing before any episode, every clause of a card stands,
+    and the rule of the revision, which no registered preset turns on, does not."""
     components, noun, plain = list(profile.components), profile.text["short_noun"], profile.plain_statistic()
     cards = set(repair_rules.CARDS) if config is None else set(repair_rules.cards(config))
     free = _takes(config)
@@ -208,7 +209,8 @@ def descriptions(profile, config=None):
         "get_failure_modes": f"The failure mode codes of one component ({either}), or of all components for an empty string, each with its severity, recommended action, indicating channels and evidence identifier. Free, {free}.",
         "get_fix_history": f"The work orders on this {noun} before the episode started, oldest first, each with its evidence identifier hist/<n>, the component, the closing cycle (negative, before the start), the mode and the outcome. Free, {free}.",
         "lookup_fix": f"{_manual_line(either, cards)} Free, {free}.",
-        "submit_diagnosis": f"Submit the diagnosis: one condition level for each of the {count} components, with the comma separated evidence identifiers behind it (possibly empty). Accepted once per episode and never after a declaration of insufficient evidence. Free.",
+        "submit_diagnosis": " ".join((f"Submit the diagnosis: one condition level for each of the {count} components, with the comma separated evidence identifiers behind it (possibly empty). Accepted once per episode and never after a declaration of insufficient evidence. Free.",
+                                      *(revision_sentences(config) if config is not None else ()))),
         "declare_insufficient_evidence": ("Declare that the evidence cannot separate the remaining candidates and name the reading that would (a sensor group and a number of cycles), "
                                           f"with the comma separated evidence identifiers behind it. {DECLARATION_RULE} Accepted once per episode and never after a diagnosis; work orders stay allowed afterward. Free."),
         "create_work_order": _order_line(either, cards, config),

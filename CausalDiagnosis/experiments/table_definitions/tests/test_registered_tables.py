@@ -8,7 +8,6 @@ from CausalDiagnosis.evaluation.result_tables import tables_from_runs as aggrega
 # registered keys that name no printed table of their own, each with where its number appears instead
 NOT_A_TABLE = {
     "descriptive.exact_match": "a column of the main table, with its constant-answer baseline",
-    "descriptive.floor_of_pass": "a registered value, the floor of the pass rate, not a table",
     "descriptive.offline_accuracy": "a number quoted beside the main table, no row and no episode",
     "companions.En9": "the plain classifier in a table beside the main table, which aggregate.py names under no table id",
     "companions.healthy_control": "the companion statement of the rows printed by the table HEALTHY_CONTROL (descriptive.healthy_control)",

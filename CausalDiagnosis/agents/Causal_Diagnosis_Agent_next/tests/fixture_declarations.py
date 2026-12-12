@@ -124,6 +124,7 @@ RIG_CARDS = (
     {"kind": "failure", "parameters": {"patience": 0, "strict": False, "penalty": 0}},
 )
 RIG_EVENTS = ("work_order_executed", "work_order_closed", "failure", "alarm")  # the notifying events of the engine's contract
+RIG_STOPPING_EVENTS = ("alarm",)  # the stopping events of the engine's contract
 
 
 def _rig_advice(rows):
@@ -135,7 +136,7 @@ def rig_declaration():
     rows = rig_rows()
     return Declaration(asset_id="hyd_1", kind="recorded_levels", surface=None, vocabulary=RIG_VOCABULARY, rows=rows, listed_rows={},
                        server_roles={}, cards=RIG_CARDS, advice=_rig_advice(rows), events=RIG_EVENTS, rules=RecordedLevelsRules(),
-                       binding=None)
+                       binding=None, stopping_events=RIG_STOPPING_EVENTS)
 
 
 class AobBindingStub:
@@ -217,7 +218,8 @@ def aob_declaration(row="base"):
     rows = {**binding.rows(), **diagnostics}
     return Declaration(asset_id="hyd_1", kind="recorded_levels", surface="aob", vocabulary=RIG_VOCABULARY, rows=rows,
                        listed_rows=_aob_listed_rows(row_listing), server_roles=dict(AOB_ROLES), cards=RIG_CARDS,
-                       advice=_rig_advice(diagnostics), events=RIG_EVENTS, rules=RecordedLevelsRules(), binding=binding)
+                       advice=_rig_advice(diagnostics), events=RIG_EVENTS, rules=RecordedLevelsRules(), binding=binding,
+                       stopping_events=RIG_STOPPING_EVENTS)
 
 
 PORT_SERVER = "bottler_1"  # the shared action server of scripted cases, under the asset's name

@@ -1,7 +1,6 @@
 """The registered analysis file: one record that the table code reads and that names the same tests as experiment_tables.py."""
 import json
 import re
-from fractions import Fraction
 from pathlib import Path
 
 import pytest
@@ -13,6 +12,7 @@ from CausalDiagnosis.experiments.table_definitions import experiment_tables as d
 from CausalDiagnosis.experiments.table_definitions import registered_analysis as registered  # noqa: E402
 from CausalDiagnosis.datasets.dataset_loader.profile_registry import get_profile  # noqa: E402
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import DEFAULT_ASSET  # noqa: E402
+from CausalDiagnosis.evaluation.metrics.table_statistics import binomial_bar  # noqa: E402
 
 pytestmark = pytest.mark.registered_file  # the file as it is, every number the user set
 
@@ -79,22 +79,24 @@ def test_the_file_leaves_no_value_open_and_the_judge_holds_no_number_of_its_own(
     judge, so the file names its rule and no length."""
     assert registered.missing() == []
     assert not any(key.startswith("truncation") for key in registered.load()["judge"]) and registered.load()["judge"]["cut_rule"]
-    assert (registered.value("intervals.min_clusters"), registered.value("counting.max_unscored_share")) == (30, 0.02)
-    assert [registered.value(f"development.{key}") for key in ("valid_share", "exact_match_alpha", "max_harness_share", "patience_factor",
-                                                               "patience_steps", "start_share")] == [0.5, 0.05, 0.02, 2, 2, 0.5]
-    assert (registered.family("parallel_time")["margin_pass"], registered.family("parallel_time")["margin_cost"]) == (0.05, 0.25)
-    assert "slots" not in registered.load()
+    data = registered.load()
+    assert registered.value("counting.max_unscored_share") == 0.02 and "min_clusters" not in data["intervals"]
+    assert "development" not in data and "floor_of_pass" not in data["descriptive"]
+    assert not any(key.startswith("margin") for key in registered.family("parallel_time")) and registered.family("parallel_time")["detection_rule"]
+    assert "slots" not in data
 
 
 def test_an_open_value_stops_its_reader_with_its_name(tmp_path):
-    path = _copy(tmp_path, lambda d: d["development"].update(valid_share=None))
-    assert "development.valid_share" in registered.missing(path)
-    with pytest.raises(registered.OpenValue, match="development.valid_share"):
-        registered.value("development.valid_share", path)
-    assert registered.value("development.patience_share") == 0.9
+    path = _copy(tmp_path, lambda d: d["counting"].update(max_unscored_share=None))
+    assert "counting.max_unscored_share" in registered.missing(path)
+    with pytest.raises(registered.OpenValue, match="counting.max_unscored_share"):
+        registered.value("counting.max_unscored_share", path)
+    assert registered.value("counting.max_unscored_share") == 0.02
 
 
-def test_a_changed_size_floor_or_cluster_minimum_in_a_copy_of_the_file_changes_the_tables(tmp_path):
+def test_a_changed_size_or_level_in_a_copy_of_the_file_changes_the_tables_and_a_planted_minimum_or_floor_changes_nothing(tmp_path):
+    """The size of a family and the level, which the floor reads, are read from the file; the smallest number of clusters of an
+    interval is the structural 2 and the floor is the random row, so a copy that plants the deleted keys changes no cell."""
     rows = [{"pass_p": 0.01}]
     plan = registered.load()
     aggregate.holm_over(rows, ("pass",), 0.05, aggregate.registered_size({"registered": plan}, "layers"))
@@ -104,24 +106,31 @@ def test_a_changed_size_floor_or_cluster_minimum_in_a_copy_of_the_file_changes_t
     aggregate.holm_over(rows, ("pass",), 0.05, aggregate.registered_size({"registered": smaller}, "layers"))
     assert rows[0]["family_tests"] == 2 and rows[0]["pass_holm_p"] == 0.02
 
-    reference = [{"mode": "gym", "pass": "true", "block": "[1]"}, *({"mode": "gym", "pass": "false", "block": f"[{i}]"} for i in range(2, 13))]
-    assert aggregate.floor_cells(reference, {"registered": plan})["at_floor"] is False  # 1 of 12 lies above 5 percent
-    raised = registered.load(_copy(tmp_path, lambda d: d["descriptive"].update(floor_of_pass=0.10)))
-    assert aggregate.floor_cells(reference, {"registered": raised})["at_floor"] is True
+    def start(i):
+        return {"mode": "gym", "config": "base", "seed": i, "block": f"[{i}]"}
+    reference = [{**start(i), "agent": "pe", "pass": "true" if i < 4 else "false"} for i in range(12)]
+    random = [{**start(i), "agent": "random", "pass": "true" if i == 11 else "false"} for i in range(12)]
+    strict = registered.load(_copy(tmp_path, lambda d: d.update(level=0.01)))
+    assert binomial_bar(12, 1, plan["level"]) <= 4 < binomial_bar(12, 1, strict["level"])  # the bars come from the function, not from this test
+    assert aggregate.floor_cells(reference, random, {"registered": plan})["at_floor"] is False
+    assert aggregate.floor_cells(reference, random, {"registered": strict})["at_floor"] is True
+    planted = registered.load(_copy(tmp_path, lambda d: d["descriptive"].update(floor_of_pass=0.5)))
+    assert aggregate.floor_cells(reference, random, {"registered": planted}) == aggregate.floor_cells(reference, random, {"registered": plan})
 
     episodes = [{"mode": "gym", "pass": flag, "block": f"[{i}]"} for i, flag in enumerate(("true", "false", "true"))]
-    ctx = {"resamples": 200, "seed": 0, "registered": registered.load(_copy(tmp_path, lambda d: d["intervals"].update(min_clusters=None)))}
-    assert aggregate.summary(episodes, "pass", ctx)["pass_low"] != ""
-    ctx["registered"] = plan  # three starts lie below the registered smallest number of clusters
-    assert aggregate.summary(episodes, "pass", ctx)["pass_low"] == ""
-    ctx["registered"] = registered.load(_copy(tmp_path, lambda d: d["intervals"].update(min_clusters=4)))
-    cells = aggregate.summary(episodes, "pass", ctx)
-    assert cells["pass"] == round(2 / 3, 6) and cells["pass_low"] == cells["pass_high"] == cells["pass_se"] == ""
+    ctx = {"resamples": 200, "seed": 0, "registered": plan}
+    shown = aggregate.summary(episodes, "pass", ctx)
+    assert shown["pass_low"] != "" and shown["pass_se"] != ""  # three starts reach the structural minimum of two
+    ctx["registered"] = registered.load(_copy(tmp_path, lambda d: d["intervals"].update(min_clusters=30)))
+    assert aggregate.summary(episodes, "pass", ctx) == shown
+    ctx["registered"] = plan
+    cells = aggregate.summary(episodes[:1], "pass", ctx)
+    assert cells["pass"] == 1.0 and cells["pass_low"] == cells["pass_high"] == cells["pass_se"] == ""
 
 
 def test_the_level_of_the_tables_is_the_registered_level():
     assert registered.level() == 0.05
-    assert Fraction(str(registered.load()["descriptive"]["floor_of_pass"])) == Fraction(1, 20) and not hasattr(design, "H1_FLOOR")
+    assert "floor_of_pass" not in registered.load()["descriptive"] and not hasattr(design, "H1_FLOOR")
 
 
 @pytest.mark.parametrize("name", registered.TABLE_VALUES)

@@ -116,13 +116,17 @@ def test_a_run_without_a_hidden_log_has_no_diagnosis_to_count_and_keeps_the_othe
     assert (row["reward_zero_credit_n"], row["success_zero_credit"], row["selective_coverage"]) == (7, aggregate._r(2 / 7), aggregate._r(4 / 7))
 
 
-def test_the_columns_stand_in_agents_and_strata_alone_and_carry_no_difference_p_value_or_holm_cell():
-    """The columns are descriptive: no table pairs them, and no column beside them holds a difference, a p value or a Holm cell."""
+def test_the_columns_stand_in_agents_strata_and_the_revision_table_and_carry_no_difference_p_value_or_holm_cell():
+    """The columns are descriptive: no table pairs them, and no column beside them holds a difference, a p value or a Holm cell.
+    AGENTS and STRATA hold all four; REVISE_AFTER_REPAIR holds the success and the reward with the credit of a declaration at zero
+    beside their reading with the credit, since a declaration is credited on starts that a revision could solve."""
     holders = {t.id: [c for c in t.columns if "zero_credit" in c or c.startswith(("selective_coverage", "selective_top1"))] for t in aggregate.tables()}
-    assert {table for table, found in holders.items() if found} == {"AGENTS", "STRATA"}
+    assert {table for table, found in holders.items() if found} == {"AGENTS", "STRATA", "REVISE_AFTER_REPAIR"}
     for table in ("AGENTS", "STRATA"):
         assert holders[table] == aggregate.with_standard_errors(aggregate.declaration_cells.COLUMNS)
-        assert not [c for c in holders[table] if c.endswith(("_diff", "_p", "_holm_p", "_reject"))]
+    assert set(holders["REVISE_AFTER_REPAIR"]) == {c for c in holders["AGENTS"] if c.startswith(("success_zero_credit", "reward_zero_credit"))}
+    for table, found in holders.items():
+        assert not [c for c in found if c.endswith(("_diff", "_p", "_holm_p", "_reject"))], table
 
 
 def test_the_registered_file_names_the_sensitivity_beside_h2_prime_and_it_decides_nothing():

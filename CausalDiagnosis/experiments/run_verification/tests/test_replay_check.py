@@ -40,7 +40,7 @@ from CausalDiagnosis.experiments.episode_runners.tests.conftest import own_table
 # path, which plays the preset without a clock on the development split
 RUNS = {"rig": ["--config", "static"], "clock": ["--config", "real_time"], "aob": ["--config", "base", "--servers", "aob"],
         "trial": ["--config", "static", "--training-split", "development"]}
-PRESETS = ("static", "real_time", "base")
+PRESETS = ("static", "real_time", "base", "repair_rules_token_clock")
 TRIAL_PRESETS = ("static",)  # the presets that a run of RUNS plays widened to the development starts
 EPISODE = "seed000000"
 SHIFT = 600.0  # seconds added to every wall clock reading of the calls of a transcript, the start line left as it was
@@ -868,3 +868,31 @@ def test_a_no_call_line_is_replayed_through_the_entry_the_driver_bound_and_build
     line = {"n": 1, "kind": "call", "server": RIG_SERVER, "pid": 1, "tool": "no_call", "arguments": {}}
     problems = asyncio.run(replay_check._feed_lines([line], tmp_path, {}, (), None, "ep"))
     assert problems == [] and sent == [(tmp_path / STATE_FILE, "no_call", {"type": "no_call"})]
+
+
+def test_a_run_whose_no_call_step_holds_a_close_replays_and_is_certified(scripted, tmp_path, monkeypatch):
+    """A scripted run of Agent-As-Tool on the token clock row of the repair rules (the plays of test_plan_execute_driver.py), whose
+    supervisor takes a step without a counted call that the close of the order just made falls inside: the no_call step holds the
+    close, the run replays with no problem through the entry the driver bound, and certify writes its certificate, as for the
+    other cases."""
+    from CausalDiagnosis.frameworks.AssetOpsBench.agents.tests import test_plan_execute_driver as plays
+
+    scripted("aob")  # the tables of PRESETS computed before the run, as for every run of this module
+    _name, config = plays.load_config(plays.TOKEN_ROW)
+    per_cycle = config.think_seconds_per_cycle / config.seconds_per_token
+    think = int((config.durations["lead_time"]["cooler"] + config.durations["repair_downtime"]["cooler"] + 2) * per_cycle)
+    run_dir, rows, _meta, _ep = plays._play(tmp_path / "held", monkeypatch, plays._held_script("agent_as_tool", True, think),
+                                           ["--config", plays.TOKEN_ROW], "agent_as_tool")
+    assert rows[0]["error"] == "" and rows[0]["end_reason"] == "finish", rows[0]
+    log = read_json(run_dir / EPISODE / HIDDEN / "log.json")
+    close = next(e for e in log if e.get("event") == "work_order_closed")
+    no_call = next(e for e in log if e.get("event") == "no_call" and (e.get("think_cycles") or 0) > 0)
+    before = max(e["t_end"] for e in log if e.get("step") is not None and e.get("event") != "end" and e["step"] < no_call["step"])
+    assert before < close["t_end"] <= no_call["t_end"], (before, close, no_call)
+    result = replay_check.replay_run(run_dir)
+    assert (result["state"], result["problems"], result["advisory"]) == ("replayed", [], []), result
+    assert any(line.get("tool") == "no_call" for line in transcript.read(run_dir / EPISODE))
+    run = _copy(run_dir, tmp_path / "clone")
+    _played_at(run, monkeypatch)
+    status, _result, path = replay_check.certify(run)
+    assert status == 0 and path.name == replay_check.certificate_name(COMMIT)

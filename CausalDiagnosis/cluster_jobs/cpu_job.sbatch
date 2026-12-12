@@ -36,7 +36,7 @@ cpu_job() {
   if [ "${CPU_TABLES:-}" = 1 ]; then grid_tables check || return 4; fi
   "$@"
   local status=$?
-  echo "CD_CPU_JOB_DONE $status"
+  echo "CAUSALDIAGNOSIS_CPU_JOB_DONE $status"
   return "$status"
 }
 

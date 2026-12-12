@@ -110,9 +110,9 @@ def test_the_trainer_reads_the_registered_config_and_imports_no_training_package
     assert not hasattr(t, "CONFIG") and not hasattr(t, "CONFIG_FILE")
     assert not {"trl", "peft"} & set(sys.modules)
     lora, train = CONFIG["lora"], CONFIG["training"]
-    assert (lora["r"], lora["alpha"], lora["dropout"]) == (16, 32, 0.05) and len(lora["target_modules"]) == 7
-    assert (train["epochs"], train["learning_rate"], train["max_length"], train["per_device_batch"] * train["gradient_accumulation"]) == (2, 1e-4, 32768, 16)
-    assert (CONFIG["samples_per_state"], CONFIG["sampling_temperature"], CONFIG["rounds"]) == (17, 0.7, 1)
+    assert (lora["r"], lora["alpha"], lora["dropout"]) == (64, 64, 0.0) and len(lora["target_modules"]) == 7
+    assert (train["epochs"], train["learning_rate"], train["max_length"], train["per_device_batch"] * train["gradient_accumulation"]) == (5, 5e-4, 32768, 8)
+    assert (CONFIG["samples_per_state"], CONFIG["sampling_temperature"], CONFIG["rounds"]) == (30, 1.0, 1)
     # the number of folds and the training start states follow from the split
     assert CONFIG["folds"] == {"file": "folds.json", "development_file": "folds_development.json"}
 
@@ -213,6 +213,38 @@ class _Trainer:
         Path(path).mkdir(parents=True, exist_ok=True)
 
 
+def _training_stand_ins(sft_config):
+    """Stand-ins of the training packages for a smoke run, with sft_config in the place of SFTConfig."""
+    return {
+        "torch": SimpleNamespace(bfloat16="bfloat16", cuda=SimpleNamespace(is_available=lambda: True, get_device_name=lambda index: "NVIDIA TEST NVL")),
+        "datasets": SimpleNamespace(Dataset=SimpleNamespace(from_list=lambda rows: rows)),
+        "peft": SimpleNamespace(LoraConfig=lambda **settings: settings),
+        "transformers": SimpleNamespace(AutoTokenizer=SimpleNamespace(from_pretrained=lambda path: FakeTokenizer())),
+        "transformers.trainer_utils": SimpleNamespace(get_last_checkpoint=lambda path: None),
+        "trl": SimpleNamespace(SFTConfig=sft_config, SFTTrainer=_Trainer)}
+
+
+def test_the_trainer_saves_by_the_registered_strategy_and_keeps_every_checkpoint(tmp_path, monkeypatch):
+    """SFTConfig takes the checkpoint strategy from the training block of the asset's rft.json, no interval of steps, and no limit
+    on the checkpoints kept. A copy of the registered numbers with another strategy reaches the trainer the same way, so the strategy
+    is read from the file and not written in the trainer."""
+    settings_seen = []
+    for name, module in _training_stand_ins(lambda **settings: settings_seen.append(settings) or _TrainerArguments(settings)).items():
+        monkeypatch.setitem(sys.modules, name, module)
+    monkeypatch.delenv("HYD_TRAINING", raising=False)
+    monkeypatch.delenv(t.CARD_VARIABLE, raising=False)
+    model = tmp_path / "model"
+    model.mkdir()
+    registered = t.asset_training(t.DEFAULT_ASSET)
+    other = next(strategy for strategy in ("steps", "epoch") if strategy != registered.config["training"]["save_strategy"])
+    for strategy in (registered.config["training"]["save_strategy"], other):
+        numbers = {**registered.config, "training": {**registered.config["training"], "save_strategy": strategy}}
+        monkeypatch.setattr(t, "asset_training", lambda asset_id: SimpleNamespace(config=numbers, config_file=registered.config_file))
+        t.main(["--smoke", "--base-model", str(model), "--training-root", str(tmp_path / strategy)])
+        assert settings_seen[-1]["save_strategy"] == strategy and settings_seen[-1]["save_total_limit"] is None, strategy
+        assert "save_steps" not in settings_seen[-1]
+
+
 def test_the_training_manifest_records_the_card_of_the_job(tmp_path, monkeypatch):
     """CausalDiagnosis/cluster_jobs/3_run/train_lora.sbatch hands the line of its card to the trainer in HYD_TRAINING_CARD, in the form of the card line of an
     endpoint file, and the training manifest beside the adapter holds it as a record with the spaces of the name restored, or null
@@ -221,14 +253,7 @@ def test_the_training_manifest_records_the_card_of_the_job(tmp_path, monkeypatch
     line = "gpu_name NVIDIA_TEST_NVL gpu_mib 1000 gpu_uuid GPU-1 driver_version 1.2.3 cuda_version 9.9"
     card = {"gpu_name": "NVIDIA TEST NVL", "gpu_mib": "1000", "gpu_uuid": "GPU-1", "driver_version": "1.2.3", "cuda_version": "9.9"}
     assert t.CARD_VARIABLE == "HYD_TRAINING_CARD" and t.job_card({t.CARD_VARIABLE: line}) == card and t.job_card({}) is None
-    stand_ins = {
-        "torch": SimpleNamespace(bfloat16="bfloat16", cuda=SimpleNamespace(is_available=lambda: True, get_device_name=lambda index: "NVIDIA TEST NVL")),
-        "datasets": SimpleNamespace(Dataset=SimpleNamespace(from_list=lambda rows: rows)),
-        "peft": SimpleNamespace(LoraConfig=lambda **settings: settings),
-        "transformers": SimpleNamespace(AutoTokenizer=SimpleNamespace(from_pretrained=lambda path: FakeTokenizer())),
-        "transformers.trainer_utils": SimpleNamespace(get_last_checkpoint=lambda path: None),
-        "trl": SimpleNamespace(SFTConfig=lambda **settings: _TrainerArguments(settings), SFTTrainer=_Trainer)}
-    for name, module in stand_ins.items():
+    for name, module in _training_stand_ins(lambda **settings: _TrainerArguments(settings)).items():
         monkeypatch.setitem(sys.modules, name, module)
     monkeypatch.delenv("HYD_TRAINING", raising=False)
     model = tmp_path / "model"

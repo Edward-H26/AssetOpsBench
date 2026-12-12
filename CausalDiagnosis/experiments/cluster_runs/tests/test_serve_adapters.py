@@ -19,6 +19,10 @@ JUDGE_ALONE_FLAGS = "--cuda-graph-max-bs 16 --reasoning-parser qwen3"
 AGENT_EXTRA = "--mem-fraction-static 0.85"
 # the flag that the script adds to every launch of the agent model, as the agent block of serving_of_record.json declares
 CACHE_REPORT = "--enable-cache-report"
+# the four flags of the engine's export that the script adds after it, and the folder of the job that the last one names, whose last
+# part the agent block declares
+EXPORT = "--enable-metrics --enable-request-time-stats-logging --export-metrics-to-file --export-metrics-to-file-dir"
+EXPORT_NAME = "request_metrics"
 
 pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
 
@@ -31,6 +35,11 @@ def _launch_section(start=START):
     return "\n".join(lines[first:last + 1])
 
 
+def _export(root):
+    """The export flags and the folder of the stand-in job, whose id is 0, under the ROOT of the prelude."""
+    return f"{EXPORT} {root / 'engine_export' / '0' / EXPORT_NAME}"
+
+
 def _served_flags(tmp_path, adapters, serve="1"):
     for name in adapters:
         (tmp_path / "adapters" / name).mkdir(parents=True)
@@ -38,7 +47,7 @@ def _served_flags(tmp_path, adapters, serve="1"):
     prelude = "\n".join([
         'launch_server() { echo "FLAGS $4"; }', "free_port() { echo 30000; }",
         f'SERVE_ADAPTERS="{serve}" HYD_TRAINING="{tmp_path}" MODEL_ADAPTER="" SGLANG_EXTRA="--context-length 131072"',
-        'MODEL_DIR=/models/granite SERVED_NAME=granite LOGS=/tmp L=/tmp FORK=/tmp SLURM_JOB_ID=0'])
+        f'MODEL_DIR=/models/granite SERVED_NAME=granite LOGS=/tmp L=/tmp FORK=/tmp SLURM_JOB_ID=0 ROOT="{tmp_path}"'])
     out = subprocess.run(["bash", "-c", f"{prelude}\n{_launch_section()}"], capture_output=True, text=True, check=True).stdout
     return [line[len("FLAGS "):] for line in out.splitlines() if line.startswith("FLAGS ")]
 
@@ -53,10 +62,10 @@ def test_the_agent_model_is_launched_with_every_adapter_of_the_training_folder(t
 
 def test_without_serve_adapters_the_agent_model_is_launched_without_lora(tmp_path):
     [flags] = _served_flags(tmp_path, ["rft_causal_f1"], serve="")
-    assert flags == f"--context-length 131072 {CACHE_REPORT}"
+    assert flags == f"--context-length 131072 {CACHE_REPORT} {_export(tmp_path)}"
 
 
-def _launches(model, judge, co_serve):
+def _launches(model, judge, co_serve, root):
     """{served name: flags} of every server the script launches from the co-served judge to the agent model's launch."""
     prelude = "\n".join([
         'launch_server() { echo "LAUNCH $2 FLAGS $4"; }', "free_port() { echo 30000; }", "server_up() { return 0; }",
@@ -65,20 +74,20 @@ def _launches(model, judge, co_serve):
         f'MODEL_DIR=/models/{model} SERVED_NAME={model} JUDGE_MODEL="{judge}" JUDGE_SERVED_NAME="{judge}" CO_SERVE_JUDGE="{co_serve}"',
         f'JUDGE_SGLANG_EXTRA="{JUDGE_FLAGS}" JUDGE_ALONE_SGLANG_EXTRA="{JUDGE_ALONE_FLAGS}"',
         f'SGLANG_EXTRA="{AGENT_EXTRA if co_serve else ""}" SERVE_ADAPTERS="" MODEL_ADAPTER=""',
-        "LOGS=/tmp L=/tmp FORK=/tmp SLURM_JOB_ID=0 JUDGE_UP_TRIES=1 JUDGE_ENDPOINT_FILE=/tmp/judge.txt"])
+        f'LOGS=/tmp L=/tmp FORK=/tmp SLURM_JOB_ID=0 JUDGE_UP_TRIES=1 JUDGE_ENDPOINT_FILE=/tmp/judge.txt ROOT="{root}"'])
     out = subprocess.run(["bash", "-c", f"{prelude}\n{_launch_section(CO_SERVE)}"], capture_output=True, text=True, check=True).stdout
     return {line.split()[1]: line.split(" FLAGS ", 1)[1].strip() for line in out.splitlines() if line.startswith("LAUNCH ")}
 
 
-def test_a_judge_served_alone_receives_the_judges_flags():
+def test_a_judge_served_alone_receives_the_judges_flags(tmp_path):
     """A judge job or the reflection model of the GEPA loops: MODEL and JUDGE_MODEL name the judge and nothing is co-served, so
     the judge takes the flags of a judge served alone, without the memory share of two models on one card."""
-    assert _launches("qwen3-judge", "qwen3-judge", co_serve="") == {"qwen3-judge": JUDGE_ALONE_FLAGS}
+    assert _launches("qwen3-judge", "qwen3-judge", co_serve="", root=tmp_path) == {"qwen3-judge": JUDGE_ALONE_FLAGS}
 
 
 @pytest.mark.parametrize("co_serve", ["", "1"])
-def test_an_agent_model_never_receives_the_judges_flags(co_serve):
+def test_an_agent_model_never_receives_the_judges_flags(co_serve, tmp_path):
     """The agent model keeps SGLANG_EXTRA and the cache report alone, and a co-served judge keeps the judge's flags as before."""
-    launches = _launches("granite", "qwen3-judge", co_serve)
-    assert launches["granite"] == (f"{AGENT_EXTRA} {CACHE_REPORT}" if co_serve else CACHE_REPORT)
+    launches = _launches("granite", "qwen3-judge", co_serve, tmp_path)
+    assert launches["granite"] == (f"{AGENT_EXTRA} {CACHE_REPORT} {_export(tmp_path)}" if co_serve else f"{CACHE_REPORT} {_export(tmp_path)}")
     assert launches.get("qwen3-judge") == (JUDGE_FLAGS if co_serve else None)

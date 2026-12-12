@@ -1,5 +1,6 @@
 """The session module on real server processes over stdio, without a model. Every server is a stand-in that the test writes
-into its temporary folder, with tools that count, fail, answer late, block, end their process or break the protocol stream."""
+into its temporary folder, with tools that count, fail, answer late, block, end their process or break the protocol stream,
+or report the environment the process was started with."""
 import asyncio
 import json
 import os
@@ -12,6 +13,7 @@ import pytest
 
 from CausalDiagnosis.utils import model_request_retry as retry
 from CausalDiagnosis.agents.utils.mcp_sessions import TEARDOWN, ToolTransportError, open_sessions
+from CausalDiagnosis.datasets.dataset_loader.dataset_packages import TABLE_COPIES
 
 STAND_IN = '''
 import asyncio
@@ -494,3 +496,81 @@ def test_a_transport_that_breaks_under_the_caller_raises_a_transport_error_and_n
         asyncio.run(play())
     assert time.perf_counter() - started < 20 and isinstance(caught.value.__cause__, BaseExceptionGroup)
     assert gone(pid_of(tmp_path, "a"))
+
+
+ENVIRONMENT_STAND_IN = '''
+import os
+import sys
+
+from mcp.server.fastmcp import FastMCP
+
+mcp = FastMCP("stand-in-environment", log_level="ERROR")
+
+
+@mcp.tool()
+def environment() -> dict:
+    """The variables of this process with their values, and whether it runs isolated."""
+    return {"variables": dict(os.environ), "isolated": sys.flags.isolated}
+
+
+mcp.run(transport="stdio")
+'''
+# a variable that the test sets in its own process beside the table copies, which a server must not get
+NOT_FOR_A_SERVER = "NOT_FOR_A_SERVER"
+
+
+def environment_of_a_server(folder):
+    """What a stand-in server started by a block of open_sessions reports of its environment."""
+    path = Path(folder) / "environment_server.py"
+    path.write_text(ENVIRONMENT_STAND_IN, encoding="utf-8")
+
+    async def play():
+        async with open_sessions({"env": path}) as sessions:
+            return answer(await sessions.call("env", "environment", {}))
+
+    return asyncio.run(play())
+
+
+def test_a_server_gets_the_table_copies_of_the_session_and_no_other_variable_of_the_caller(tmp_path, monkeypatch):
+    copies = json.dumps({str(tmp_path / "default.json"): str(tmp_path / "copy.json")})
+    monkeypatch.setenv(TABLE_COPIES, copies)
+    monkeypatch.setenv(NOT_FOR_A_SERVER, "set beside the copies")
+    reported = environment_of_a_server(tmp_path)
+    assert reported["variables"].get(TABLE_COPIES) == copies
+    assert NOT_FOR_A_SERVER not in reported["variables"]
+    assert reported["isolated"] == 1
+
+
+def test_the_table_copies_are_the_one_variable_that_the_caller_adds_to_what_a_server_gets(tmp_path, monkeypatch):
+    """The caller sets a second variable beside the copies when it starts the server with them, and neither when it starts it
+    without them, so what the caller adds to the default set of the client is the difference of the two."""
+    monkeypatch.setenv(TABLE_COPIES, json.dumps({}))
+    monkeypatch.setenv(NOT_FOR_A_SERVER, "set beside the copies")
+    with_copies = environment_of_a_server(tmp_path)
+    monkeypatch.delenv(TABLE_COPIES)
+    monkeypatch.delenv(NOT_FOR_A_SERVER)
+    without = environment_of_a_server(tmp_path)
+    assert set(with_copies["variables"]) == set(without["variables"]) | {TABLE_COPIES}
+    assert TABLE_COPIES not in without["variables"]
+    assert with_copies["isolated"] == without["isolated"] == 1
+
+
+def test_the_table_copies_are_read_when_a_block_opens(tmp_path, monkeypatch):
+    first, second = (json.dumps({str(tmp_path / "default.json"): str(tmp_path / name)}) for name in ("first.json", "second.json"))
+    monkeypatch.setenv(TABLE_COPIES, first)
+    seen_first = environment_of_a_server(tmp_path)
+    monkeypatch.setenv(TABLE_COPIES, second)
+    seen_second = environment_of_a_server(tmp_path)
+    monkeypatch.delenv(TABLE_COPIES)
+    seen_after_removal = environment_of_a_server(tmp_path)
+    assert seen_first["variables"].get(TABLE_COPIES) == first
+    assert seen_second["variables"].get(TABLE_COPIES) == second
+    assert TABLE_COPIES not in seen_after_removal["variables"]
+
+
+def test_a_server_runs_isolated_with_the_table_copies_set_and_without_them(tmp_path, monkeypatch):
+    monkeypatch.setenv(TABLE_COPIES, json.dumps({}))
+    with_copies = environment_of_a_server(tmp_path)
+    monkeypatch.delenv(TABLE_COPIES)
+    without = environment_of_a_server(tmp_path)
+    assert with_copies["isolated"] == without["isolated"] == 1

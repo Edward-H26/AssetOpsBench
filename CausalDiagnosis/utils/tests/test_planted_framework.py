@@ -9,6 +9,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from CausalDiagnosis.datasets.tests.conftest import session_tables
+from CausalDiagnosis.experiments.run_verification.tests.test_invariant_digests import default_facts_path, needs_data
 from CausalDiagnosis.utils import frameworks
 from CausalDiagnosis.utils.paths import ROOT
 
@@ -43,6 +45,26 @@ print(json.dumps({
     "commands": frameworks.commands().get("planted_check"),
 }))
 '''
+LEVELS_HEAD = r'''
+import json, sys
+from pathlib import Path
+from CausalDiagnosis.utils import frameworks
+frameworks.FRAMEWORKS = Path(sys.argv[1])
+'''
+# the digests of the texts and the scripted families on the first digest preset, with the process episodes and the families of
+# AssetOpsBench left out, so that only the planted family adds keys
+LEVELS_PROBE = r'''
+from CausalDiagnosis.experiments.run_verification import invariant_digests
+from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import digest_families as families
+first = invariant_digests.presets()[:1]
+invariant_digests.presets = families.presets = lambda: first
+invariant_digests.process_presets = lambda: []
+families.ROWS.scripted = lambda facts, flags=(): {}
+families.ROWS.texts = lambda world, name, config, facts: {}
+families.ROWS.agent_texts = lambda question, profile, envelope, facts, detail, flags=(): {}
+found, _detail = invariant_digests.compute(Path(sys.argv[2]), ("scripted", "texts"))
+print(json.dumps({"preset": first[0], "keys": sorted(key for key in found if "planted" in key)}))
+'''
 
 
 def _mounted(tmp_path):
@@ -69,3 +91,21 @@ def test_a_planted_framework_is_resolved_by_every_core_reader_with_no_core_edit(
     assert got["profile"] == ["the planted surface's profile check ran"]
     assert got["families"] == ["scripted.planted"]
     assert got["commands"] == {"planted-command": "CausalDiagnosis.utils.tests.planted_framework.planted"}
+
+
+@needs_data
+def test_p9_the_digest_family_of_a_planted_framework_is_asked_at_both_levels_of_the_diagnostics_server(tmp_path):
+    """The digest program asks the family of a second framework for each level of the diagnostics server, and every key of that
+    family stands once under its own name and once under the marker of the level without the server."""
+    from CausalDiagnosis.experiments.run_verification import invariant_digests
+    from CausalDiagnosis.utils.tests.planted_framework import planted
+
+    probe = "\n".join([LEVELS_HEAD, *session_tables(), LEVELS_PROBE])
+    run = subprocess.run([sys.executable, "-B", "-c", probe, str(_mounted(tmp_path)), str(default_facts_path())], cwd=ROOT,
+                         capture_output=True, text=True, check=False, env={**os.environ, "PYTHONPATH": f"{ROOT}:{ROOT / 'src'}"})
+    assert run.returncode == 0, run.stderr[-2000:]
+    got = json.loads(run.stdout.strip().splitlines()[-1])
+    word = invariant_digests.marker(invariant_digests.WITHOUT_SERVER)
+    own = {*planted.FAMILY.scripted(None), *planted.FAMILY.texts(None, got["preset"], None, None),
+           *planted.FAMILY.agent_texts(None, None, None, None, {})}
+    assert got["keys"] == sorted({*own, *(f"{key.split('.', 1)[0]}.{word}.{key.split('.', 1)[1]}" for key in own)})

@@ -1,5 +1,4 @@
 import json
-from datetime import date
 from pathlib import Path
 from CausalDiagnosis.experiments.episode_runners.run_folder_layout import episode_dirs
 from CausalDiagnosis.utils.json_files import read_json
@@ -103,7 +102,7 @@ def results_readme(tables_rows, ctx, runs_root, published_root, cluster):
 
 def markdown(tables_rows, ctx):
     runs = pooling_rules.folders_read(ctx["runs"])
-    out = [f"# Ablation and result tables ({date.today().isoformat()})", "",
+    out = ["# Ablation and result tables", "",
            f"Run folders under `{Path(ctx['runs']).name}`: {len(runs)}; episodes read: {ctx['episodes']}. "
            f"Intervals: a bootstrap of {ctx['resamples']} resamples drawn by recorded block, proportions included; paired "
            f"differences match episodes on seed, scenario and every other factor; Holm at alpha {ctx['alpha']} over the primary metric of a table.", ""]

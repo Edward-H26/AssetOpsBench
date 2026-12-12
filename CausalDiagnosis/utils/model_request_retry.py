@@ -1,6 +1,7 @@
 """The one retry policy of the benchmark's model clients. A model request
 that the service fails is attempted again, with no count of attempts, after the registered wait between attempts. A failure is
-no connection, or a status of 429, 502 or 503; a model's reply cannot trigger one. Inside an episode each attempt is given the
+no connection (a connection refused, or one never answered within the bound of the attempt), or a status of 429, 502 or 503;
+a model's reply cannot trigger one. Inside an episode each attempt is given the
 time left before the deadline of the row's wall limit, and the policy raises DeadlineReached once that deadline has passed;
 on a row without a wall limit an attempt inside an episode has no read timeout, since the episode's own end stops it as it
 stops a tool call; outside an episode (the judge, the reflection model of training) each attempt has the read
@@ -204,12 +205,28 @@ def first_cached_tokens():
     return _EPISODE["first_cached_tokens"]
 
 
+def _chain(outcome):
+    """The outcome and the exceptions that led to it, in the order a traceback shows them: the cause, or else the context unless
+    the cause suppressed it."""
+    seen = set()
+    while outcome is not None and id(outcome) not in seen:
+        seen.add(id(outcome))
+        yield outcome
+        cause = getattr(outcome, "__cause__", None)
+        by_cause = cause is not None or getattr(outcome, "__suppress_context__", True)
+        outcome = cause if by_cause else getattr(outcome, "__context__", None)
+
+
 def failure_status(outcome, statuses=STATUSES):
     """The status of a failed attempt, or None: no connection (httpx.ConnectError or the openai SDK's APIConnectionError that is
-    no timeout), or a response or an SDK error whose status_code is one of statuses. A timeout is no failure here: _timed_out
-    makes one outside an episode a failed attempt, and inside one it comes only at the deadline."""
+    no timeout, or a timeout of the connect phase, httpx.ConnectTimeout itself or as what led to the SDK's timeout error), or a
+    response or an SDK error whose status_code is one of statuses. A connection that is refused and one that is never answered
+    are then the same failed attempt, sent again until the deadline. Any other timeout is no failure here: _timed_out makes one
+    outside an episode a failed attempt, and inside one it comes only at the deadline."""
     names = [k.__name__ for k in type(outcome).__mro__]
     if "ConnectError" in names or ("APIConnectionError" in names and "APITimeoutError" not in names):
+        return CONNECT
+    if any("ConnectTimeout" in (k.__name__ for k in type(link).__mro__) for link in _chain(outcome)):
         return CONNECT
     code = getattr(outcome, "status_code", None)
     return code if code in statuses else None
@@ -263,12 +280,12 @@ def in_episode():
 
 
 def attempt_timeout(deadline=None):
-    """The read bound of one attempt: the seconds left before the deadline of the row's wall limit; inside an episode on a row
-    without one None, no read timeout; outside an episode the read timeout. A client sends None as a read without
-    a bound, with its own connect timeout. The rule covers the agent's own work inside an episode, its model requests and its
-    tool calls, which carry no timeout of their own; the harness's own calls (the probe at the cut, the cache flush, the
-    opening check, the state reads) keep their declared timeouts, and a failed one is the harness's attempt, never an end of
-    the agent. The episode is the scope the driver opens around the agent alone (token_clock.episode)."""
+    """The bound of one attempt: the seconds left before the deadline of the row's wall limit; inside an episode on a row
+    without one None, no read timeout; outside an episode the read timeout. A client sends the bound for every phase of the
+    attempt, its connection included, and None as an attempt without any bound. The rule covers the agent's own work inside an
+    episode, its model requests and its tool calls, which carry no timeout of their own; the harness's own calls (the probe at
+    the cut, the cache flush, the opening check, the state reads) keep their declared timeouts, and a failed one is the
+    harness's attempt, never an end of the agent. The episode is the scope the driver opens around the agent alone (token_clock.episode)."""
     left = deadline_left(deadline)
     if left is not None:
         return left

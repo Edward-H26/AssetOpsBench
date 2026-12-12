@@ -1,6 +1,6 @@
 # The record check by content
 
-Status: settled, not built on this commit. This page is the whole design.
+Status: settled and built on this commit. This page is the whole design and stays as its record, so section 2 describes the rule before the change.
 
 Base: the main branch as of this page. Every path and name below was checked on that tree.
 

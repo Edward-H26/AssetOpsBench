@@ -115,9 +115,9 @@ def build_runner(a, config_name, config, price_table, cycles, blocks, facts_path
     causal = causal_options(a) if a.agent == "causal" else None
     if causal and CAUSAL_SERVER not in servers:
         # without the server the agent plans on its own candidates and the normal ranges, where these switches have nothing to change
-        needs_server = [flag for flag, on in (("--causal-no-branches", a.causal_no_branches), ("--causal-single-hypothesis", a.causal_single_hypothesis),
-                                              ("--causal-e10-reads", a.causal_e10_reads),
-                                              ("--causal-ec2-reads", a.causal_ec2_reads)) if on]
+        from CausalDiagnosis.agents.Causal_Diagnosis_Agent.agent_options import CORE, SWITCHES
+
+        needs_server = [flag for switch in SWITCHES if switch.owner != CORE for flag in switch.flags if getattr(a, flag_dest(flag))]
         if needs_server:
             raise SystemExit(f"{', '.join(needs_server)} change what the CausalDiagnosis MCP advises and need it. Drop them or drop --no-diagnostics")
     served_record = served_facts(a.base_url, served) if a.agent in agent_kinds.MODEL_AGENTS else None
@@ -138,21 +138,38 @@ def build_runner(a, config_name, config, price_table, cycles, blocks, facts_path
     return runner, judge_options
 
 
+def flag_dest(flag):
+    """The attribute of the parsed command line that a flag sets, as argparse names it."""
+    return flag[2:].replace("-", "_")
+
+
 def causal_options(a):
-    """The ablation switches of the causal agent from the command line, as CausalLoopOptions takes them and run.json records them."""
+    """The ablation switches of the causal agent from the command line, as CausalLoopOptions takes them and run.json records them,
+    read from the registry of the switches (agent_options.SWITCHES) in its order: a switch of several values takes the value of its
+    flag that the run sets, a switch of two values moves from its default where the run sets its flag, and any other switch takes
+    the value of its option. A switch without a flag is never read, and a switch that run.json records only where a run moves it
+    is left out at its default, so the run.json of a run without the flag keeps its keys."""
+    # here and not at the top, so that a run of another agent or of a reference policy loads no file of the causal agent
+    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.agent_options import SWITCHES
+
     if a.causal_plan_length is not None and a.causal_plan_length < 1:
         raise SystemExit("--causal-plan-length must be at least 1")
     if not 0 <= a.causal_expectation_tolerance <= 1:
         raise SystemExit("--causal-expectation-tolerance must lie between 0 and 1")
     if a.causal_e10_reads and a.causal_ec2_reads:
         raise SystemExit("--causal-e10-reads and --causal-ec2-reads are two arms of one ablation; pass one of them")
-    options = {"branches": not a.causal_no_branches, "single_hypothesis": a.causal_single_hypothesis, "plan_length": a.causal_plan_length,
-               "expectations": not a.causal_no_expectations,
-               "reads": "separating" if a.causal_e10_reads else "ec2" if a.causal_ec2_reads else "gain", "backtracking": not a.causal_no_backtrack,
-               "parallel": not a.causal_sequential,
-               "expectation_tolerance": a.causal_expectation_tolerance}
-    if a.causal_no_structured_output:  # recorded only where the run sets it, so the run.json of a run without the flag keeps its keys
-        options["structured_output"] = False
+    options = {}
+    for switch in SWITCHES:
+        if not switch.flags:
+            continue
+        if isinstance(switch.suffix, tuple):
+            value = next((named for (named, _), flag in zip(switch.suffix, switch.flags) if getattr(a, flag_dest(flag))), switch.default)
+        elif isinstance(switch.default, bool):
+            value = (not switch.default) if getattr(a, flag_dest(switch.flags[0])) else switch.default
+        else:
+            value = getattr(a, flag_dest(switch.flags[0]))
+        if switch.recorded_at_default or value != switch.default:
+            options[switch.name] = value
     return options
 
 

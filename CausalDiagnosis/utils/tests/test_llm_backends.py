@@ -3,6 +3,7 @@ checked against the engine's room, the engine's refusal of a prompt past the con
 backend, extra_body, a client that sends each request once while CausalDiagnosis.utils.model_request_retry attempts a failed request again, the read timeout
 outside an episode and the row's deadline inside one, the reasoning text as the reply, the reason for the end of a reply, and
 the settings of the route for the record of a run."""
+import contextlib
 import json
 import sys
 import time
@@ -12,6 +13,8 @@ import pytest
 
 from CausalDiagnosis.utils import llm_backends
 from CausalDiagnosis.utils import model_request_retry as retry
+from CausalDiagnosis.utils import model_reply_room as reply_room
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment.clock import token_clock
 from CausalDiagnosis.utils.model_reply_room import ContextEnd, EarlyCut, NoReplyRoom, ReplyRoom
 from CausalDiagnosis.utils.llm_backends import ChatResult, EndpointChatBackend
 
@@ -234,8 +237,42 @@ def test_the_client_sends_each_request_once_with_the_pinned_time_limits(monkeypa
         assert set(captured["client"]) == {"max_retries", "timeout"}
         assert captured["client"]["max_retries"] == llm_backends.CLIENT_MAX_RETRIES == 0  # CausalDiagnosis.utils.model_request_retry retries, not the client
         timeout = captured["client"]["timeout"]
-        assert isinstance(timeout, httpx.Timeout) and timeout.connect == llm_backends.CLIENT_CONNECT_TIMEOUT_S == 5.0
+        assert isinstance(timeout, httpx.Timeout) and timeout.connect == timeout.read  # the connection has no bound of its own
         assert timeout.read == timeout.write == timeout.pool == llm_backends.CLIENT_TIMEOUT_S == retry.READ_TIMEOUT_S == 600.0
+
+
+def test_the_connect_bound_is_the_bound_of_the_attempt(tmp_path, monkeypatch):
+    """The bound of an attempt bounds its connection too. The client's own timeout bounds the connection as it bounds the read,
+    and each attempt gives the chat request and the request of the reply room the same bound in its place: the read timeout
+    outside an episode, the seconds left under a deadline, and no bound inside an episode of a row without a wall limit, each
+    of which httpx reads as one bound for the connection and the read. The record of the transport states no connect timeout."""
+    import httpx
+
+    now, left = 1000.0, 50.0
+    monkeypatch.setattr(retry, "time", types.SimpleNamespace(monotonic=lambda: now, sleep=lambda seconds: None))
+    captured: dict = {}
+    _install_fake_openai(monkeypatch, captured)
+    sent = []
+    request = httpx.Request("POST", f"{BOUND['base_url']}/tokenize")
+
+    def answer(*args, **kwargs):
+        sent.append(kwargs["timeout"])
+        return httpx.Response(200, json={"count": 7}, request=request)
+
+    monkeypatch.setattr(httpx, "request", answer)
+    backend = EndpointChatBackend("tokenrouter/granite", **BOUND)
+    count = reply_room.tokenize_counter(BOUND["base_url"], BOUND["api_key"], "granite")
+    bounds = []
+    for scope in (contextlib.nullcontext(), retry.episode_deadline(now + left), token_clock.episode(tmp_path)):
+        with scope:
+            assert backend.generate("hello") == "hi" and count("hello") == 7
+        bounds.append((captured["timeout"], sent[-1]))
+    assert bounds == [(retry.READ_TIMEOUT_S, retry.READ_TIMEOUT_S), (left, left), (None, None)]
+    for chat, _room in bounds:
+        assert httpx.Timeout(chat).connect == httpx.Timeout(chat).read == chat
+    client = captured["client"]["timeout"]
+    assert isinstance(client, httpx.Timeout) and client.connect == client.read == client.write == client.pool == llm_backends.CLIENT_TIMEOUT_S
+    assert backend.request_settings()["transport"]["connect_timeout_s"] is None
 
 
 def test_outside_an_episode_an_attempt_has_the_read_timeout_and_a_timed_out_attempt_is_attempted_again(monkeypatch):
@@ -296,7 +333,7 @@ def test_the_request_settings_of_the_chat_route_are_what_it_sends(monkeypatch):
     assert [decoding[key] for key in ("min_tokens", "stop", "no_stop_trim")] == [None, None, None]
     assert not {"min_tokens", "stop", "no_stop_trim"} & set(captured)
     assert transport["retries"] is None and captured["client"]["max_retries"] == 0  # no count of attempts (CausalDiagnosis.utils.model_request_retry)
-    assert (transport["timeout_s"], transport["connect_timeout_s"]) == (captured["client"]["timeout"].read, captured["client"]["timeout"].connect)
+    assert transport["timeout_s"] == captured["client"]["timeout"].read == captured["client"]["timeout"].connect and transport["connect_timeout_s"] is None
     assert EndpointChatBackend("tokenrouter/granite", **BOUND).request_settings()["decoding"] == {
         "route": "/v1/chat/completions", "max_tokens": None, "min_tokens": None, "temperature": 0.0, "stop": None, "no_stop_trim": None,
         "extra_body": None}

@@ -48,6 +48,6 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   check_endpoint "$SERVE_JOB"
   STATUS=$?
   touch "$ENDPOINTS/$SERVE_JOB.stop"
-  echo "CD_ENDPOINT_DONE"
+  echo "CAUSALDIAGNOSIS_ENDPOINT_DONE"
   exit "$STATUS"
 fi

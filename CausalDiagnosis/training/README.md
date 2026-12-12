@@ -24,4 +24,4 @@ Fine-tuning runs on the cluster in its own environment, which `cluster_jobs/0_se
 
 ## How to add to it
 
-A training variant is named among the training variants of `experiments/table_definitions/`, and the folds of a dataset come from `python -m CausalDiagnosis experiments write-training-split`. Files here are not part of the identity of an episode run, so a committed change here leaves the group of runs that the tables read as it is.
+A training variant is named among the training variants of `experiments/table_definitions/`, and the folds of a dataset come from `python -m CausalDiagnosis experiments write-training-split`. Files here other than the package's `__init__.py` are not part of the identity of an episode run, so a committed change to one of them leaves the group of runs that the tables read as it is.

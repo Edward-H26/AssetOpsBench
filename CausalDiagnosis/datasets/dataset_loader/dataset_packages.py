@@ -16,7 +16,7 @@ from pathlib import Path
 
 ASSET_FILE = "asset.json"
 PACKAGE = "CausalDiagnosis.datasets"
-TABLE_COPIES = "CD_TABLE_COPIES"  # JSON {resolved default path of a generated table: its copy}, which a test session sets
+TABLE_COPIES = "CAUSALDIAGNOSIS_TABLE_COPIES"  # JSON {resolved default path of a generated table: its copy}, which a test session sets
 _FOUND = {}  # the folders of the search path of the package -> its asset folders, searched once per search path
 
 

@@ -101,7 +101,7 @@ def table_agents_pairs(episodes, ctx):
     verified pass and under the judge's pass. Episodes match on seed, scenario and every factor other than agent and
     diagnostics_server, and a comparison with no episode on one side is left out. Holm runs within each family (holm_family),
     and holds says whether a hypothesis holds on its comparison."""
-    rows = []
+    rows, random = [], family_correction.random_episodes(episodes)
     for (model, config, *setting), eps in episode_selection.main_level_groups(episodes).items():
         if config != AGENTS_PRESET:
             continue
@@ -118,7 +118,7 @@ def table_agents_pairs(episodes, ctx):
                 if not row["status"]:
                     row.update(_effect_cells(level, against, ctx))
                 if row["hypothesis"].startswith("H1"):
-                    row.update(family_correction.floor_cells(against, ctx))
+                    row.update(family_correction.floor_cells(against, random, ctx))
             family.append(cell_statistics.trace(ctx, row, level, against))
         # the scoring family counts its tests that ran and both tests of every scoring pair that was not run (row_status), at p = 1
         scoring = sum(1 for row in family if row["hypothesis"] == "scoring" for m in SCORING_MEASURES if as_float(row.get(f"{m}_p")) is not None) + len(
@@ -137,14 +137,14 @@ def table_h1_guidance(episodes, ctx):
     their own over these tests, which decides nothing of H1, with the floor of each baseline beside it. A comparison of an incomplete or
     refused row is not run (row_status) and enters the Holm at p = 1."""
     runs = [e for e in episode_selection.placed_episodes(episodes, "En7", "guidance_level") if str(e.get("guidance_level")) == str(ROBUSTNESS_GUIDANCE_LEVEL)]
-    rows = []
+    rows, random = [], family_correction.random_episodes(episodes)
     for (model, surface), eps in cell_statistics.groups(runs, "model", "surface").items():
         family = []
         comparisons = [comparison for comparison in hypothesis_comparisons(model) if comparison[0].startswith("H1")]
         for row, level, against in comparison_arms(eps, comparisons, model, AGENTS_PRESET, ()):
             status = cell_statistics.row_status(level, ctx) or cell_statistics.row_status(against, ctx)
             row.update({"surface": surface, "guidance_level": ROBUSTNESS_GUIDANCE_LEVEL, "status": status,
-                        **cell_statistics._paired_cells([] if status else level, [] if status else against, episode_selection.AGENT_KEY, HYPOTHESIS_MEASURES, ctx), **family_correction.floor_cells(against, ctx)})
+                        **cell_statistics._paired_cells([] if status else level, [] if status else against, episode_selection.AGENT_KEY, HYPOTHESIS_MEASURES, ctx), **family_correction.floor_cells(against, random, ctx)})
             family.append(cell_statistics.trace(ctx, row, level, against))
         for row in family_correction.holm_over(family, HYPOTHESIS_MEASURES, ctx["alpha"], len(family) * len(HYPOTHESIS_MEASURES)):
             row["holds"] = holds(row)
@@ -201,7 +201,7 @@ def h1_top_cells(episodes, ctx):
     and tool surface, from cells that exist: the rows without the MCP are the reference lines without it on all six big layers and the rows with it
     the part environment, both on the server of grid_agents.txt. Top-1 and pass, and the floor of each reference."""
     top = [e for e in episode_selection.agent_episodes(episodes) if e.get("config") == H1_TOP_PRESET and episode_selection.at_main_levels(e)]
-    cells = {}
+    cells, random = {}, family_correction.random_episodes(episodes)
     for (model, surface), eps in cell_statistics.groups(top, "model", "surface").items():
         comparisons = [(name, (row_label(row, model), row[1]), (row_label(ref, model), ref[1])) for name, row, ref in H1_TOP]
         family = []
@@ -209,7 +209,7 @@ def h1_top_cells(episodes, ctx):
             row["surface"], row["status"] = surface, cell_statistics.row_status(level, ctx) or cell_statistics.row_status(against, ctx)
             if not row["status"]:
                 row.update(cell_statistics._paired_cells(level, against, episode_selection.AGENT_KEY, HYPOTHESIS_MEASURES, ctx))
-            row.update(family_correction.floor_cells(against, ctx))
+            row.update(family_correction.floor_cells(against, random, ctx))
             family.append(cell_statistics.trace(ctx, row, level, against))
         cells[(model, surface)] = family
     return cells

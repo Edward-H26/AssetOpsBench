@@ -3,8 +3,8 @@ launcher that the driver writes beside the files of an episode starts isolated, 
 lines require, whether its run folder lies inside the repository, as under the default --out, or outside it, and whatever dots
 the names of its folders hold, so no --out is refused for a dot; a module of a
 package of the repository starts as upstream starts it, as python -m <dotted path> from the repository root. The error output of
-a server follows the same rule (_server_errlog): a launcher writes it to hidden/ of its episode folder, a module of a package to
-the caller's standard error."""
+a server follows the same rule (_server_errlog): a launcher writes it to a private file in hidden/ of its episode folder, which
+leaves the error log there with every machine path shortened, a module of a package to the caller's standard error."""
 import sys
 from pathlib import Path
 
@@ -18,6 +18,8 @@ from CausalDiagnosis.experiments.episode_runners.episode_launchers import write_
 from CausalDiagnosis.experiments.episode_runners.run_episodes.run_record import default_out, run_base, run_label
 from CausalDiagnosis.experiments.episode_runners.run_folder_layout import episode_name
 from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import RIG_SERVER
+from CausalDiagnosis.experiments.run_verification import run_ledger as ledger
+from CausalDiagnosis.agents.tests.test_sessions_isolation import MADE_UP, SHORTENED
 
 
 def _start(server):
@@ -69,7 +71,8 @@ def test_a_server_module_of_the_repository_starts_as_a_module_from_the_repositor
 
 def test_the_error_output_of_a_server_follows_the_same_rule(tmp_path, monkeypatch):
     """Under a repository root in pytest's temporary folder, a module of a package writes its error output to the caller's
-    standard error and leaves its package folder as it is, and a launcher in an episode folder writes it to hidden/ there."""
+    standard error and leaves its package folder as it is, and a launcher in an episode folder writes it to a private file of
+    hidden/ there, which no ledger records, and leaves the error log beside it with every machine path shortened."""
     monkeypatch.setattr(executor, "_REPO_ROOT", tmp_path)
     package = tmp_path / "servers"
     package.mkdir()
@@ -82,4 +85,7 @@ def test_the_error_output_of_a_server_follows_the_same_rule(tmp_path, monkeypatc
     episode.mkdir(parents=True)
     launcher = write_launchers(episode, servers=(RIG_SERVER,))[RIG_SERVER]
     with executor._server_errlog(launcher, RIG_SERVER) as log:
-        assert Path(log.name) == launcher.parent / "hidden" / f"{RIG_SERVER}.0.stderr"
+        assert Path(log.name).parent == launcher.parent / "hidden" and ledger.ignored(Path(log.name).relative_to(episode)), log.name
+        log.write(MADE_UP + "\n")
+    published = (launcher.parent / "hidden" / f"{RIG_SERVER}.0.stderr").read_text(encoding="utf-8", errors="replace")
+    assert published == SHORTENED + "\n", published

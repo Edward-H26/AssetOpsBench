@@ -19,9 +19,9 @@ from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.recorded_history_env 
 LADDER = ("base", "priced", "real_time", "advanced_real_time", "repair_rules", "deterioration")
 # the small switches of every big layer, which the registry of the layers must name
 SWITCH_NAMES = {"base": (), "priced": ("read_prices", "part_prices", "repair_charge", "budget", "misdiagnosis"),
-                "real_time": ("clock_mode", "think_seconds_per_cycle", "time_tools"),
+                "real_time": ("clock_mode", "think_seconds_per_cycle", "time_tools", "time_reminder"),
                 "advanced_real_time": ("read_per_cycle", "lead_time", "repair_downtime", "downtime_rate"),
-                "repair_rules": ("dependencies", "priority", "visit", "emergency", "fix_history"),
+                "repair_rules": ("dependencies", "priority", "visit", "emergency", "fix_history", "revise_after_repair"),
                 "deterioration": ("deterioration", "collateral", "failure")}
 # a setting away from the off value for the switches whose on value equals their off value for hyd_1
 SETTINGS = {"think_seconds_per_cycle": 30, "collateral": 0.1}
@@ -35,9 +35,16 @@ def _paths():
         {f.name for f in fields(EpisodeConfig) if f.name not in layers.SPLIT}
 
 
+DEFAULTS = {f.name: f.default for f in fields(EpisodeConfig)}
+
+
 def _value(data, path):
     field, _, key = path.partition(".")
-    return data[field][key] if key else data.get(field)  # the JSON leaves seconds_per_token out where it is None
+    if key:
+        return data[field][key]
+    # the JSON leaves seconds_per_token out where it is None, and the time reminder and the revision after repair out while they
+    # are off, each its default
+    return data[field] if field in data else DEFAULTS[field]
 
 
 def _changed(a, b):
@@ -58,13 +65,22 @@ def _setting(name):
 # the switches whose cost unit the loader refuses alone, a priced read with free work orders or a hidden ledger under a cost in
 # calls, each with the part prices, so that a composition of one switch keeps a cost unit that fits it
 UNIT_NEEDS = {"read_prices": "part_prices", "downtime_rate": "part_prices", "failure": "part_prices", "misdiagnosis": "part_prices"}
+# the switches that the loader refuses on a row without a clock, each with the switch that runs the clock, so that a composition of
+# one switch has the cycles that it counts
+CLOCK_NEEDS = {"time_reminder": "clock_mode"}
+
+
+def _also_needed(name):
+    """The switches that a composition of one switch takes beside the switches it needs: the part prices where its cost unit
+    needs them, and the clock where it counts cycles."""
+    return [*([UNIT_NEEDS[name]] if name in UNIT_NEEDS else []), *([CLOCK_NEEDS[name]] if name in CLOCK_NEEDS else [])]
 
 
 def _alone(name):
-    """The settings that turn one switch on over the base: the switch, with the lower switches it needs and the part prices
-    where its cost unit needs them."""
+    """The settings that turn one switch on over the base: the switch, with the lower switches it needs, the part prices
+    where its cost unit needs them and the clock where it counts cycles."""
     switch = layers.SWITCHES[name].SWITCHES[name]
-    extra = {UNIT_NEEDS[name]: "on"} if name in UNIT_NEEDS else {}
+    extra = {other: "on" for other in _also_needed(name)}
     return {**extra, **{need: "on" for need, _reason in switch.needs}, name: _setting(name)}
 
 
@@ -118,8 +134,29 @@ def test_the_base_composition_holds_every_switch_at_its_off_value_and_the_full_o
             assert _value(base, path) == value, (name, path)
     for layer in layers.LAYERS[1:]:
         for name, switch in layer.SWITCHES.items():
-            for path, value in switch.on(profile).items():
-                assert _value(full, path) == value, (name, path)
+            for path, value in (switch.off if switch.toggle else switch.on)(profile).items():
+                assert _value(full, path) == value, (name, path)  # a toggle stays off when its layer is named
+
+
+def test_a_toggle_stays_off_in_every_composition_of_big_layers_and_only_its_setting_turns_it_on():
+    """The time reminder of the real-time clock and the revision after repair of the repair rules are the two toggles: no row of
+    the ladder turns either on, a setting of the switch does, the time reminder on a row with a clock and the revision on every row,
+    and the JSON leaves each out while it is off."""
+    assert [name for _layer, name, switch in _switches() if switch.toggle] == ["time_reminder", "revise_after_repair"]
+    for k in range(6):
+        row = layers.compose({"layers": list(LADDER[1:k + 1])})
+        assert row.time_reminder is False and "time_reminder" not in row.to_json(), LADDER[k]
+    for k in range(2, 6):
+        on = layers.compose({"layers": list(LADDER[1:k + 1]), "switches": {"time_reminder": "on"}})
+        assert on.time_reminder is True and on.to_json()["time_reminder"] is True, LADDER[k]
+        assert layers.compose({"layers": list(LADDER[1:k + 1]), "switches": {"time_reminder": "off"}}) == layers.compose(
+            {"layers": list(LADDER[1:k + 1])}), LADDER[k]
+    for k in range(6):
+        row = layers.compose({"layers": list(LADDER[1:k + 1])})
+        assert row.revise_after_repair is False and "revise_after_repair" not in row.to_json(), LADDER[k]
+        on = layers.compose({"layers": list(LADDER[1:k + 1]), "switches": {"revise_after_repair": "on"}})
+        assert on.revise_after_repair is True and on.to_json()["revise_after_repair"] is True, LADDER[k]
+        assert layers.compose({"layers": list(LADDER[1:k + 1]), "switches": {"revise_after_repair": "off"}}) == row, LADDER[k]
 
 
 def test_the_off_value_of_a_card_switch_is_the_off_parameters_of_the_rule_library():
@@ -167,7 +204,7 @@ def test_every_small_switch_can_be_set_alone_over_the_base(name):
     base = layers.compose({}).to_json()
     alone = layers.compose({"switches": _alone(name)}).to_json()
     changed = _changed(base, alone)
-    others = [*(need for need, _reason in switch.needs), *([UNIT_NEEDS[name]] if name in UNIT_NEEDS else [])]
+    others = [*(need for need, _reason in switch.needs), *_also_needed(name)]
     needed = [p for need in others for p in layers.SWITCHES[need].SWITCHES[need].paths]
     assert changed and _owned(changed, switch.paths + tuple(needed)), (name, changed)
     assert set(layers.layers_on(EpisodeConfig.from_json(alone))) == {owner.NAME, *(layers.SWITCHES[n].NAME for n in others)}
@@ -383,7 +420,8 @@ def test_under_every_single_switch_composition_the_oracle_has_a_cost_and_a_rewar
     played, refused = [], []
     for _layer, name, switch in _switches():
         try:
-            config = layers.compose({"switches": {**{need: "on" for need, _reason in switch.needs}, name: _setting(name)}})
+            clock = {CLOCK_NEEDS[name]: "on"} if name in CLOCK_NEEDS else {}
+            config = layers.compose({"switches": {**clock, **{need: "on" for need, _reason in switch.needs}, name: _setting(name)}})
         except ValueError as problem:
             assert "the cost unit is" in str(problem), name
             refused.append(name)

@@ -1,6 +1,7 @@
 """The no_call entry of the AssetOpsBench rows: Meter.no_call steps the engine through the meter
 as the driver's idle hook binds it. It counts one step of the step cap, logs the event no_call apart from the refusals, passes no
-cycles of the harness, records its call, and the engine ends the episode at the step cap as on the rig."""
+cycles of the harness, records its call, and the engine ends the episode at the step cap as on the rig. Meter.no_call_step
+returns beside the flag the text recorded for the transcript, the answer that the driver hands to the design."""
 import json
 
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import EpisodeConfig
@@ -57,3 +58,20 @@ async def test_a_no_call_through_the_state_file_is_recorded_as_a_stepped_call_of
     assert call["server"] == TASK_SERVER and call["stepped"] is True
     released = json.loads(episode.released_path(state_path).read_text(encoding="utf-8"))
     assert released["status"]["steps_left"] == released["rules"]["max_steps"] - 1
+
+
+async def test_no_call_step_returns_the_flag_and_the_text_recorded_for_the_transcript(world):
+    """On a row with receipts and a row without: the flag of no_call_step is what no_call returns, its text is the answer that
+    the meter recorded for the transcript, the body of the step and, from the priced row on, the receipt line with the steps
+    left; after the end it is the refusal of a call after the end."""
+    for row in ("base", "priced"):
+        meter, engine, _store, sessions = harness.memory_engine_episode(world, row, max_steps=2)
+        over, text = await meter.no_call_step()
+        assert over is False and text == sessions.answers[-1][2].text
+        assert harness.answer(sessions.answers[-1][2], row) == {"no_call": True, "time": engine.time}, (row, text)
+        if row != "base":
+            assert harness.receipt(sessions.answers[-1][2])["steps_left"] == engine.config.max_steps - engine.steps
+        over, text = await meter.no_call_step()
+        assert over is True and text == sessions.answers[-1][2].text
+        over, text = await meter.no_call_step()
+        assert over is True and text == sessions.answers[-1][2].text and episode.EPISODE_OVER in text

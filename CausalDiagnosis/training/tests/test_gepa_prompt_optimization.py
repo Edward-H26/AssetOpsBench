@@ -216,8 +216,10 @@ def test_the_candidate_is_one_block_empty_at_the_start_and_of_any_length_for_eve
     assert all(getattr(defaults, name) is None for name in g.GEPA_NUMBERS)
     g.with_registered_numbers(defaults, DEFAULT_ASSET)
     registered = CONFIG["gepa"]
-    assert (defaults.max_episodes, defaults.block, defaults.window, defaults.children, defaults.gepa_seed, defaults.card) == (
-        registered["max_episodes"], registered["block"], registered["window"], registered["children"], registered["gepa_seed"], registered["card"])
+    assert (defaults.block, defaults.window, defaults.children, defaults.gepa_seed, defaults.card) == (
+        registered["block"], registered["window"], registered["children"], registered["gepa_seed"], registered["card"])
+    # the budget is no registered number: the command counts it from the sampling of the loop's fold (the next test)
+    assert defaults.max_episodes is None and "max_episodes" not in registered
     with pytest.raises(SystemExit):
         parser.parse_args([*LOOP_ARGS, "--training-variant", "gepa"])
     # a loop belongs to one fold of the registered split, which it names, and the settings and run.json carry it; a fold the split
@@ -238,6 +240,28 @@ def test_the_loop_command_refuses_a_fold_that_the_split_does_not_name_before_any
     with pytest.raises(SystemExit, match=re.escape(f"names the folds {folds}, got {beyond}")):
         g.main([*LOOP_ARGS[:-1], str(beyond), "--out", str(tmp_path / "runs")])
     assert not (tmp_path / "runs").exists()
+
+
+def test_the_budget_of_a_loop_is_one_round_of_the_sampling_of_its_fold_unless_the_command_names_one(tmp_path, monkeypatch):
+    """Without --max-episodes the command gives a loop the episodes of one round of the sampling of its fold, samples_per_state
+    runs of one seed per training start state of the fold's model, counted here from the seeds of the first sample, and the stream
+    pays for all of them. --max-episodes names another budget, and the gepa block of run.json records the budget the loop plays
+    under, on both folds of the registered split and on the development split of a trial."""
+    seen = []
+
+    def stand_in(a, argv, settings, runner, config, price_table, stream, reflection):
+        seen.append((a, config, stream, g.gepa_meta(a, config.asset_id)["max_episodes"]))
+        return tmp_path / "runs", None
+
+    monkeypatch.setenv("API_KEY", "stand-in-key")
+    monkeypatch.setattr(g.run_loop, "run_online", stand_in)
+    _facts, cycles, blocks = load_world()
+    for fold, options in ((1, []), (2, []), (1, ["--training-split", "development"]), (2, ["--max-episodes", "5"])):
+        g.main([*LOOP_ARGS[:-1], str(fold), "--config", "static", *options, "--out", str(tmp_path / "runs")])
+        a, config, stream, recorded = seen[-1]
+        seeds = start_states.training_seeds(HydraulicRigEnv(cycles, blocks, config), g.loop_settings.loop_split(a, config, cycles), 1, fold)
+        budget = 5 if "--max-episodes" in options else CONFIG["samples_per_state"] * len(seeds)
+        assert a.max_episodes == recorded == len(stream) == budget, (fold, options)
 
 
 def test_each_block_is_scored_before_the_reflection_reads_it_and_the_curve_scores_the_incumbent_fixed_before_it(tmp_path):

@@ -1,13 +1,15 @@
 """Every generated location that CausalDiagnosis/utils/paths.py names stays out of the repository and out of the
 code that a run hashes: git ignores it, the file lists of a run leave it out, and an upload to the cluster does not ship it.
 The data folder of an asset is the one exception to the lists: an episode reads its files, so the list episode holds them
-as it holds them in the base, and only its CHECKSUMS.txt travels with an upload. Every name that no ledger records, a lock
+as it holds them in the base, and only its CHECKSUMS.txt travels with an upload. No ignore file of the fork ignores a data
+folder deeper below a framework folder, such as the fixtures of a test. Every name that no ledger records, a lock
 file among them, stays out of a run folder committed to the repository, at any depth, while every file that its ledger records
 stays in, so the tracked copy of a real run folder of either tool surface passes its ledger check. Only run folders are
 committed under results/cluster_runs/, never a grid folder with its job logs, whose server log the rule of the root that
 leaves out every .log file would drop. The rule that leaves out the lock files catches no file that the tree tracks."""
 import shutil
 import subprocess
+from pathlib import PurePosixPath
 
 import pytest
 
@@ -19,6 +21,7 @@ from CausalDiagnosis.experiments.run_verification import upload_manifest
 from CausalDiagnosis.experiments.run_verification import run_identity_file_lists
 from CausalDiagnosis.experiments.run_verification import verify_results_folder
 from CausalDiagnosis.experiments.run_verification.public_record import PRIVATE_FILE
+from CausalDiagnosis.utils import frameworks
 from CausalDiagnosis.utils.atomic_writes_and_locks import LOCK_SUFFIX, READ_ONLY_TABLES, locked
 from CausalDiagnosis.utils.paths import GENERATED, ROOT
 
@@ -57,6 +60,32 @@ def test_a_generated_location_is_ignored_unlisted_and_not_uploaded(location, ign
         assert run_identity_file_lists.lists_of(path) == (), f"{path} lies in a file list of a run"
         assert not run_identity_file_lists.in_roots(path) or run_identity_file_lists.excluded(path), path
     assert upload_manifest.skipped(path), f"an upload ships {path}"
+
+
+def test_a_data_folder_deeper_below_a_framework_folder_is_ignored_by_no_ignore_file_of_the_fork(tmp_path):
+    """The inputs of a framework, the folder data/ directly under its folder, are ignored but for its CHECKSUMS.txt, as
+    CausalDiagnosis/.gitignore states it for every framework, and no ignore file of the fork ignores a made-up fixture in a data
+    folder deeper below a framework folder, such as the fixtures of a test. git reads the ignore files of the folders above a path
+    alone, so a repository that holds each of them for these paths, an ignore file that a framework brings among them, applies
+    every rule that the fork applies to them."""
+    (inputs,) = [location for location in GENERATED if location.startswith(run_identity_file_lists.FRAMEWORK_ROOT)]
+    data = PurePosixPath(inputs).parent.name  # the name of the folder of the inputs
+    folders = [f"{run_identity_file_lists.FRAMEWORK_ROOT}{name}/" for name in frameworks.frameworks()]
+    assert folders
+    nested = [f"{folder}{place}/{data}/fixture.json" for folder in folders for place in ("tests", "agents/tests")]
+    kept = [f"{folder}{data}/CHECKSUMS.txt" for folder in folders]
+    left_out = [f"{folder}{data}/facts.jsonl" for folder in folders]
+    for path in (*nested, *kept, *left_out):
+        for parent in PurePosixPath(path).parents:
+            if (ROOT / parent / ".gitignore").is_file():
+                (tmp_path / parent).mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT / parent / ".gitignore", tmp_path / parent / ".gitignore")
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    found = subprocess.run(["git", "check-ignore", "--no-index", "--stdin"], cwd=tmp_path, input="\n".join((*nested, *kept, *left_out)) + "\n",
+                           capture_output=True, text=True, check=False)  # git check-ignore exits 1 when it ignores none of them
+    ignored = set(found.stdout.splitlines())
+    assert [path for path in (*nested, *kept) if path in ignored] == []
+    assert [path for path in left_out if path not in ignored] == []
 
 
 @pytest.fixture(scope="module")
@@ -122,8 +151,8 @@ def test_the_tracked_copy_of_a_committed_run_folder_of_either_surface_holds_its_
     """Only run folders are committed under results/cluster_runs/, each whole as its sync left it, never a grid folder with its
     job logs. A scripted run on the action server and one on AssetOpsBench's servers, committed there in a repository with the
     ignore files of the fork, track exactly the files that their ledger records and the ledger itself, while the private files of
-    the run and of its launchers and the lock files that the run left stay untracked, and the tracked copy, checked out alone,
-    passes verify_results_folder.check_ledger."""
+    the run, of its launchers and of the raw error output of each server start, beside its error log and named after it, and the
+    lock files that the run left stay untracked, and the tracked copy, checked out alone, passes verify_results_folder.check_ledger."""
     monkeypatch.setenv(READ_ONLY_TABLES, "0")  # the driver sets it for its process, so the teardown removes it again
     repo = tmp_path / "fork"
     for name in (".gitignore", *IGNORE_FILES):
@@ -145,3 +174,5 @@ def test_the_tracked_copy_of_a_committed_run_folder_of_either_surface_holds_its_
         assert verify_results_folder.check_ledger(copy / COMMITTED_RUNS / run_dir.name) == ("checked", []), run_dir.name
         left_out = {p.name for p in run_dir.rglob("*") if p.is_file() and ledger.ignored(p.relative_to(run_dir))}
         assert {PRIVATE_FILE, LAUNCH_PRIVATE} <= left_out and any(name.endswith(LOCK_SUFFIX) for name in left_out), (run_dir.name, sorted(left_out))
+        logs = sorted(run_dir.rglob("*.stderr"))
+        assert logs and all(any(p.name.startswith(log.name) and p.name in left_out for p in log.parent.iterdir()) for log in logs), run_dir.name

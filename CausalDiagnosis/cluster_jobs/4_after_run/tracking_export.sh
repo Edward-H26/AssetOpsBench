@@ -21,7 +21,7 @@ main() {
   [ -f "$HERE/env.sh" ] || { echo "no env.sh in $HERE: copy env.example.sh to env.sh and set ROOT" >&2; exit 2; }
   HPC_DIR=$HERE
   source "$HERE/env.sh"
-  [ -n "${CD_FUNCTIONS:-}" ] || { echo "env.sh in $HERE predates functions.sh: copy env.example.sh to env.sh once more and set your values in it" >&2; exit 2; }
+  [ -n "${CAUSALDIAGNOSIS_FUNCTIONS:-}" ] || { echo "env.sh in $HERE predates functions.sh: copy env.example.sh to env.sh once more and set your values in it" >&2; exit 2; }
   fork_python
   export WANDB_BASE_URL WANDB_ENTITY WANDB_PROJECT WANDB_PROJECT_DEVELOPMENT UV_BIN UV_CACHE_DIR=${UV_CACHE_DIR:-$ROOT/tools/uv-cache}
   # -P keeps the folder the person stands in off the import path, where a folder of CausalDiagnosis/ would hide a package

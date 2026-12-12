@@ -4,9 +4,11 @@ from CausalDiagnosis.utils import frameworks
 
 # ----- the file lists of a run, which run.json hashes and the group key of the tables reads (results_index.group_key) -----
 # Every file of the fork under these roots lies in one list, or in agent lists only. A path rule is a folder that ends in "/" and
-# holds every file below it, where *, ? and [ match within one folder name, a pattern over the whole path when it holds *, ? or [,
-# where * also crosses "/", or an exact path, each relative to the fork root. lists_of tries CODE_LISTS in their order and the
-# first list that matches wins, then the agent lists, then upstream.
+# holds every file below it, a pattern when it holds *, ? or [, or an exact path, each relative to the fork root. In a folder and
+# in a pattern that starts with a plain folder name, *, ? and [ match within one folder name, so such a pattern matches a file at
+# its own folder level alone; a pattern whose first name holds *, ? or [, such as *.md or */tests/*, matches over the whole path,
+# where * also crosses "/". lists_of tries CODE_LISTS in their order and the first list that matches wins, then the agent lists,
+# then upstream.
 CODE_ROOTS = ("CausalDiagnosis/agents/", "CausalDiagnosis/cluster_jobs/", "CausalDiagnosis/configs/",
               "CausalDiagnosis/datasets/", "CausalDiagnosis/environment/", "CausalDiagnosis/episode_viewer/",
               "CausalDiagnosis/evaluation/", "CausalDiagnosis/experiments/", "CausalDiagnosis/frameworks/",
@@ -25,6 +27,7 @@ EXCLUDED = ("CausalDiagnosis/results/", "CausalDiagnosis/results/runs/", "Causal
 _SHARED_AGENT = ("src/agent/__init__.py", "src/agent/runner.py", "src/agent/models.py", "src/agent/_prompts.py",
                  "src/agent/plan_execute/", "CausalDiagnosis/agents/utils/mcp_sessions.py",
                  "CausalDiagnosis/agents/utils/tool_answers.py", "CausalDiagnosis/agents/utils/idle_hook.py",
+                 "CausalDiagnosis/agents/utils/time_reminder.py",
                  "CausalDiagnosis/utils/model_request_retry.py", "CausalDiagnosis/utils/model_reply_room.py",
                  "src/agent/claude_agent/__init__.py", "src/agent/claude_agent/runner.py", "src/agent/deep_agent/__init__.py",
                  "src/agent/deep_agent/runner.py", "src/agent/direct_llm_agent/__init__.py",
@@ -63,7 +66,8 @@ CODE_LISTS = {
                  "CausalDiagnosis/mcp_servers/Causal_Diagnosis_MCP/offline/offline_table.py",
                  "CausalDiagnosis/mcp_servers/Causal_Diagnosis_MCP/offline/calibration_report.py",
                  "CausalDiagnosis/evaluation/result_tables/difficulty_table.py",
-                 "CausalDiagnosis/evaluation/result_tables/datasheet_statistics.py"),
+                 "CausalDiagnosis/evaluation/result_tables/datasheet_statistics.py",
+                 "CausalDiagnosis/evaluation/result_tables/knowledge_correlations.py"),
     "training": ("CausalDiagnosis/training/rejection_sampling_examples.py", "CausalDiagnosis/training/train_lora.py",
                 "CausalDiagnosis/training/gepa_prompt_optimization/", "CausalDiagnosis/training/gepa_prompt_optimization/feedback_card.py",
                 "CausalDiagnosis/experiments/table_definitions/write_training_split.py",
@@ -111,6 +115,8 @@ CODE_LISTS = {
                "CausalDiagnosis/mcp_servers/__init__.py", "CausalDiagnosis/mcp_servers/utils/__init__.py",
                "CausalDiagnosis/training/__init__.py", "CausalDiagnosis/utils/__init__.py", "CausalDiagnosis/utils/paths.py",
                "CausalDiagnosis/utils/frameworks.py"),
+    # the interpreter of program plans, which no run loads yet: an edit of it moves the identity of no run, and it is recorded
+    "program_core": ("CausalDiagnosis/utils/code_mode/",),
     "episode": ("src/couchdb/", "CausalDiagnosis/configs/", "CausalDiagnosis/environment/",
                "CausalDiagnosis/mcp_servers/", "CausalDiagnosis/utils/", "src/servers/", "CausalDiagnosis/datasets/"),
     "reproduction": (),
@@ -130,6 +136,7 @@ AGENT_LISTS = {"causal": ("CausalDiagnosis/agents/Causal_Diagnosis_Agent/",),
 # the file, yet a registered number or record depends on it, so the start check compares it. free: recorded and never compared
 LIST_ROLES = {"checks": "free", "documents": "free", "scoring": "identity", "analysis": "bound", "rendering": "free", "training": "free",
               "harness": "identity", "episode": "identity", "reproduction": "bound", "cluster": "bound", "tool_loop": "bound",
+              "program_core": "free",
               "upstream": "free",
               "framework": "bound"}
 AGENT_LIST = "agent:"  # the prefix of the name of an agent list
@@ -174,9 +181,12 @@ def matches(path, rule):
             return path.startswith(rule)
         folders, parts = rule.split("/")[:-1], path.split("/")
         return len(parts) > len(folders) and all(map(fnmatch.fnmatchcase, parts, folders))
-    if wild:
+    if not wild:
+        return path == rule
+    names, parts = rule.split("/"), path.split("/")
+    if any(sign in names[0] for sign in "*?["):
         return fnmatch.fnmatchcase(path, rule)
-    return path == rule
+    return len(parts) == len(names) and all(map(fnmatch.fnmatchcase, parts, names))
 
 
 def in_roots(path):
