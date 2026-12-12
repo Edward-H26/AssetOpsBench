@@ -30,6 +30,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 from CausalDiagnosis.experiments.episode_runners.run_episodes.start_check import STAMP
@@ -154,7 +155,7 @@ SCORE_MEANS = ("llm_calls", "input_tokens", "wall_s")
 # episodes whose row holds a number
 PROFILE_MEANS = ("output_tokens_per_call_second",)
 # the figures of the memory in use on the card, in MiB, over the readings of the sampler inside the window of a run (run_window)
-CARD_FIGURES = {"memory_used_mib_max": max, "memory_used_mib_mean": statistics.mean}
+CARD_FIGURES: dict[str, Callable[[list[float]], float]] = {"memory_used_mib_max": max, "memory_used_mib_mean": statistics.mean}
 # the history of a run folder: one row per reading of the sampler inside the window of the run, at the step of its place in that
 # window, and per name the field of the reading (gpu_sampler.series), the seconds since the window began among them, so that no
 # time of day leaves
@@ -295,7 +296,7 @@ def refusals(folders):
             out.append(f"{folder}: no {run_files.RUN_FILE}, no grid folder grid_<job id> with run folders and no {SOURCE} of a training")
         elif kind == TRAINING and last_state(folder) is None:
             out.append(f"{folder}: no checkpoint folder of the training holds the trainer's {TRAINER_STATE}")
-    names = {}
+    names: dict[str, list[Path]] = {}
     for run in run_folders(folders):
         record = read_json(run / ledger.LEDGER, {}) or {}
         missing = [key for key in ID_RECORD if not record.get(key)]
@@ -464,8 +465,8 @@ def training_kind(folder):
     plays an adapter; development otherwise, so that a training not shown to be of record is never read as one."""
     folder = Path(folder)
     manifest = read_json(folder.parent.parent / ADAPTERS / folder.name / ADAPTER_MANIFEST) if folder.parent.name == CHECKPOINTS else None
-    shown = isinstance(manifest, dict) and all(key in manifest for key in ("stamp", "smoke", TRAINING_SPLIT_KEY))
-    of_record = shown and manifest["stamp"] is None and manifest["smoke"] is False and manifest[TRAINING_SPLIT_KEY] == REGISTERED
+    of_record = (isinstance(manifest, dict) and all(key in manifest for key in ("stamp", "smoke", TRAINING_SPLIT_KEY))
+                 and manifest["stamp"] is None and manifest["smoke"] is False and manifest[TRAINING_SPLIT_KEY] == REGISTERED)
     return RECORD if of_record else STAMP
 
 
@@ -513,7 +514,7 @@ def build_payload(folders, place, roles=None):
     names the project of its own kind from place (place_of), None when the variable of that project is unset, and an entry of a run
     folder the tags of the roles that roles, the file of roles as read_roles read it, gives its name. The run folders are profiled
     together per asset, so that no cell and no job view pools the runs of two assets."""
-    groups = {}
+    groups: dict[str | None, list[Path]] = {}
     for path in run_folders(folders):
         groups.setdefault(run_files.run_meta(path).get("asset_id"), []).append(path)
     entries, notes = [], {}

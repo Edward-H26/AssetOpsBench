@@ -26,6 +26,7 @@ import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
+from typing import TypedDict
 
 import pytest
 
@@ -39,12 +40,19 @@ from CausalDiagnosis.performance.tests import made_up
 from CausalDiagnosis.performance.tests.stand_in_client import StandInClient, handed, leaves
 from CausalDiagnosis.utils.paths import ROOT, SRC
 
+
+class Place(TypedDict):
+    address: str
+    entity: str
+    projects: dict[str, str]
+
+
 PLANTED = "MADE_UP_PLANTED"  # every string planted in a file or field that must stay back holds it
 JOB = "9081726354"  # the made-up job id of the made-up grid folder, which no value sent may hold
 USER = "made_up_user"  # the made-up user name of the made-up paths
 # a made-up address under the top-level domain that never resolves (RFC 2606)
-PLACE = {"address": "https://api.made-up.invalid", "entity": "made-up-team",
-         "projects": {export.RECORD: "made-up-record-project", STAMP: "made-up-development-project"}}
+PLACE: Place = {"address": "https://api.made-up.invalid", "entity": "made-up-team",
+                "projects": {export.RECORD: "made-up-record-project", STAMP: "made-up-development-project"}}
 # the variables of the place on the service as env.example.sh names them, written here apart from the module that reads them
 ADDRESS_VARIABLE, ENTITY_VARIABLE = "WANDB_BASE_URL", "WANDB_ENTITY"
 PROJECT_VARIABLES = {export.RECORD: "WANDB_PROJECT", STAMP: "WANDB_PROJECT_DEVELOPMENT"}
@@ -70,6 +78,8 @@ RUN_PARTS = ("episodes", "kept", "left_out/*", "checks/*/failing", "checks/*/che
              "seconds/*/median", "gpu/sampler_rows", "gpu/gpu_busy_share", "gpu/gpu_energy_j_per_episode",
              "gpu/gpu_energy_j_per_passed_episode", "cost/pass_rate", "cost/held_card_s_per_episode",
              "cost/held_card_s_per_passed_episode")
+TAGS = (("asset", "asset", None), ("card", "card", None), ("commit", "commit", 12), ("upload", "upload_manifest_sha256", 12),
+        ("preset", "preset", None), ("agent", "agent_label", None))
 PINNED = {
     "RUN_CONFIG": {
         "asset": ("run.json", ("asset_id",)), "agent": ("run.json", ("agent",)), "agent_label": ("run.json", ("agent_label",)),
@@ -81,8 +91,7 @@ PINNED = {
         "runs_in_flight": ("run.json", ("runs_in_flight",)), "commit": ("run.json", ("code", "commit")),
         "upload_manifest_sha256": ("run.json", ("code", "upload_manifest_sha256")), "node_kind": ("ledger.json", ("numeric", "processor"))},
     "RUN_DERIVED": ("kind", "cell"),
-    "TAGS": (("asset", "asset", None), ("card", "card", None), ("commit", "commit", 12), ("upload", "upload_manifest_sha256", 12),
-             ("preset", "preset", None), ("agent", "agent_label", None)),
+    "TAGS": TAGS,
     "ROLES": ("baseline", "optimized", "baseline-repeat"),
     "TABLE_IDENTITY": ("run", "episode", "seed", "agent", "config", "clock_mode", "model", "runs_in_flight", "card", "card_mib",
                        "left_out", "cell"),
@@ -307,7 +316,7 @@ def outside_allow_list(payload):
         allowed = {*PINNED["TRAINER_CONFIG"], "kind"} if training else {*PINNED["RUN_CONFIG"], *PINNED["RUN_DERIVED"]}
         out += [f"config/{name}" for name in entry["config"] if name not in allowed]
         out += [f"summary/{name}" for name in entry["summary"] if not summary_allowed(name, kind, training)]
-        prefixes = {prefix for prefix, _name, _kept in PINNED["TAGS"]}
+        prefixes = {prefix for prefix, _name, _kept in TAGS}
         out += [f"tag/{tag}" for tag in entry["tags"] if tag != kind and tag != (export.TRAINING if training else None)
                 and (training or (tag.partition(":")[0] not in prefixes and not is_role_tag(tag)))]
         if entry["table"] is not None:
@@ -429,7 +438,7 @@ def test_a_name_added_to_a_list_of_the_module_is_reported_and_its_planted_value_
     for name, (entry, part) in added.items():
         with monkeypatch.context() as patch:
             current = getattr(export, name)
-            patch.setattr(export, name, current | entry if isinstance(current, dict) else (*current, entry))
+            patch.setattr(export, name, current | entry if isinstance(entry, dict) else (*current, entry))
             payload = built(made_up_shell)[0]
             reported = outside_allow_list(payload)
             assert COUNT in leaves(payload) and reported and all(found.startswith(f"{part}/") and LATER in found for found in reported), name
