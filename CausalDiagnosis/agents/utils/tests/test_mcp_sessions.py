@@ -311,6 +311,53 @@ def test_a_crash_during_a_call_is_no_teardown_and_an_exit_after_the_close_is(tmp
     assert late_lines == ["1", TEARDOWN]
 
 
+CLOSING_STAND_IN = '''
+import os
+import signal
+import sys
+import time
+
+from mcp.server.fastmcp import FastMCP
+
+mcp = FastMCP("stand-in-closing", log_level="ERROR")
+
+
+@mcp.tool()
+def close_then_crash(seconds: float) -> dict:
+    """Close the protocol stream, as a process that ends does before the kernel reports its end, and crash seconds later."""
+    os.close(sys.stdout.fileno())
+    time.sleep(seconds)
+    os.kill(os.getpid(), signal.SIGSEGV)
+    return {}
+
+
+mcp.run(transport="stdio")
+'''
+
+
+def test_a_server_whose_output_ended_before_the_close_is_no_teardown_while_the_kernel_reports_it_running(tmp_path):
+    """The order behind the crash of the test above, held open: a process that ends closes its output before the kernel lets
+    the client wait on it. Here the server closes its output and sleeps for half of the client's wait after the close of its
+    input before it crashes, so the call fails on the end of the output and the block begins to close while the kernel still
+    reports the process running. The client read the end of the output before the close, so the code stays unmarked. Half the
+    wait leaves as much time for the check of the kernel before the crash as for the crash before the client's signal."""
+    from mcp.client import stdio
+
+    from CausalDiagnosis.agents.utils import mcp_sessions
+
+    launcher = tmp_path / "closing_server.py"
+    launcher.write_text(CLOSING_STAND_IN, encoding="utf-8")
+
+    async def play():
+        async with open_sessions({"a": launcher}) as sessions:
+            with pytest.raises(ToolTransportError, match="Connection closed"):
+                await sessions.call("a", "close_then_crash", {"seconds": stdio.PROCESS_TERMINATION_TIMEOUT / 2})
+            return mcp_sessions._waitid(sessions.pids["a"], os.WEXITED | os.WNOHANG | os.WNOWAIT) is None
+
+    assert asyncio.run(play())  # the kernel still reported the server running when the block began to close
+    assert (tmp_path / "hidden" / "a.0.returncode").read_text(encoding="utf-8").split() == [str(-signal.SIGSEGV)]
+
+
 def test_the_close_and_the_mark_hold_without_os_waitid_and_a_failed_query_still_closes(tmp_path, monkeypatch):
     """An os without waitid (macOS before Python 3.13) still closes the sessions and marks a server cut while busy, since the
     kernel is asked through the C library there; a query of the kernel that fails, by an OSError or by any other error, still

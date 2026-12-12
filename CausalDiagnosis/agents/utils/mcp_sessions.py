@@ -114,10 +114,29 @@ def _record_processes():
         process = await original(*args, **kwargs)
         started = _STARTED.get()
         if started is not None:
+            _note_the_end_of_output(process)
             started.append(process)
         return process
     create._records_processes = True
     stdio._create_platform_compatible_process = create
+
+
+def _note_the_end_of_output(process):
+    """Marks a process of a block (output_ended) once the client has read its output to the end. A process that ends closes
+    its output before the kernel lets its parent wait on it, so the client can read that end, fail the pending call and close
+    the block while the kernel still reports the process running."""
+    from anyio import EndOfStream
+
+    stream, receive = process.stdout, process.stdout.receive
+
+    async def receive_to_the_end(*args, **kwargs):
+        try:
+            return await receive(*args, **kwargs)
+        except EndOfStream:
+            process.output_ended = True
+            raise
+    process.output_ended = False
+    stream.receive = receive_to_the_end
 
 
 def _end_by_the_watcher():
@@ -274,9 +293,11 @@ def _waitid(pid, options):
 def _running(process):
     """Whether a started process has not ended. asyncio sets the return code from its child watcher, a callback that can come
     after the end of a server has already failed the pending call, so the kernel is asked as well, without reaping the child
-    (WNOWAIT). A child that a watcher thread has reaped already (ECHILD) has ended, and so has one the kernel cannot be asked
-    about: its end then stays unmarked and reads as the server's."""
-    if process.returncode is not None:
+    (WNOWAIT). The kernel in turn reports a process running for a while after it has closed its output, the end that fails
+    the pending call, so a process whose output the client has read to the end has ended (_note_the_end_of_output). A child
+    that a watcher thread has reaped already (ECHILD) has ended, and so has one the kernel cannot be asked about: its end then
+    stays unmarked and reads as the server's."""
+    if process.returncode is not None or process.output_ended:
         return False
     try:
         return _waitid(process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is None
