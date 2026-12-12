@@ -638,11 +638,6 @@ class Board:
         self.orders[order["id"]] = {"id": order["id"], "component": order["component"], "created_t": order["created_t"],
                                     "expected_close_t": order.get("expected_close_t"), "status": order["status"], "prediction_id": prediction_id,
                                     "closed_t": order.get("closed_t"), "visit": visit}
-        # A synchronous close can arrive in the order response alone.
-        # Reuse the public notification path for deduplication and freshness.
-        if order["status"] == "closed":
-            self.add_changes({"work_orders_closed": [{"id": order["id"], "component": order["component"],
-                                                     "closed_t": order.get("closed_t"), "source": "agent"}]})
         if "open_work_orders" not in self.status:
             members = [o for o in self.orders.values() if o["visit"] == visit and o["status"] != "closed"]
             for component, close in asset_rules.visit_closes(self.profile, [(o["component"], o["created_t"], self.begun_close(o)) for o in members]).items():
@@ -1479,8 +1474,15 @@ class Board:
             hidden = {i for _, i in self.timeline_hidden}
             ids = [f"alarm/{a['first_t']}/{a['channel']}" for a in self.alarms] + [f"wo/{o['id']}" for o in self.closed_orders]
             events = [e for e, i in zip(events, ids) if i not in hidden]
+        # Include closes returned inside a tool call in the display only.
+        # Synthesizing a notification would invalidate the ranking and alter
+        # subsequent plan checks. Never infer the actual close from its ETA.
+        notified = {o["id"] for o in self.closed_orders}
+        for order in self.orders.values():
+            if order["status"] == "closed" and order["id"] not in notified:
+                events.append((order.get("closed_t"), f"work order wo/{order['id']} on the {order['component']} closed"))
         if not events:
-            if self.alarms or self.closed_orders or any(o["status"] == "closed" for o in self.orders.values()):
+            if self.alarms or self.closed_orders:
                 return "## Timeline\nNo additional events to display."
             return "## Timeline\nNo alarm and no closed work order so far."
         return "## Timeline\n" + text_formatting.table(["t", "event"], sorted(events, key=lambda e: (e[0] if e[0] is not None else -1, e[1])))

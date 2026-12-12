@@ -1310,8 +1310,10 @@ def test_partial_repair_below_whole_asset_expectation_reaches_environment(tmp_pa
             order = _order(state["faulty"][0])
             order["expect"] = {"recovery_at_least": 0.99}
             return plan_json([_diagnose_rank_one(prompt), order])
-        if aob and "wo-1" in prompt:
-            assert "No alarm and no closed work order so far." not in prompt
+        if aob and "| wo-1 |" in prompt:
+            state["timeline"] = _section(prompt, "## Timeline")
+            assert state["timeline"].count("wo/wo-1 ") == 1
+            assert "No post-repair reading is available or required to finish." in prompt
         return _remaining_then_close_out(prompt, state)
 
     ep_dir = _episode(tmp_path, config_name, config, ScriptedPlanner(plans), aob)
@@ -1322,4 +1324,4 @@ def test_partial_repair_below_whole_asset_expectation_reaches_environment(tmp_pa
     assert len(_order_calls(ep_dir)) == len(state["faulty"])
     assert _verdict(ep_dir)["pass"]
     if aob:
-        assert len(records["board"]["closed_orders"]) == len(state["faulty"])
+        assert state.get("timeline")
