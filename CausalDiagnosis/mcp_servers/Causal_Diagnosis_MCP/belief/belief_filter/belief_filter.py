@@ -25,9 +25,13 @@ def logsumexp(values, axis=-1):
 
 
 # ----- the filter -----
+MAIN_FIT = slice(1)  # row 0 of the arrays that hold one row per fit
+
+
 class Filter:
     """The replay of the released evidence into the belief at the current cycle, under the main fit and the resampled
     mean tables of E6, every registered one."""
+    walks = None  # the walks ahead that share_walks keeps, None for a filter that walks every plan from its own cycle
 
     def __init__(self, view, effect, episode, resampled=True, prior="history", block=True, support=None, replay=True):
         """prior "history" weighs the start by the released fix history and None leaves it uniform; block False is the
@@ -169,12 +173,14 @@ class Filter:
         return twin.run_cycles(self.time)
 
     # ----- the predict and update steps, in place -----
-    def copy(self):
-        """A filter with its own copy of the states and covariances, for a step that must leave this one unchanged."""
+    def copy(self, offset_fits=slice(None)):
+        """A filter with its own copy of the states and covariances, for a step that must leave this one unchanged, with the block
+        offsets of the given fits, every fit by default. A copy keeps no walks."""
         twin = object.__new__(Filter)
         twin.__dict__.update(self.__dict__)
-        twin.states = self.states.take(np.arange(len(self.states)))
+        twin.states = self.states.take(np.arange(len(self.states)), offset_fits)
         twin.covariance = dict(self.covariance)
+        twin.walks = None
         return twin
 
     def predict(self, t, closures=(), standing=()):
@@ -191,6 +197,7 @@ class Filter:
 
     def observe(self, observation):
         """The update step of one recorded cycle."""
+        self.walks = None  # they started from the belief before this step
         self._update(observation)
         self.seen += 1
         return self
@@ -207,6 +214,7 @@ class Filter:
     def _stand(self, t, ended, standing):
         """The closures that ended the cycle before t, then the readings and the settled closures of standing in their
         order, a closure entering the rows it changes into a fresh block before the next reading."""
+        self.walks = None  # they started from the belief before this step
         for closure in ended:
             rule_card_kernels.close_kernel(self.states, self.rules.components.index(closure.component), closure.mode, t)
         self._entered(self.states)
@@ -267,10 +275,31 @@ class Filter:
         [(component, mode, close cycle)], so that ahead(1) holds the belief that a reading recorded during the current cycle
         meets, after its kernels and before the closures at its end. The resampled fits move through the same kernels."""
         future = list(self.episode.pending) + [released_episode.Closure(close_t, component, "agent", "plan", mode) for component, mode, close_t in plan]
+        if self.walks is not None:
+            return self._shared_walk(cycles, future)
         twin = self.copy()
         for t in range(self.time, self.time + cycles):
             twin.predict(t, future)
         return twin
+
+    def share_walks(self):
+        """From here on the walks ahead of this filter share the cycles they have in common, until a step in place moves it: the
+        predict step of a cycle reads the states before it and the closures stamped with it alone, so two plans with the same
+        closures up to a cycle hold the same states there, and each such cycle is computed once. Such a walk holds every array of
+        a walk of its own but the block offsets of the resampled fits, which only a reading would use and a walk meets none."""
+        self.walks = {}
+        return self
+
+    def _shared_walk(self, cycles, future):
+        """A copy of the walk over the cycles now to now + cycles - 1 with the closures of future, from the kept walk that has its
+        closures in common for the most cycles. A kept walk is named by the closures of each of its cycles, in the order given."""
+        walked, twin = (), self
+        for t in range(self.time, self.time + cycles):
+            walked += (tuple((c.component, c.mode) for c in future if c.t == t),)
+            if walked not in self.walks:
+                self.walks[walked] = twin.copy(MAIN_FIT).predict(t, future)
+            twin = self.walks[walked]
+        return twin.copy(MAIN_FIT)
 
     def next_reading(self):
         """A copy of the filter at the belief that the next reading of one cycle meets. A read that plays its

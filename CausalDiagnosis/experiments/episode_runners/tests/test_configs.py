@@ -105,6 +105,19 @@ def test_launchers_bind_each_server_to_its_file_and_always_name_the_ranking_mode
     assert write_launchers(tmp_path / "rig_only", servers=(RIG_SERVER,)) .keys() == {RIG_SERVER} if (tmp_path / "rig_only").mkdir() is None else True
 
 
+def test_a_launcher_loads_its_server_without_the_grammar_that_no_server_reads(tmp_path):
+    """A launcher run up to the call of its server's main, as an isolated process: the MCP package and jsonschema under it are
+    loaded and rfc3987_syntax, which jsonschema loads for a format that no server checks, is not."""
+    import subprocess
+    import sys
+
+    launcher = write_launchers(tmp_path, servers=(RIG_SERVER,))[RIG_SERVER]
+    text, probe = launcher.read_text(encoding="utf-8"), tmp_path / "probe.py"
+    report = "print(sorted(name for name in ('jsonschema', 'lark', 'mcp', 'rfc3987_syntax') if sys.modules.get(name) is not None))\n"
+    probe.write_text(text[:text.rindex("main(Path(")] + report, encoding="utf-8")
+    assert subprocess.run([sys.executable, "-I", str(probe)], capture_output=True, text=True, check=True).stdout.strip() == "['jsonschema', 'mcp']"
+
+
 def test_launchers_of_the_metered_servers_name_the_server_and_the_store(tmp_path):
     assert registered_servers("rig", False) == (RIG_SERVER,) and registered_servers("rig", True) == (RIG_SERVER, CAUSAL_SERVER)
     assert registered_servers("aob", False) == METERED_SERVERS == ("iot", "fmsr", "wo", TASK_SERVER)

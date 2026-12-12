@@ -174,7 +174,7 @@ class CausalTools:
         episode = released.episode
         if without:
             episode = episode._replace(readings=[r for r in episode.readings if r.n not in without])
-        flt = self._belief_model(released).replay(released.view, episode, kept=self._replays)
+        flt = self._belief_model(released).replay(released.view, episode, kept=self._replays).share_walks()
         post = flt.posterior()
         if self.ranking_model == "discriminant_urn":
             masses = urn_probabilities(self.models.urn, self.models.space, episode.readings, episode.closures)

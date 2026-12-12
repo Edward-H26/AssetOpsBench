@@ -1,8 +1,9 @@
-"""The two shortcuts of the replay hold every number of the long way: the hazard kernel, which carries row indices through its
+"""The shortcuts of the replay and of the walks ahead hold every number of the long way: the hazard kernel, which carries row indices through its
 branches and merges in place of the payload, leaves every array of a kernel that copies the payload at each step, and a
 replay carried on from a filter kept in the list of the caller (EffectDiagnostics.replay) holds every array of a replay from
 the prior, on rows with and without a clock, with a stochastic hazard and with a repair, never crosses from one model to
-another, and leaves every answer of the server unchanged."""
+another, and leaves every answer of the server unchanged, and the walks ahead of a filter that shares them (Filter.share_walks)
+hold every array of walks of their own, in any order, and leave every answer unchanged."""
 import json
 import shutil
 from pathlib import Path
@@ -199,3 +200,128 @@ def test_a_kept_filter_is_not_carried_on_under_other_released_processes(tmp_path
     replayed = filter_arrays(backend.replay(changed, parsed, kept=kept))
     assert not any(resumes), "a filter kept under other released processes was carried on"
     assert_same(filter_arrays(fl.Filter(changed, backend.models.effect, parsed)), replayed)
+
+
+# ----- the walks ahead -----
+def random_walks(flt, rng, count):
+    """Walks ahead as (cycles, plan): plans over random components, modes and close cycles, each also one cycle longer, with one
+    closure more and in the other modes, so that many of them have their first cycles in common, in a random order with repeats."""
+    other = {"standard": "emergency", "emergency": "standard"}
+    walks = []
+    for _walk in range(count):
+        cycles = int(rng.integers(0, 6))
+        plan = [(str(rng.choice(flt.rules.components)), str(rng.choice(list(other))), flt.time + int(rng.integers(0, cycles + 1)))
+                for _closure in range(int(rng.integers(0, 3)))]
+        walks += [(cycles, plan), (cycles + 1, plan), (cycles + 1, plan + [(str(rng.choice(flt.rules.components)), "standard", flt.time + cycles)]),
+                  (cycles + 1, [(component, other[mode], close_t) for component, mode, close_t in plan])]
+    return [walks[k] for k in rng.permutation(np.r_[np.arange(len(walks)), rng.integers(0, len(walks), size=len(walks) // 2)])]
+
+
+def walk_arrays(walk):
+    """The arrays of a walk that a walk of a sharing filter holds too: the block offsets of the main fit alone."""
+    out = filter_arrays(walk)
+    out["payload offset"] = out["payload offset"][:1]
+    return out
+
+
+def belief_arrays(post):
+    return {name: np.asarray(getattr(post, name)) for name in ("probabilities", "resampled_probabilities", "mean", "covariance", "entry_of_top", "n_states")}
+
+
+WALK_ROWS = ROWS + [("deterioration", {})]
+
+
+@needs_data
+@pytest.mark.parametrize("seed", range(3))
+@pytest.mark.parametrize("preset, replaced", WALK_ROWS, ids=[row[0] for row in WALK_ROWS])
+def test_the_walks_of_a_sharing_filter_hold_every_array_of_walks_of_their_own(tmp_path, monkeypatch, preset, replaced, seed):
+    """At three points of an episode, random walks ahead in a random order on a filter that shares its walks and on one that does
+    not hold the same arrays and the same belief, a walk taken further on does not move a later one, the filter they start from
+    keeps its arrays, and the sharing filter runs fewer predict steps."""
+    from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.asset_view import profile_view
+    from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tests.fixture_episode import (
+        episode_models,
+    )
+    from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tests.test_belief_filter import (
+        VALVE_START,
+    )
+
+    episode, releases = played(preset, VALVE_START, replaced, tmp_path)
+    backend, rng = EffectDiagnostics(episode_models(episode.start)), np.random.default_rng(seed)
+    steps, predict = [], fl.Filter.predict
+    monkeypatch.setattr(fl.Filter, "predict", lambda self, *a: steps.append(None) or predict(self, *a))
+    for released in (releases[2], releases[3], releases[-1]):  # before an order, with an order open and at the end
+        alone = backend.replay(profile_view(released["rules"]), fl.parse_released(released))
+        sharing, before, counts = alone.copy().share_walks(), filter_arrays(alone), {}
+        for cycles, plan in random_walks(alone, rng, 4):
+            walks = {}
+            for name, flt in (("alone", alone), ("sharing", sharing)):
+                done = len(steps)
+                walks[name] = flt.ahead(cycles, plan)
+                counts[name] = counts.get(name, 0) + len(steps) - done
+            assert_same(walk_arrays(walks["alone"]), walk_arrays(walks["sharing"]))
+            assert_same(belief_arrays(walks["alone"].posterior()), belief_arrays(walks["sharing"].posterior()))
+            assert_same(*(walk_arrays(walk.predict(walk.time)) for walk in walks.values()))
+        assert_same(belief_arrays(alone.next_reading().posterior()), belief_arrays(sharing.next_reading().posterior()))
+        assert_same(before, filter_arrays(sharing))
+        assert counts["sharing"] < counts["alone"]
+
+
+@needs_data
+def test_a_step_in_place_ends_the_sharing_and_a_shared_walk_refuses_a_reading(tmp_path):
+    """The walks kept before a predict, an update or a settle step in place serve no walk after it, and a reading on a walk of a
+    sharing filter, which holds no block offset of the resampled fits, raises an error in place of a belief."""
+    from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.asset_view import profile_view
+    from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tests.fixture_episode import (
+        episode_models,
+    )
+    from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tests.test_belief_filter import (
+        VALVE_START,
+    )
+
+    episode, releases = played("repair_rules", VALVE_START, {"hazard": HAZARD}, tmp_path)
+    released = releases[-1]
+    flt = EffectDiagnostics(episode_models(episode.start)).replay(profile_view(released["rules"]), fl.parse_released(released))
+    observation = flt.observations[-1]
+    for step in (lambda f: f.observe(observation), lambda f: f.predict(f.time), lambda f: f.settle()):
+        alone, sharing = flt.copy(), flt.copy().share_walks()
+        sharing.ahead(2)
+        assert_same(walk_arrays(step(alone).ahead(2)), walk_arrays(step(sharing).ahead(2)))
+    with pytest.raises(ValueError):
+        flt.copy().share_walks().ahead(1).observe(observation)
+
+
+@needs_data
+@pytest.mark.parametrize("seed, ranking_model", [(0, "joint_block"), (1, "joint"), (2, "discriminant_urn")])
+def test_the_answers_of_the_server_do_not_move_with_the_shared_walks(tmp_path, monkeypatch, seed, ranking_model):
+    """The same calls in a random order, over evidence that grows between them, on two copies of an episode's evidence, one
+    whose filters walk every plan from their own cycle, answer the same rankings, estimates and verdicts and write the same
+    predictions; so does a prediction made again for a later creation of its orders, which walks on from a walk."""
+    from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tests.fixture_episode import (
+        episode_models,
+    )
+    from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tests.test_belief_filter import (
+        VALVE_START,
+    )
+    from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tools import CausalTools
+
+    episode, releases = played("repair_rules", VALVE_START, {"hazard": HAZARD}, tmp_path / "episode")
+    calls = [("rank_root_causes", (3,)), ("rank_root_causes", (3, "summary")), ("rank_root_causes", (2, "full")), ("verify_outcome", ("pred/1",)),
+             ("estimate_intervention_effect", ("monitor",)), *(("estimate_intervention_effect", (f"replace:{c}",)) for c in ("pump", "valve"))]
+
+    def answers(folder):
+        folder.mkdir(parents=True)
+        tools, rng, out = CausalTools(episode_models(episode.start), folder / "released.json", ranking_model=ranking_model), np.random.default_rng(seed), []
+        for released in (releases[2], releases[3], releases[-1]):
+            (folder / "released.json").write_text(json.dumps(released), encoding="utf-8")
+            for k in rng.permutation(len(calls)):
+                name, arguments = calls[k]
+                out.append(getattr(tools, name)(*arguments).model_dump_json())
+        estimate = next(p for p in tools._predictions() if p["action"] == "replace:valve")
+        out.append(json.dumps(tools._retimed(tools._released(), estimate, ["valve"], estimate["time"] + 2), sort_keys=True))
+        return out, (folder / "predictions.json").read_bytes()
+    sharing = answers(tmp_path / "sharing")
+    monkeypatch.setattr(fl.Filter, "share_walks", lambda self: self)
+    alone = answers(tmp_path / "alone")
+    assert not any('"error"' in answer for answer in alone[0] if "unknown prediction_id" not in answer)
+    assert alone == sharing
