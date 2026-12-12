@@ -77,15 +77,15 @@ The question applies to FaultArena, where cases hold a step that needs the machi
 
 ### 3 What of the runs may be published
 
-The question applies to FaultArena and to the three datasets of IndustryAssetEQA.
+The question applies to the three datasets of IndustryAssetEQA.
 
 | | |
 |---|---|
 | Rule on the rig | Every dataset is named by its official page and one fetch command, and no dataset file and no file derived from single records enters a repository. Of a run the repository publishes the aggregate tables and no run folder. |
-| Situation | The release of FaultArena grants no redistribution. A run folder holds fault reports, observation texts and reference answers. |
+| Situation | No official page grants a license for the predictive maintenance files, as question 4 says. A run folder holds questions, observation texts and reference answers. |
 | Option a | Aggregate tables only. |
 | Option b | Aggregate tables, and one row per case and agent with scores and counts, keyed by the case identifier, with no text. The decisions of the matcher per call are not published and enter a report as totals. |
-| Option c | Full run folders. The license does not allow the option. |
+| Option c | Full run folders. |
 | Answer in force | Default, option a. Option b needs the finding that a score row keyed by a case identifier holds no content of a dataset record. |
 | Status | Open. The default is in force until the question is settled, before any run of a port is published. |
 

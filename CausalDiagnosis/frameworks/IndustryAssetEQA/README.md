@@ -8,11 +8,10 @@ and reference citations are excluded from public records by field allowlists.
 Identifiers retain their upstream spelling and may encode source metadata.
 
 The adapter connects through the framework command registry. The hydraulic episode
-driver and the existing causal agent are unchanged. The general declaration and
-agent integration described in `CausalDiagnosis/docs/general-agent-plan.md` remains
-separate work. This package declares no playable asset, tool surface or agent in
-that driver. Counterfactual questions, historical queries, FMEA lookup, risk models,
-dataset splits and reasoning entailment scoring are outside this initial adapter.
+driver and the existing causal agent are unchanged. The runner of the declared episodes plays
+the questions with the general agent, as a section below describes. This package declares no playable asset, tool surface or agent in
+that driver. Counterfactual questions, historical queries, FMEA lookup, risk models
+and reasoning entailment scoring are outside this initial adapter.
 The `run` command adds a JSON tool-loop baseline with the shared MCP sessions.
 It is separate from the causal agent and its planned general replacement.
 
@@ -182,6 +181,29 @@ tables or replay certification. A completed execution does not imply a correct
 answer. Reference answers are consulted only by the separate post-run evaluator.
 
 See [the cluster entry](cluster/README.md) for the shared serving job.
+
+## Run on the declared runner
+
+`episode_port.py` registers the questions on the runner of the declared episodes, which
+plays them with the general agent of `CausalDiagnosis/agents/Causal_Diagnosis_Agent_next/`.
+Each question has the server, the steps and the end of the section on tools and submission,
+and `declared_episode.py` adds what the general agent reads: the fact as an observation that
+an answer can cite, and a refusal with its reasons where a submission fails a check. The
+state of the server lies in `hidden/` of the episode folder. The descriptor lies in
+`CausalDiagnosis/datasets/industryasseteqa/`, and the pages
+`CausalDiagnosis/docs/declared-episodes.md` and `CausalDiagnosis/docs/dataset-pilot.md` give
+the commands of a run.
+
+A run selects a partition of a machine split, which keeps all questions of one machine
+together. The command reads the public `asset_id` of every fact, and the split records the
+hashes of both inputs, so a run on other inputs is refused. The default development
+fraction is a setting of this adapter, not a published benchmark split. `--max-steps`
+states the step cap of every question, with no default, since the dataset gives none. The
+split file holds it, so the cap is part of the inputs that a run records.
+
+```bash
+python -m CausalDiagnosis industryasseteqa qa split --facts "$PDM/prepared/facts.jsonl" --qa "$PDM/prepared/qa_descriptive.jsonl" --out "$PDM/split.json" --max-steps "$QA_MAX_STEPS"
+```
 
 ## Offline controls
 

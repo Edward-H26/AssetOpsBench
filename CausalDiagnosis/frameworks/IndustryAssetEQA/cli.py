@@ -49,6 +49,14 @@ def main(argv=None):
     build = commands.add_parser("build", help="build descriptive facts and QA with upstream code")
     build.add_argument("--raw", type=Path, required=True)
     build.add_argument("--out", type=Path, required=True)
+    split = commands.add_parser("split", help="write the machine split of the declared runner")
+    split.add_argument("--facts", type=Path, required=True)
+    split.add_argument("--qa", type=Path, required=True)
+    split.add_argument("--out", type=Path, required=True)
+    split.add_argument("--dev-fraction", type=float, default=0.2)
+    split.add_argument("--seed", default="0")
+    split.add_argument("--max-steps", type=int, required=True,
+                       help="the step cap of each question of a declared run, which the split file holds")
     for command in ("inspect", "check", "serve", "run"):
         sub = commands.add_parser(command)
         source = sub.add_mutually_exclusive_group(required=True)
@@ -84,6 +92,14 @@ def main(argv=None):
             from .build import build_descriptive
 
             print(build_descriptive(args.raw, args.out))
+            return
+        if args.command == "split":
+            from .splits import make_split
+
+            manifest = make_split(QADataset.load(args.facts, args.qa), args.facts, args.qa, args.dev_fraction, args.seed, max_steps=args.max_steps)
+            with args.out.open("x", encoding="utf-8") as stream:
+                stream.write(json.dumps(manifest, indent=2) + "\n")
+            print(json.dumps({name: {key: len(part[key]) for key in ("assets", "qa_ids")} for name, part in manifest["partitions"].items()}))
             return
         dataset = QADataset.load(args.facts or args.db, args.qa, sqlite=args.db is not None)
         if args.command == "run":

@@ -12,7 +12,8 @@ from CausalDiagnosis.experiments.run_verification import run_identity_file_lists
 from CausalDiagnosis.experiments.run_verification import run_ledger as ledger
 from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import ROOT
 
-NOT_LOADED = ("scoring", "analysis", "training", "upstream", "rendering", "checks", "documents", "reproduction", "tool_loop", "program_core")
+NOT_LOADED = ("scoring", "analysis", "training", "upstream", "rendering", "checks", "documents", "reproduction", "tool_loop", "program_core",
+              "declared_episodes")
 
 
 def _fresh(code, cwd=ROOT):
@@ -199,6 +200,24 @@ def test_an_edit_of_the_tool_loop_moves_the_identity_of_no_run_of_the_driver(tmp
     (root / "CausalDiagnosis/experiments/episode_runners/run_episodes/__init__.py").write_text("harness, changed\n", encoding="utf-8")
     moved = identities()
     assert all(moved[agent] != after[agent] for agent in agents)
+
+
+def test_an_edit_of_the_declared_episodes_moves_the_identity_of_no_run_of_the_driver(tmp_path):
+    """The files of the runner of the declared episodes, one planted for every rule of its list, which no run of the driver loads: an
+    edit of all of them moves their hashes in the list and the identity of no agent."""
+    root = _small_tree(tmp_path)
+    planted = [rule.replace("*", "planted") + ("planted.py" if rule.endswith("/") else "")
+               for rule in run_identity_file_lists.CODE_LISTS["declared_episodes"]]
+    seen = []
+    for text in ("declared\n", "declared, changed\n"):
+        for path in planted:
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_text(text, encoding="utf-8")
+        files = ledger.code_identity.tree_files(root)
+        seen.append((files["declared_episodes"], {agent: ledger.identity_of(files, agent) for agent in run_identity_file_lists.AGENT_LISTS}))
+    (listed, before), (edited, after) = seen
+    assert sorted(listed) == sorted(planted) and all(edited[path] != listed[path] for path in planted)
+    assert after == before
 
 
 def test_every_list_has_one_role_and_an_agent_list_is_identity_for_its_own_run_alone():

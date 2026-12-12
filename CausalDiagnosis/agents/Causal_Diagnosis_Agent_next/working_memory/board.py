@@ -9,9 +9,13 @@ from dataclasses import asdict, is_dataclass
 
 from CausalDiagnosis.agents.utils.answer_forms import observations as read_observations, validate_observations
 from CausalDiagnosis.agents.utils.core_texts import HELD_EPISODE, HELD_SURFACE, REPEATED, REPEATED_ITEM
+from CausalDiagnosis.agents.utils.declaration import ToolRow
+from CausalDiagnosis.utils.public_rules.visits import NO_CALL_ACTION
 from ..plan.readers import copy_json
 from . import compaction
 from ..media import text_view
+
+NO_CALL = ToolRow(NO_CALL_ACTION, "", "task")  # the row under which a ledger records the step of a turn without a call
 
 
 def identifiers_in(value):
@@ -187,6 +191,12 @@ class Board:
         self.calls.append({"tool": step.tool, "args": copy_json(step.args), "call": recorded,
                            "answer": answer, "answered": successful and form_note is None})
 
+
+    def record_no_call(self, answer):
+        """The step of a turn without a call answered: its status and its notifications, read as those of a call are."""
+        self._ledger.record(NO_CALL, {}, copy_json(answer))
+        self._status = copy_json(self._ledger.status())
+        self.notifications.extend(copy_json(answer["notifications"]))
 
     def candidates(self):
         """The candidates shown, those of the modules first, then the model's."""

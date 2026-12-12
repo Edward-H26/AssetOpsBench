@@ -80,6 +80,7 @@ def code_files():
     """Hash the driver and shared execution code used by a development run."""
     paths = [*Path(__file__).parent.glob("*.py"),
              ROOT / "CausalDiagnosis/agents/utils/tool_call_loop.py",
+             ROOT / "CausalDiagnosis/agents/utils/chat_model.py",
              ROOT / "CausalDiagnosis/agents/utils/idle_hook.py",
              ROOT / "CausalDiagnosis/agents/utils/mcp_sessions.py",
              ROOT / "CausalDiagnosis/utils/model_request_retry.py",

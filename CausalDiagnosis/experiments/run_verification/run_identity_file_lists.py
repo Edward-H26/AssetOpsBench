@@ -75,6 +75,13 @@ CODE_LISTS = {
                 "CausalDiagnosis/cluster_jobs/0_setup/setup_train_env.sbatch",
                 "CausalDiagnosis/cluster_jobs/3_run/run_gepa_online.sh",
                 "CausalDiagnosis/cluster_jobs/0_setup/requirements-train.txt", "CausalDiagnosis/configs/training/"),
+    # the runner of the declared episodes and what it loads beside the general agent, which no run of the driver loads: its own run
+    # record hashes these files. Before harness and episode, whose folders hold some of them
+    "declared_episodes": ("CausalDiagnosis/experiments/episode_runners/run_declared_episodes.py",
+                          "CausalDiagnosis/experiments/episode_runners/declared_summary.py",
+                          "CausalDiagnosis/agents/utils/chat_model.py", "CausalDiagnosis/datasets/declared_episodes.py",
+                          "CausalDiagnosis/datasets/*/episode.json", "CausalDiagnosis/environment/scripted_cases/",
+                          "CausalDiagnosis/utils/public_rules/scripted_*.py"),
     "harness": ("CausalDiagnosis/experiments/episode_runners/run_episodes/",
                "CausalDiagnosis/experiments/episode_runners/audit_reports.py",
                "CausalDiagnosis/experiments/episode_runners/servers_of_a_run.py", "CausalDiagnosis/utils/json_files.py", "CausalDiagnosis/experiments/episode_runners/run_folder_layout.py", "CausalDiagnosis/experiments/episode_runners/episode_launchers.py", "CausalDiagnosis/experiments/episode_runners/run_configuration.py", "CausalDiagnosis/utils/csv_rows.py",
@@ -137,6 +144,7 @@ AGENT_LISTS = {"causal": ("CausalDiagnosis/agents/Causal_Diagnosis_Agent/",),
 LIST_ROLES = {"checks": "free", "documents": "free", "scoring": "identity", "analysis": "bound", "rendering": "free", "training": "free",
               "harness": "identity", "episode": "identity", "reproduction": "bound", "cluster": "bound", "tool_loop": "bound",
               "program_core": "free",
+              "declared_episodes": "bound",
               "upstream": "free",
               "framework": "bound"}
 AGENT_LIST = "agent:"  # the prefix of the name of an agent list

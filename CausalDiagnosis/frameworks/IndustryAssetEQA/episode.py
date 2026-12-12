@@ -10,6 +10,7 @@ import copy
 import json
 from pathlib import Path
 
+from CausalDiagnosis.agents.utils import idle_hook
 from CausalDiagnosis.utils.atomic_writes_and_locks import locked, write_json_atomically
 
 from .evaluation import check_answer
@@ -55,9 +56,11 @@ def _take_step(folder, entry, act):
 
 
 def no_call(folder):
-    """The step of a turn without a call, which the driver binds as the idle hook's entry: True when the episode has ended,
-    by this step or before it."""
-    return _take_step(folder, {"event": "no_call"}, lambda state: (None, None))["episode_over"]
+    """The step of a turn without a call, which the driver binds as the idle hook's entry: its answer is delivered to the hook, and
+    True is returned when the episode has ended, by this step or before it."""
+    answer = _take_step(folder, {"event": "no_call"}, lambda state: (None, None))
+    idle_hook.deliver(json.dumps(answer))
+    return answer["episode_over"]
 
 
 class QAEpisode:
