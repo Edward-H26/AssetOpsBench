@@ -72,6 +72,13 @@ Step 3 prints which of the two policies earned the higher reward.
 The tool servers need no manual start. The runner writes a launcher file beside the files of each episode, and the launcher binds one server process to that episode.
 `uv run causal-diagnosis-mcp-server` starts the CausalDiagnosis MCP without an episode, and then every tool answers with an error.
 
+### Reproduce the diagnosis server timings
+
+Use a full Git clone and the data from step 1. From the repository root, run
+`bash CausalDiagnosis/scripts/run_baseline.sh` followed by `bash CausalDiagnosis/scripts/run_optimized.sh`.
+The scripts replay the same development episodes on two pinned commits, compare the answers and predictions
+byte for byte, and write per-episode timings to `.mcp_timing/mcp_timing.csv`. They need no model service.
+
 ## Commands
 
 Every program a person starts has one command: `python -m CausalDiagnosis <group> <command> [arguments]`.
