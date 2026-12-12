@@ -99,3 +99,20 @@ def keys_of(obj, skip=("action", "parameters", "processes")):
 
 def events(log, name):
     return [e for e in log if e["event"] == name]
+
+
+def assert_episode_budget(log: list[dict], budget: int) -> None:
+    """Reconcile one episode from its events. Only action prices draw on the budget."""
+    end = log[-1]
+    assert end["event"] == "end"
+    prices = penalties = 0
+    for event in log[:-1]:
+        if event.get("step") is None:
+            penalties += event.get("cost", 0)
+        else:
+            prices += event["cost"]
+            assert 0 <= prices <= budget, (event["step"], prices, budget)
+    downtime = sum(cycle["charge"] for cycle in end["downtime_by_cycle"])
+    assert end["downtime_total"] == downtime
+    assert end["ledger"] == {"penalties": penalties, "downtime": downtime}
+    assert end["cost"] == prices + penalties + downtime

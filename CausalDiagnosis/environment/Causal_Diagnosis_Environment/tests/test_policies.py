@@ -13,7 +13,7 @@ from CausalDiagnosis.environment.reference_policies.greedy_policy import GreedyP
 from CausalDiagnosis.environment.reference_policies.policies import DeclarePolicy, DoNothingPolicy, OraclePolicy, RandomPolicy, run_episode
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.verifier import released_from_env, verify
 
-from CausalDiagnosis.environment.Causal_Diagnosis_Environment.tests.conftest import events, faulty_components
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment.tests.conftest import assert_episode_budget, events, faulty_components
 
 TIMED = {"schedule": {"mode": "seeded", "components": 1, "first_drop": [5, 10], "interval": 10}}
 HEALTHY_LIST = [HEALTHY[c] for c in COMPONENTS]
@@ -138,7 +138,8 @@ def test_greedy_episodes_are_deterministic_legal_and_keep_budget_for_the_orders(
     assert first == [json.dumps(run_episode(env, policy, seed)) for seed in range(8)]
     for text in first:
         log = json.loads(text)
-        assert not events(log, "refused") and log[-1]["reason"] == "finish" and log[-1]["cost"] <= env.config.budget
+        assert not events(log, "refused") and log[-1]["reason"] == "finish"
+        assert_episode_budget(log, env.config.budget)
         diagnosis = events(log, "submit_diagnosis")[0]
         assert diagnosis["evidence_ids"] and all(i.startswith("obs/") for i in diagnosis["evidence_ids"])
         assert events(log, "read") and all(e["step"] < diagnosis["step"] for e in events(log, "read"))
