@@ -140,6 +140,9 @@ def build_parser():
                     help="causal agent: send the planning and the orientation requests without the JSON schema of their reply, so the engine "
                          "decodes them unconstrained, as the two reimplemented designs decode (ablation Ag10)")
     ap.add_argument("--causal-expectation-tolerance", type=float, default=0.05, help="causal agent: a mass or a recovery this far below an expectation is not a surprise")
+    ap.add_argument("--repaired", action="store_true",
+                    help="plan_execute and agent_as_tool: play the repaired variant of the agent, whose changes to the released code "
+                         "docs/experiments.md lists; run.json records repaired and the agent label carries it")
     ap.add_argument("--facts", default=None,
                     help="the data file of the asset (default: the file that the variable of its asset file names, else its release file)")
     ap.add_argument("--out", default=None,
@@ -217,6 +220,8 @@ def main(argv):
         raise SystemExit(f"{FILLER_OUT} {inside[-1]}")
     if a.resume and a.filler:
         raise SystemExit(RESUME_FILLER)
+    if a.repaired and a.agent not in agent_kinds.PAPER_ERA_AGENTS:
+        raise SystemExit(f"--repaired names a variant of {' and '.join(agent_kinds.PAPER_ERA_AGENTS)}, and this run plays {a.agent}")
     config_name, config, price_table = configure(a)
     refuse_bound_parts(a, config)
     facts_path, cycles, blocks = load_world(a.facts, config.asset_id)  # the world of the asset that the configuration names

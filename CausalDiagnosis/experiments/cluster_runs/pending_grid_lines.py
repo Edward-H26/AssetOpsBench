@@ -53,7 +53,7 @@ from CausalDiagnosis.experiments.table_definitions.training_variants import is_m
 # what a run.json without the key played, the default of its switch
 ABSENT = {**{key: run_episodes.build_parser().get_default(key) for key in ("abstention_rule", "training_variant",
                                                                              "training_fold")}, "lora_adapters": 0, "fraction": None,
-          "start_state": None, "scenario_ids": None, "start_cap": None}
+          "start_state": None, "scenario_ids": None, "start_cap": None, "repaired": False}
 DEFAULT_STARTS = "sampled"  # the start set of the grid, GRID_STARTS of run_grid.sbatch, which plays the test set unless told otherwise
 REPLICATES = tuple(range(1, REPLICATE_COUNT + 1))  # the replicates of the test set, GRID_REPLICATES of run_grid.sbatch
 
@@ -118,7 +118,7 @@ def expected(line, starts=DEFAULT_STARTS, model=None, run_options=()):
         args += ["--agent", "plan_execute"]
     a = run_episodes.build_parser().parse_args(args + ["--starts", starts])
     config_name, config, price_table = run_episodes.configure(a)
-    fields = {"config_name": config_name, "agent": a.agent, "clock_mode": config.clock_mode, "guidance_level": config.guidance_level,
+    fields = {"config_name": config_name, "agent": a.agent, "repaired": a.repaired, "clock_mode": config.clock_mode, "guidance_level": config.guidance_level,
               "diagnostics_server": config.diagnostics_server, "verifier_scope": config.verifier_scope, "ranking_model": a.ranking_model,
               "starts": starts, "prices": price_table["name"] if price_table else "default",
               "abstention_rule": a.abstention_rule,

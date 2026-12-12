@@ -61,7 +61,8 @@ _NO_ROW = object()  # the McpRow of a Runtime before mcp_row first builds it
 class Runtime:
     """What the agents' thread reaches: the MCP sessions on the run's event loop, the route, the records."""
 
-    def __init__(self, route, sessions, definitions, loop, model, example_start=None, on_idle=None, example_asset=None, example_ranked=None):
+    def __init__(self, route, sessions, definitions, loop, model, example_start=None, on_idle=None, example_asset=None, example_ranked=None,
+                 repaired=False):
         self.route, self.sessions, self.definitions, self.loop = route, sessions, definitions, loop
         self.servers = tuple(definitions or ())  # the names of the servers of the run
         self.model = model
@@ -75,6 +76,9 @@ class Runtime:
         self.example_start = example_start  # {component: level} of the registered example start, from which mcp_row writes the McpRow
         self.example_asset = example_asset  # the asset of the run, whose site, field and profile the examples of a run with the MCP show
         self.example_ranked = example_ranked  # the development starts nearest the example start, which the candidates of the estimate example hold after it
+        self.repaired = repaired  # whether the run plays the repaired variant
+        # the reader of a list in brackets that every ReActXen agent of the run takes, None for the engine's own
+        self.read_list = react_tool_adapter.read_list if repaired else None
         self.trajectory: list[dict] = []
         self.sub_agents: list[dict] = []
         self.supervisor = None
@@ -161,6 +165,7 @@ class Runtime:
         hook closes however the run ends, so a step that the agent completed before its engine raised is charged too."""
         hook = ReactHook(self, self.step_charge(spec))
         hook.bind(build(hook))
+        hook.agent.read_list = self.read_list
         try:
             result = hook.agent.run()
         finally:

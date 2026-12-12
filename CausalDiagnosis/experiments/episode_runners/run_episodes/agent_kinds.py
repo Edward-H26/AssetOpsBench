@@ -26,9 +26,10 @@ AGENT_ENTRY_MODULES = {**{name: entry["modules"] for name, entry in DECLARED_AGE
                        "causal": ("CausalDiagnosis.agents.Causal_Diagnosis_Agent.controller", "CausalDiagnosis.agents.Causal_Diagnosis_Agent.tool_surfaces")}
 
 
-def agent_label_of(agent, model, causal_options=None):
-    """The agent column of scores.csv: a policy or the scripted plan by its name, a model agent with its model, and the causal
-    agent with one suffix per ablation switch, so that the tables separate the ablation rows."""
+def agent_label_of(agent, model, causal_options=None, repaired=False):
+    """The agent column of scores.csv: a policy or the scripted plan by its name, a model agent with its model, the causal
+    agent with one suffix per ablation switch, so that the tables separate the ablation rows, and the repaired variant of a
+    paper-era agent with the suffix repaired."""
     if agent in POLICY_AGENTS or agent in SCRIPTED_AGENTS:
         return agent
     if agent == "causal":
@@ -37,4 +38,4 @@ def agent_label_of(agent, model, causal_options=None):
 
         label = CausalLoopOptions(**(causal_options or {})).label()
         return f"{label}_{model}"
-    return f"{agent}_{model}"
+    return f"{agent}_repaired_{model}" if repaired else f"{agent}_{model}"

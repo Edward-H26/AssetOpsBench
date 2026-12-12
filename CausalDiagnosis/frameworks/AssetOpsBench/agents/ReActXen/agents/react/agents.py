@@ -4,9 +4,11 @@
 # Changed by the CausalDiagnosis fork of AssetOpsBench. PromptTemplate is imported from langchain_core.prompts, the
 # module LangChain 1 keeps. Fore and Style come from the blank stand-ins of _colors.py instead of colorama. Imports of
 # the package reactxen are renamed to CausalDiagnosis.frameworks.AssetOpsBench.agents.ReActXen.
-# One additive switch, with the upstream behaviour as its default (THIRD_PARTY_NOTICES.md): stop_when, a callable, stops
+# Two additive switches, with the upstream behavior as their default (THIRD_PARTY_NOTICES.md): stop_when, a callable, stops
 # the agent at its first step after it returns true, as the end of an episode of the environment does. A ReactReflectAgent
 # that it stops before any of its rounds was reviewed takes STOPPED_REVIEW as its review, so that its metric is written.
+# read_list, a callable, reads the text between the brackets of a list in the key=value form of an action input, on which the
+# call of a tool fails without it.
 import io
 import re
 import signal
@@ -337,6 +339,8 @@ class CoTAgent:
 
 
 class ReactAgent:
+    read_list = None
+
     def __init__(
         self,
         question: str,
@@ -1396,6 +1400,9 @@ class ReactAgent:
                                             #    if match[0]:
                                             #        key = match[0]
 
+                                            if match[0] and self.read_list is not None:
+                                                dictionary[match[0]] = self.read_list(match[1])
+                                                continue
                                             if match[0]:  # Case: metadata=[...]
                                                 key = match[0]
                                                 value = match[1].split(", ")

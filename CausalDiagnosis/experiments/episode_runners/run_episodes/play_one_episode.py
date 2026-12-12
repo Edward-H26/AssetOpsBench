@@ -42,7 +42,8 @@ class EpisodeRunner:
     def __init__(self, config, config_name, agent, servers, cycles, blocks, facts_path, label, options, backend=None, scripted=None,
                  classifiers=None, model=None, ranking_model=DEFAULT_RANKING_MODEL, abstention=None, prices_name="default", causal_options=None,
                  base_url=None, store=None,
-                 task_block="", served_model=None, temperature=None, adapter=None, task_block_record=None, models_path=None):
+                 task_block="", served_model=None, temperature=None, adapter=None, task_block_record=None, models_path=None,
+                 repaired=False):
         self.config, self.config_name, self.agent, self.servers = config, config_name, agent, servers
         # the training variant: the block appended to the task message, the model name with the adapter that the
         # endpoint serves, the sampling temperature of a training run, and the records of the adapter and the block for run.json
@@ -62,7 +63,9 @@ class EpisodeRunner:
         self.model, self.ranking_model, self.abstention, self.prices_name = model, ranking_model, abstention, prices_name
         self.models_path = models_path  # the models file of the diagnostics server for the asset of the run, None without the server
         self.causal_options = causal_options
-        self.agent_label = agent_kinds.agent_label_of(agent, model, causal_options)
+        # the variant of a paper-era agent, empty as released: what its runner and its settings take and run.json records
+        self.variant = {"repaired": True} if repaired else {}
+        self.agent_label = agent_kinds.agent_label_of(agent, model, causal_options, repaired)
         # the example start of the two paper-era ports, computed once per run (CausalDiagnosis.datasets.splits.development_split.example_start)
         self.diagnosis_example = frameworks.code("AGENTS", agent).example_start(config, blocks) if agent in agent_kinds.PAPER_ERA_AGENTS else None
         self.checked_servers = False

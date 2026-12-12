@@ -123,7 +123,8 @@ def build_runner(a, config_name, config, price_table, cycles, blocks, facts_path
     served_record = served_facts(a.base_url, served) if a.agent in agent_kinds.MODEL_AGENTS else None
     if a.agent in agent_kinds.PAPER_ERA_AGENTS and (refusal := frameworks.code("AGENTS", a.agent).served_refusal(servers, served_record)):
         raise SystemExit(refusal)
-    agent_label = agent_kinds.agent_label_of(a.agent, a.model, causal)
+    repaired = getattr(a, "repaired", False)
+    agent_label = agent_kinds.agent_label_of(a.agent, a.model, causal, repaired)
     judge_options = judge_settings(a, agent_label)
     options = {"judge": judge_options, "grade": not a.no_grade, "ranking_model": a.ranking_model}
     abstention = (a.abstention_rule, a.abstention_cut) if a.abstention_rule != "decision" else None
@@ -132,8 +133,8 @@ def build_runner(a, config_name, config, price_table, cycles, blocks, facts_path
                            ranking_model=a.ranking_model, abstention=abstention, prices_name=price_table["name"] if price_table else "default",
                            causal_options=causal, base_url=a.base_url, store=store_settings(a),
                            task_block=block, served_model=served if a.agent in agent_kinds.MODEL_AGENTS else None,
-                           temperature=temperature, adapter=adapter, task_block_record=block_record, models_path=models_path
-)
+                           temperature=temperature, adapter=adapter, task_block_record=block_record, models_path=models_path,
+                           repaired=repaired)
     runner.served = served_record
     return runner, judge_options
 

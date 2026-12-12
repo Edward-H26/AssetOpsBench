@@ -27,12 +27,12 @@ class MetaAgentResult:
     react_trajectory: dict = field(default_factory=dict)
 
 
-def run_settings(server_names, surface="rig", temperature=None, limits=None):
+def run_settings(server_names, surface="rig", temperature=None, limits=None, repaired=False):
     """The settings a run folder records for the port on these servers, known before any episode starts: the paper's form, or on
     a run with the CausalDiagnosis MCP the form with its limits (sub_agent_registry.MCP_FORM), null as the step limit of the
     CausalDiagnosisAgent, which has none of its own, and the rule of its no_call steps; the decoding is the paper's on every run.
     The form, the decoding and the rule are those the RunLimits of the run record (limits, those of the servers where none are
-    given)."""
+    given). A run of the repaired variant records it."""
     servers = tuple(server_names)
     specs = sub_agent_registry.registration(servers, surface)
     recorded = (limits if limits is not None else sub_agent_registry.limits_of(servers)).recorded(temperature)
@@ -40,7 +40,8 @@ def run_settings(server_names, surface="rig", temperature=None, limits=None):
             "supervisor_max_steps": sub_agent_registry.SUPERVISOR_STEPS,
             "reflections": sub_agent_registry.REFLECTIONS, "surface": surface, "sub_agents": [s.name for s in specs],
             "sub_agent_max_steps": {s.name: sub_agent_registry.recorded_cap(s.max_steps) for s in specs if s.kind == "react"},
-            "decoding": recorded["decoding"], **{key: value for key, value in recorded.items() if key == "no_call_steps"}}
+            "decoding": recorded["decoding"], **{key: value for key, value in recorded.items() if key == "no_call_steps"},
+            **({"repaired": True} if repaired else {})}
 
 
 class MetaAgentRunner:
@@ -62,14 +63,15 @@ class MetaAgentRunner:
         example_ranked: the development starts nearest the example start, ``{component: level}`` each, which the candidates of the
             estimate example hold after it on a run whose servers list the CausalDiagnosis MCP, which such a run needs
             (sub_agent_registry.mcp_row).
+        repaired: True for the repaired variant (docs/experiments.md, --repaired), and False for the agent as released.
 
     ``calls`` holds one record per model call and ``trajectory`` one per MCP call, both filled while the run goes, so a
     run that raised leaves them for the driver.
     """
 
     def __init__(self, server_paths, base_url, api_key, model, surface="rig", temperature=None, log_path=None, example_start=None,
-                 on_idle=None, example_asset=None, example_ranked=None):
-        self._server_paths, self._model, self._surface = dict(server_paths), model, surface
+                 on_idle=None, example_asset=None, example_ranked=None, repaired=False):
+        self._server_paths, self._model, self._surface, self._repaired = dict(server_paths), model, surface, repaired
         self._log_path = Path(log_path) if log_path else None
         self._example_start, self._example_asset, self._example_ranked = example_start, example_asset, example_ranked
         self.on_idle = on_idle
@@ -82,7 +84,7 @@ class MetaAgentRunner:
         self.react_steps = None
 
     def settings(self):
-        return run_settings(tuple(self._server_paths), self._surface, self.route.temperature, self.limits)
+        return run_settings(tuple(self._server_paths), self._surface, self.route.temperature, self.limits, self._repaired)
 
     def steps_reached(self):
         """The supervisor's ReAct counter of the run, its step count, also for a run that returned no result: the counter the
@@ -97,7 +99,7 @@ class MetaAgentRunner:
             definitions = sessions.tools
             runtime = sub_agent_runtime.Runtime(self.route, sessions, definitions, asyncio.get_running_loop(), self._model,
                               example_start=self._example_start, on_idle=self.on_idle, example_asset=self._example_asset,
-                              example_ranked=self._example_ranked)
+                              example_ranked=self._example_ranked, repaired=self._repaired)
             refusal = runtime.prepare(self.specs)
             if refusal is None:
                 self.trajectory = runtime.trajectory
@@ -126,6 +128,7 @@ class MetaAgentRunner:
         error, metric = None, None
         with activated(self.route):
             supervisor = self.supervisor = agent_builders.build_supervisor(question, self.specs, runtime, self._model, stop_when=runtime.supervisor_turn)
+            supervisor.read_list = runtime.read_list
             runtime.supervisor = supervisor
             try:
                 supervisor.run(reflect_strategy=ReflexionStrategy.REFLEXION)
