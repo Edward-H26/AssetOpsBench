@@ -72,6 +72,14 @@ ROWS = {row.name: row for row in (Row("base", False, False), Row("priced", True,
 # the engine's refusal of an action on a component that the asset does not have, which an order at another site than the episode's
 # reaches, since the layer maps a child asset to its component at the episode's site alone (MeterConfig.component_of)
 UNKNOWN_COMPONENT = "unknown component"
+MODE_REFUSAL = "mode must be standard or emergency"  # the engine's refusal of an order mode (env.py)
+
+
+def work_type_refusal(work_type, emergency):
+    """The refusal of an order whose work type is no order mode of the engine, in the words of generate_work_order's arguments. It
+    names the work types that the episode accepts, so the emergency one only where emergency says that the mode is on."""
+    kinds = " or ".join(f"{kind} ({mode})" for kind, mode in WORK_TYPE_MODES.items() if emergency or mode != "emergency")
+    return f"work_type {work_type} orders no repair: the work_type of a repair is {kinds}"
 
 
 @dataclass(frozen=True)
@@ -347,6 +355,10 @@ class Meter:
             if refusal == UNKNOWN_COMPONENT and component is None:
                 # the engine refuses the order at another site as an unknown component, and the agent reads its cause, the site
                 refusal = self.config.site_refusal(parsed["site_id"]) or self.config.asset_refusal(parsed["asset_num"])
+            elif refusal == MODE_REFUSAL and work_type not in WORK_TYPE_MODES:
+                # the engine names its order mode, an argument that generate_work_order does not have: the agent reads the work type
+                episode_config = self.config.episode
+                refusal = work_type_refusal(work_type, emergency=episode_config is not None and episode_config.emergency_on())
             return self._close(session, "wo", "generate_work_order", arguments, before, envelope, None, 0, {}, refusal)
         order = envelope["result"]["work_order"]
         with self._cycle_clock(order["created_t"]):

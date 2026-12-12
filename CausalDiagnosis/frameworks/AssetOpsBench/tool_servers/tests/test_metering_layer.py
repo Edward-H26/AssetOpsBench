@@ -7,10 +7,12 @@ from types import SimpleNamespace
 import pytest
 
 import servers.iot.main as iot_server
+from servers.wo import workorders
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import EpisodeConfig, default_sensor_groups
+from CausalDiagnosis.experiments.run_verification.invariant_digests import preset, presets
 from CausalDiagnosis.datasets.hyd_1.hyd_1_tables import COMPONENTS, default_facts_path
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.bind_episode_databases import bound, database_names
-from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.aob_tool_contract import TASK_SERVER, tools_of
+from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.aob_tool_contract import TASK_SERVER, WORK_TYPE_MODES, tools_of
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.in_memory_couchdb import MemoryServer
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.metering_layer import Meter, StateFileSessions, meter_config, rewrite_evidence
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.episode_documents import Producer
@@ -192,6 +194,15 @@ async def test_an_order_the_database_would_refuse_writes_nothing_and_costs_nothi
     assert sessions.actions[-1][0]["type"] == "aob_read" and store.all_docs(NAMES.workorder) == []
 
 
+async def test_an_order_of_a_work_type_that_orders_no_repair_is_refused_in_the_words_of_its_arguments(base):
+    meter, engine, store, sessions = base
+    engine.step({"type": "submit_diagnosis", "diagnosis": {}})
+    reply = await meter.call("wo", "generate_work_order", {"description": "x", "asset_num": "hyd_1_cooler", "site_id": "MAIN", "work_type": "PM"})
+    # the emergency mode of the stub is off, so the refusal names the standard work type alone
+    assert json.loads(reply.text) == {"error": "work_type PM orders no repair: the work_type of a repair is CM (standard)"}
+    assert store.all_docs(NAMES.workorder) == []
+
+
 async def test_without_a_clock_an_order_closes_inside_the_order_call(base):
     meter, engine, store, sessions = base
     engine.step({"type": "submit_diagnosis", "diagnosis": {}})
@@ -341,3 +352,40 @@ async def test_an_order_on_an_asset_the_episode_does_not_have_is_refused_in_the_
     children = ", ".join(config.child_asset(component) for component in config.components)
     expected = template.format(asset_num=asset_num, asset=config.asset_alias or config.asset_id, children=children)
     assert harness.answer(reply, row) == {"error": expected}
+
+
+HYD_1_PRESETS = [name for name in presets() if preset(name).asset_id == "hyd_1"]
+
+
+def test_the_presets_of_the_work_type_refusal_hold_the_emergency_mode_on_and_off():
+    assert {preset(name).emergency_on() for name in HYD_1_PRESETS} == {True, False}
+
+
+@pytest.mark.parametrize("name", HYD_1_PRESETS)
+async def test_an_order_of_a_work_type_that_orders_no_repair_is_refused_on_the_engine_of_the_rows(world, name):
+    """The work type refusal on the engine of every preset in place of the stub, which keeps a copy of the engine's words: every work
+    type that wo takes and the engine has no order mode for is refused, writes nothing and takes its step, and the refusal names the
+    work types that the engine then accepts and no other, each tried on a component of its own."""
+    meter, engine, store, sessions = harness.memory_engine_episode(world, name)
+
+    async def order(work_type, component):
+        reply = await meter.call("wo", "generate_work_order", {"description": "repair", "asset_num": meter.config.child_asset(component),
+                                                               "site_id": meter.config.site, "work_type": work_type})
+        return json.loads(reply.text.rsplit("\n", 1)[0] if meter.config.row.receipt else reply.text)
+
+    refused = sorted(set(workorders.WORKTYPES) - set(WORK_TYPE_MODES))
+    assert refused
+    with bound(store, harness.NAMES):
+        sessions.step({"type": "submit_diagnosis", "diagnosis": dict(zip(COMPONENTS, engine.initial)), "evidence_ids": []})
+        past, errors = store.all_docs(harness.NAMES.workorder), {}  # past: the orders of the fix history
+        for work_type in refused:
+            steps = len(sessions.actions)
+            errors[work_type] = (await order(work_type, meter.config.components[0]))["error"]
+            assert sessions.actions[-1][0]["type"] == "create_work_order" and len(sessions.actions) == steps + 1
+        assert store.all_docs(harness.NAMES.workorder) == past
+        answers = {kind: await order(kind, component) for kind, component in zip(WORK_TYPE_MODES, meter.config.components)}
+    accepted = [kind for kind in WORK_TYPE_MODES if "error" not in answers[kind]]
+    assert "CM" in accepted and len(store.all_docs(harness.NAMES.workorder)) == len(past) + len(accepted)
+    named = " or ".join(f"{kind} ({WORK_TYPE_MODES[kind]})" for kind in accepted)
+    for work_type, error in errors.items():
+        assert error == f"work_type {work_type} orders no repair: the work_type of a repair is {named}"
