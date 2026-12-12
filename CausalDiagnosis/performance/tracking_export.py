@@ -1,16 +1,17 @@
 """The export of finished run folders and training folders to the experiment tracker, Weights and Biases, one tracked run per
 folder (CausalDiagnosis/performance/README.md, the section on the tracking export).
 
-    python -m CausalDiagnosis performance tracking-export FOLDER [FOLDER ...] [--dry-run]
+    python -m CausalDiagnosis performance tracking-export FOLDER [FOLDER ...] [--roles ROLES] [--dry-run]
     python -m CausalDiagnosis performance tracking-export --login
 
 A FOLDER is a run folder whose ledger records it finished, the grid folder of a cluster job, which stands for every run folder in
 it, or the folder of the checkpoints of one training. build_payload() is the one place that decides what leaves the machine: per
-run folder its configuration from run.json and its ledger, its summary from scores.csv and from the stage profile, and one table
-with a row per episode; per training folder the configuration of the trainer and the history of its loss from the trainer's own
-state file. Every name the payload holds stands in the allow-list below, a column of the verifier of scores.csv by the class
-that run_folder_layout.py gives it beside the writer, and nothing of the hidden folder of an episode, no prompt or reply, no
-private file, no path and no job id is read into it. Each tracked run goes to the project of its own kind, a
+run folder its configuration from run.json and its ledger, its summary from scores.csv, from the stage profile and from the
+readings of the card of its serving job, one table with a row per episode, the history of the card over the run, and the tags of
+the roles that the file of roles (--roles) gives it; per training folder the configuration of the trainer and the history of its
+loss from the trainer's own state file. Every name the payload holds stands in the allow-list below, a column of the verifier of
+scores.csv by the class that run_folder_layout.py gives it beside the writer, and nothing of the hidden folder of an episode, no
+prompt or reply, no private file, no path and no job id is read into it. Each tracked run goes to the project of its own kind, a
 run of record to the project of record, the only one that is ever opened, and any other run to the project of the development
 runs, the kind of a run read from its own ledger. The dry run prints the payload whole, with the address of the service, the team
 or user and the project of every tracked run, and sends nothing; so does a shell that declares no address or no team or user, or
@@ -23,20 +24,23 @@ import argparse
 import json
 import math
 import os
+import re
 import shutil
+import statistics
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 from CausalDiagnosis.experiments.episode_runners.run_episodes.start_check import STAMP
+from CausalDiagnosis.experiments.episode_runners.run_episodes.agent_kinds import MODEL_AGENTS
 from CausalDiagnosis.experiments.episode_runners.run_folder_layout import BOOKKEEPING, OUTCOME, SCORE_COLUMNS, class_of, episode_folder, read_rows
 from CausalDiagnosis.experiments.run_verification import run_ledger as ledger
 from CausalDiagnosis.experiments.run_verification.check_grid_complete import GRID
 from CausalDiagnosis.experiments.table_definitions.training_variants import ADAPTER_MANIFEST, REGISTERED, TRAINING_SPLIT_KEY
 from CausalDiagnosis.training.train_lora import SOURCE
 from CausalDiagnosis.utils.json_files import read_json
-from . import cells, profile_table, run_files, tracking_client
+from . import cells, gpu_sampler, profile_table, run_files, tracking_client
 
 RECORD = "record"  # the kind of a run of record, as RUN_KIND names it; every other run is a development run, STAMP of start_check.py
 RUN, GRID_FOLDER, TRAINING = "run", "grid", "training"  # the kinds of a folder of the command
@@ -95,6 +99,12 @@ RUN_DERIVED = ("kind", "cell")  # the kind of the run and the digest of its asse
 # of the value it keeps, a commit and the manifest of an upload by their first SHORT digits as tree_id of cluster_jobs/functions.sh
 TAGS = (("asset", "asset", None), ("card", "card", None), ("commit", "commit", SHORT), ("upload", "upload_manifest_sha256", SHORT),
         ("preset", "preset", None), ("agent", "agent_label", None))
+# the roles of a run folder in a comparison, each a tag of its tracked run when the file of roles (--roles) gives it to the run
+# folder by name, alone or with the rung of the comparison after a colon, a word of letters and digits (RUNG), since one run can be
+# the baseline of one comparison and the optimized side of another; the client gives a tracked run that it takes up the tags of its
+# entry anew, so the role tags come from the file at every export
+ROLES = ("baseline", "optimized", "baseline-repeat")
+RUNG = re.compile(r"[A-Za-z0-9]+")
 # the columns of the table of a run: the identity of an episode, its quantities of the stage profile, which are sent as numbers
 # alone (the GPU note names files of the job and stays out), and the outcome columns of scores.csv
 TABLE_IDENTITY = ("run", "episode", "seed", "agent", "config", "clock_mode", "model", "runs_in_flight", "card", "card_mib", "left_out",
@@ -137,10 +147,22 @@ TABLE_SCORES = tuple(name for name in SCORE_COLUMNS if class_of(name) in (OUTCOM
 MEAN_SCORES = TABLE_SCORES
 # the columns of scores.csv that the summary of a run sums over its episodes, each over the episodes whose cell holds a number
 SCORE_TOTALS = ("wall_s", "input_tokens", "output_tokens", "cached_tokens")
-# the summary of a run, five sections: the summary of a cell (cells.cell_summary) over the run's own episodes and over its cell,
+# the columns of scores.csv whose mean per episode the summary of a run holds, the units of a comparison of two runs: the model
+# requests, the input tokens and the wall seconds, each over the episodes whose cell holds a number
+SCORE_MEANS = ("llm_calls", "input_tokens", "wall_s")
+# the quantities of the profile whose mean per episode the summary of a run holds, the throughput of the model, each over the
+# episodes whose row holds a number
+PROFILE_MEANS = ("output_tokens_per_call_second",)
+# the figures of the memory in use on the card, in MiB, over the readings of the sampler inside the window of a run (run_window)
+CARD_FIGURES = {"memory_used_mib_max": max, "memory_used_mib_mean": statistics.mean}
+# the history of a run folder: one row per reading of the sampler inside the window of the run, at the step of its place in that
+# window, and per name the field of the reading (gpu_sampler.series), the seconds since the window began among them, so that no
+# time of day leaves
+RUN_HISTORY = {"seconds": "seconds", "gpu_busy_percent": "busy", "memory_used_mib": "memory", "power_draw_w": "power"}
+# the summary of a run, seven sections: the summary of a cell (cells.cell_summary) over the run's own episodes and over its cell,
 # a * standing for one key of the stages, the checks and the reasons for an episode left out that the profile declares; the view
-# of its job (jobs.job_view), its card-seconds and both rates; the mean of every outcome column of MEAN_SCORES; and the totals of
-# SCORE_TOTALS
+# of its job (jobs.job_view), its card-seconds and both rates; the mean of every outcome column of MEAN_SCORES; the totals of
+# SCORE_TOTALS; the means per episode of SCORE_MEANS and PROFILE_MEANS; and the CARD_FIGURES of the memory in use
 RUN_PARTS = ("episodes", "kept", "left_out/*", "checks/*/failing", "checks/*/checked", "seconds/*/sum", "seconds/*/share",
              "seconds/*/median", "gpu/sampler_rows", "gpu/gpu_busy_share", "gpu/gpu_energy_j_per_episode",
              "gpu/gpu_energy_j_per_passed_episode", "cost/pass_rate", "cost/held_card_s_per_episode",
@@ -287,6 +309,35 @@ def refusals(folders):
     return out
 
 
+def role_tag(role):
+    """The tag of a role that the file of roles gives a run folder: the role itself when it is one of ROLES, alone or with a rung
+    after a colon, and no longer than the client takes; None otherwise."""
+    if not isinstance(role, str) or len(role) > TAG_LIMIT:
+        return None
+    name, colon, rung = role.partition(":")
+    return role if name in ROLES and (not colon or RUNG.fullmatch(rung)) else None
+
+
+def read_roles(path):
+    """The file of roles as its JSON holds it, None for a file that does not exist or holds no JSON."""
+    try:
+        return read_json(path)
+    except (OSError, ValueError):
+        return None
+
+
+def role_refusals(roles, path, names):
+    """Why the file of roles at path, as read_roles read it, cannot go with the run folders of the names, one line each, [] when it
+    can: no JSON object that gives a run folder by name a list of roles, a run folder that the export does not hold, and a role
+    that gives no tag (role_tag)."""
+    if not isinstance(roles, dict) or not all(isinstance(listed, list) for listed in roles.values()):
+        return [f"{path}: no JSON object that gives each run folder by name a list of roles"]
+    out = [f"{path}: names {name}, which is no run folder of this export" for name in roles if name not in names]
+    return out + [f"{path}: gives {name} the role {role!r}, which is not one of {', '.join(ROLES)}, alone or with a rung of letters "
+                  f"and digits after a colon, in at most {TAG_LIMIT} characters" for name, listed in roles.items() for role in listed
+                  if role_tag(role) is None]
+
+
 def tags_of(kind, config):
     """(tags, dropped_notes) of a tracked run: its kind, then each name of TAGS that its configuration holds, and a note for each
     tag longer than the client takes, which the tags leave out."""
@@ -328,25 +379,56 @@ def profiled(paths):
     return profile_table.build(paths)[:3]
 
 
-def run_entry(path, rows, cell, view, projects):
-    """(entry, notes) of one run folder from its profile rows, the summary of its cell, the view of its job (None without one) and
-    the project of each kind."""
+def run_window(rows):
+    """(start, end) of the episodes of a run on the epoch clock, from the start of its first episode to the end of its last, over
+    the profile rows that hold their start and their length; None without one."""
+    spans = [(row["started_at"], row["started_at"] + row["total_s"]) for row in rows
+             if is_number(row.get("started_at")) and is_number(row.get("total_s"))]
+    return (min(start for start, _end in spans), max(end for _start, end in spans)) if spans else None
+
+
+def card_readings(path, meta, rows):
+    """The readings of the card of a run inside the window of its episodes (gpu_sampler.series), from the sampler of its serving
+    job read as the profile reads it (profile_table.run_sampler); none for a run whose sampler is not read or whose rows give no
+    window."""
+    window = run_window(rows)
+    if window is None:
+        return []
+    samples = profile_table.run_sampler(path, meta, run_files.is_unfinished(path), meta.get("agent") in MODEL_AGENTS)[0]
+    return gpu_sampler.series(samples, *window)
+
+
+def run_entry(path, rows, cell, view, projects, roles):
+    """(entry, notes) of one run folder from its profile rows, the summary of its cell, the view of its job (None without one), the
+    project of each kind and the roles that the file of roles gives it."""
     meta, record, notes = run_files.run_meta(path), read_json(path / ledger.LEDGER, {}) or {}, []
     kind = run_kind(record)
     digest = short_digest({"asset": meta.get("asset_id"), "cell": cell["key"]})
     config = {name: scalar(value_at(meta if source == run_files.RUN_FILE else record, keys)) for name, (source, keys) in RUN_CONFIG.items()}
     config.update(kind=kind, cell=digest)
     scores = read_rows(path)
+    readings = card_readings(path, meta, rows)
+    memory = [reading["memory"] for reading in readings if reading["memory"] is not None]
     # the summary of the run's cell over the run's own episodes alone, from its rows of the profile of every run folder given; the
     # parts of RUN_PARTS read the episode rows alone, so it takes no call seconds, no joined calls, no job and no note
     own = cells.cell_summary(cell["cell"], cell["key"], [path.name], rows, [], [], [], [])
     summary = {**sectioned(kind, "run", picked(own, RUN_PARTS)), **sectioned(kind, "cell", picked(cell, CELL_PARTS)),
                **sectioned(kind, "job", picked(view or {}, JOB_PARTS)),
                **sectioned(kind, "outcome", {name: sum(found) / len(found) for name in MEAN_SCORES if (found := numbers_of(scores, name))}),
-               **sectioned(kind, "totals", {name: sum(found) for name in SCORE_TOTALS if (found := numbers_of(scores, name))})}
+               **sectioned(kind, "totals", {name: sum(found) for name in SCORE_TOTALS if (found := numbers_of(scores, name))}),
+               **sectioned(kind, "means", {name: sum(found) / len(found) for name in SCORE_MEANS if (found := numbers_of(scores, name))}),
+               **sectioned(kind, "means", {name: sum(found) / len(found) for name in PROFILE_MEANS
+                                           if (found := [row[name] for row in rows if is_number(row.get(name))])}),
+               **sectioned(kind, "card", {name: figure(memory) for name, figure in CARD_FIGURES.items()} if memory else {})}
     if view is None:
         notes.append("no view of a job that played the cell of the run alone, so the summary holds no rate of a job")
+    if not readings:
+        notes.append("no reading of the card inside the window of the run's episodes, so the run has no history and no figure of the "
+                      "memory in use")
+    elif not memory:
+        notes.append("the readings of the card hold no memory in use, so the summary holds no figure of it")
     tags, dropped_notes = tags_of(kind, config)
+    tags += [tag for tag in dict.fromkeys(map(role_tag, roles)) if tag]
     notes += dropped_notes
     columns = list(dict.fromkeys([*TABLE_IDENTITY, *TABLE_PROFILE, *score_columns(scores)]))
     by_episode = {episode_folder(path, row).name: row for row in scores}
@@ -354,20 +436,24 @@ def run_entry(path, rows, cell, view, projects):
              "rows": [[table_cell(name, row, by_episode.get(row["episode"]) or {}, digest) for name in columns] for row in rows]}
     entry = {"id": ledger.canonical_sha256({key: record[key] for key in ID_RECORD}), "name": path.name, "project": projects.get(kind),
              "group": f"{kind}:{digest}", "job_type": EPISODES, "tags": tags, "config": config,
-             "summary": summary, "table": table, "history": []}
+             "summary": summary, "table": table,
+             "history": [{"step": step, "values": {f"{kind}/series/{name}": reading[field] for name, field in RUN_HISTORY.items()
+                                                   if reading[field] is not None}} for step, reading in enumerate(readings)]}
     return entry, notes
 
 
-def run_entries(paths, projects):
+def run_entries(paths, projects, roles):
     """(entries, notes) of the run folders of one asset: the profile of all of them at once, so that a cell and a job are each read
-    over every run folder given of them, then each run folder with the summary of its cell and the view of its job."""
+    over every run folder given of them, then each run folder with the summary of its cell, the view of its job and the roles that
+    roles gives it by name."""
     rows, summaries, views = profiled(paths)
     entries, notes = [], {}
     for path in paths:
         cell = next(summary for summary in summaries if path.name in summary["runs"])
         grid = run_files.grid_of(path)[0]
         view = next((view for view in views if grid is not None and view["grid"] == grid.name and view.get("cell") == cell["cell"]), None)
-        entry, notes[path.name] = run_entry(path, [row for row in rows if row["run"] == path.name], cell, view, projects)
+        entry, notes[path.name] = run_entry(path, [row for row in rows if row["run"] == path.name], cell, view, projects,
+                                            roles.get(path.name) or [])
         entries.append(entry)
     return entries, notes
 
@@ -420,18 +506,19 @@ def place_refusals(place):
     return out
 
 
-def build_payload(folders, place):
+def build_payload(folders, place, roles=None):
     """(payload, notes): the payload of the export, the one place that decides what leaves the machine, and per tracked run the
     notes on what of its folder the payload leaves out. The payload is {"address", "entity", "runs"}, the address and the team or
     user from place, with one entry per run folder, given or in a given grid folder, then per training folder, and each entry
-    names the project of its own kind from place (place_of), None when the variable of that project is unset. The run folders are
-    profiled together per asset, so that no cell and no job view pools the runs of two assets."""
+    names the project of its own kind from place (place_of), None when the variable of that project is unset, and an entry of a run
+    folder the tags of the roles that roles, the file of roles as read_roles read it, gives its name. The run folders are profiled
+    together per asset, so that no cell and no job view pools the runs of two assets."""
     groups = {}
     for path in run_folders(folders):
         groups.setdefault(run_files.run_meta(path).get("asset_id"), []).append(path)
     entries, notes = [], {}
     for paths in groups.values():
-        found, found_notes = run_entries(paths, place["projects"])
+        found, found_notes = run_entries(paths, place["projects"], roles or {})
         entries += found
         notes.update(found_notes)
     for folder in (run_files.absolute(folder) for folder in folders if folder_kind(folder) == TRAINING):
@@ -530,10 +617,19 @@ def no_uv():
     return 2
 
 
+class RolesFile(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        if namespace.roles is not None:
+            raise argparse.ArgumentError(self, "specify only one roles file per export")
+        namespace.roles = values
+
+
 def parser():
     ap = argparse.ArgumentParser(description="The export of finished run folders and training folders to Weights and Biases; the module "
                                              "docstring and CausalDiagnosis/performance/README.md hold what it sends and what it never sends.")
     ap.add_argument("folders", nargs="*", help="run folders, grid folders of cluster jobs and checkpoint folders of trainings")
+    ap.add_argument("--roles", action=RolesFile, type=Path,
+                    help=f"one JSON file mapping run folders to role tags ({', '.join(ROLES)}), optionally followed by a colon and a rung")
     ap.add_argument("--dry-run", action="store_true", help="print the whole payload and send nothing, the first thing to run")
     ap.add_argument("--login", action="store_true", help="run the login of the pinned client once, which keeps the key in its own file")
     return ap
@@ -560,11 +656,14 @@ def main(argv=None):
     if not a.folders:
         ap.error("name at least one folder, or --login")
     refused = refusals(a.folders)
+    roles = read_roles(a.roles) if a.roles else {}
+    if a.roles:
+        refused += role_refusals(roles, a.roles, {run.name for run in run_folders(a.folders)})
     if refused:
         print("\n".join(refused), file=sys.stderr)
         return 2
     place = place_of(os.environ)
-    payload, notes = build_payload(a.folders, place)
+    payload, notes = build_payload(a.folders, place, roles)
     refused_place = place_refusals(place)
     if a.dry_run:
         print(render(payload, notes))

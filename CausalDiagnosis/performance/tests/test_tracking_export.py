@@ -7,7 +7,11 @@ tracked run goes to the project of its own kind, read from its ledger, or nowher
 dry run prints the whole payload with the address, the team or user and every project, and sends nothing, and so do a shell
 without a declared address, one without the team or user, one that names one project for both kinds and one without a key; a run
 not recorded finished and an open key file are refused; a folder exported again keeps its id and sends no history row twice; a
-training folder gives its trainer's configuration and loss history; the client keeps every setting that stops it from sending
+file of roles gives the run folders it names their role tags at every export, and one with a role outside the list, a rung that
+is no word of letters and digits or a run folder that the export does not hold is refused before anything is sent; the summary of
+a run holds the means per episode of the units of a comparison and the memory in use on the card, and its history one row per
+reading of the card inside the window of its episodes, with no time of day; a training folder gives its trainer's configuration
+and loss history; the client keeps every setting that stops it from sending
 the machine, the user, the working folder, the command line, the repository and the installed packages; and the shipped path
 starts the client and its login through uv with the payload alone and an environment of the listed variables, the recorder of
 the client's errors off and its folders in the temporary folder of the start. Every value here is made up, the stand-ins are the
@@ -17,8 +21,10 @@ import csv
 import json
 import os
 import shutil
+import statistics
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -53,8 +59,9 @@ ENTRY = ("id", "name", "project", "group", "job_type", "tags", "config", "summar
 REQUIRED = {"x_disable_meta": True, "x_disable_machine_info": True, "x_disable_stats": True, "host": "", "disable_git": True,
             "disable_code": True, "save_code": False, "x_save_requirements": False, "console": "off", "disable_job_creation": True}
 # the allow-list as written here, apart from the module, so that a name added to a list of the module fails a test until it is
-# written here as well: the configuration of a run by its source, the derived names, the tags, the columns of the table, the
-# outcome columns of the means, the summed columns, the parts of the summary and the fields of a training
+# written here as well: the configuration of a run by its source, the derived names, the tags, the roles, the columns of the table,
+# the outcome columns of the means, the summed columns, the columns of the means per episode, the figures of the card, the
+# history of a run, the parts of the summary and the fields of a training
 TABLE_SCORES = ("pass", "diagnosis_all_correct", "faulty_set_right", "recovered", "unnecessary", "false_alarms", "cost",
                 "downtime_total", "detection_delay", "repair_delay", "turns_to_correct_diagnosis", "abstained", "abstention_cites_reading",
                 "end_reason", "time_used", "steps", "provenance_ok", "write_count_ok", "timing_ok", "ordering_ok", "read_gate",
@@ -76,6 +83,7 @@ PINNED = {
     "RUN_DERIVED": ("kind", "cell"),
     "TAGS": (("asset", "asset", None), ("card", "card", None), ("commit", "commit", 12), ("upload", "upload_manifest_sha256", 12),
              ("preset", "preset", None), ("agent", "agent_label", None)),
+    "ROLES": ("baseline", "optimized", "baseline-repeat"),
     "TABLE_IDENTITY": ("run", "episode", "seed", "agent", "config", "clock_mode", "model", "runs_in_flight", "card", "card_mib",
                        "left_out", "cell"),
     "TABLE_PROFILE": (
@@ -93,6 +101,10 @@ PINNED = {
     "TABLE_SCORES": TABLE_SCORES,
     "MEAN_SCORES": TABLE_SCORES,
     "SCORE_TOTALS": ("wall_s", "input_tokens", "output_tokens", "cached_tokens"),
+    "SCORE_MEANS": ("llm_calls", "input_tokens", "wall_s"),
+    "PROFILE_MEANS": ("output_tokens_per_call_second",),
+    "CARD_FIGURES": {"memory_used_mib_max": max, "memory_used_mib_mean": statistics.mean},
+    "RUN_HISTORY": {"seconds": "seconds", "gpu_busy_percent": "busy", "memory_used_mib": "memory", "power_draw_w": "power"},
     "RUN_PARTS": RUN_PARTS,
     "CELL_PARTS": (*RUN_PARTS, "jobs_view/card_s_per_episode", "jobs_view/card_s_per_passed_episode", "jobs_view/window_s",
                    "jobs_view/ending_per_card_hour", "jobs_view/shares_per_card_hour"),
@@ -275,7 +287,14 @@ def summary_allowed(name, kind, training):
     parts = {"run": PINNED["RUN_PARTS"], "cell": PINNED["CELL_PARTS"], "job": PINNED["JOB_PARTS"]}
     if section in parts:
         return export.part_of(path, parts[section])
-    return path in {"outcome": PINNED["MEAN_SCORES"], "totals": PINNED["SCORE_TOTALS"]}.get(section, ())
+    return path in {"outcome": PINNED["MEAN_SCORES"], "totals": PINNED["SCORE_TOTALS"],
+                    "means": (*PINNED["SCORE_MEANS"], *PINNED["PROFILE_MEANS"]), "card": tuple(PINNED["CARD_FIGURES"])}.get(section, ())
+
+
+def is_role_tag(tag):
+    """Whether a tag is a role of the allow-list written here, alone or with a rung of letters and digits after a colon."""
+    role, colon, rung = tag.partition(":")
+    return role in PINNED["ROLES"] and (not colon or (rung.isascii() and rung.isalnum())) and len(tag) <= export.TAG_LIMIT
 
 
 def outside_allow_list(payload):
@@ -290,13 +309,14 @@ def outside_allow_list(payload):
         out += [f"summary/{name}" for name in entry["summary"] if not summary_allowed(name, kind, training)]
         prefixes = {prefix for prefix, _name, _kept in PINNED["TAGS"]}
         out += [f"tag/{tag}" for tag in entry["tags"] if tag != kind and tag != (export.TRAINING if training else None)
-                and (training or tag.partition(":")[0] not in prefixes)]
+                and (training or (tag.partition(":")[0] not in prefixes and not is_role_tag(tag)))]
         if entry["table"] is not None:
             out += [] if entry["table"]["key"] == f"{kind}/{export.EPISODES}" else [f"table/{entry['table']['key']}"]
             columns = {*PINNED["TABLE_IDENTITY"], *PINNED["TABLE_PROFILE"], *PINNED["TABLE_SCORES"]}
             out += [f"column/{name}" for name in entry["table"]["columns"] if name not in columns]
-        out += [f"history/{name}" for row in entry["history"] for name in row["values"]
-                if name not in {f"{kind}/{field}" for field in PINNED["TRAINER_HISTORY"]}]
+        history = ({f"{kind}/{field}" for field in PINNED["TRAINER_HISTORY"]} if training
+                   else {f"{kind}/series/{name}" for name in PINNED["RUN_HISTORY"]})
+        out += [f"history/{name}" for row in entry["history"] for name in row["values"] if name not in history]
     return out
 
 
@@ -330,9 +350,10 @@ def unknown_sources(lists, cell, view):
     def declared(part):
         head, _, rest = part.partition("/")
         return any(export.part_of(path, [part]) for path in paths) or (rest == "*" and isinstance(cell.get(head), dict))
-    out = [name for name in (*lists["TABLE_IDENTITY"], *lists["TABLE_PROFILE"]) if name not in profile_table.COLUMNS]
+    out = [name for name in (*lists["TABLE_IDENTITY"], *lists["TABLE_PROFILE"], *lists["PROFILE_MEANS"])
+           if name not in profile_table.COLUMNS]
     out += [name for name in (*lists["TABLE_SCORES"], *lists["MEAN_SCORES"]) if name not in SCORE_COLUMNS]
-    out += [name for name in lists["SCORE_TOTALS"] if name not in SCORES_CSV]
+    out += [name for name in (*lists["SCORE_TOTALS"], *lists["SCORE_MEANS"]) if name not in SCORES_CSV]
     out += [part for part in (*lists["RUN_PARTS"], *lists["CELL_PARTS"]) if not declared(part)]
     return out + [part for part in lists["JOB_PARTS"] if part not in view]
 
@@ -343,7 +364,7 @@ def test_every_name_of_the_allow_list_is_one_that_its_source_declares(made_up_sh
     # control: a made-up name in each list is reported
     planted_lists = {name: (*value, LATER) if isinstance(value, tuple) else value for name, value in PINNED.items()}
     planted_lists.update(RUN_PARTS=(*PINNED["RUN_PARTS"], f"cost/{LATER}"), CELL_PARTS=(*PINNED["CELL_PARTS"], f"gpu/{LATER}"))
-    assert sorted(unknown_sources(planted_lists, cell, view)) == sorted([LATER] * 6 + [f"cost/{LATER}", f"gpu/{LATER}"])
+    assert sorted(unknown_sources(planted_lists, cell, view)) == sorted([LATER] * 8 + [f"cost/{LATER}", f"gpu/{LATER}"])
 
 
 def test_the_payload_holds_the_names_of_the_allow_list_alone(made_up_shell):
@@ -382,9 +403,8 @@ def test_the_cached_prompt_tokens_leave_as_a_total_over_the_episodes_whose_cell_
 
 
 def test_a_name_added_to_a_list_of_the_module_is_reported_and_its_planted_value_found(made_up_shell, monkeypatch):
-    """A later column of scores.csv or of the profile and a later figure of the summary of a cell, each holding a planted number,
-    stay back while no list of the module names them; one name added to one list sends it, and the allow-list written here reports
-    it until it is written here too."""
+    """A new score, profile column, cell figure or card reading stays out until its list includes it.
+    Each change must expose the planted value and trigger the independent allow-list check."""
     set_scores(made_up_shell, **{LATER: str(COUNT)})
     profiled = export.profiled
     cell_summary = export.cells.cell_summary
@@ -399,13 +419,17 @@ def test_a_name_added_to_a_list_of_the_module_is_reported_and_its_planted_value_
         return summary
     monkeypatch.setattr(export, "profiled", with_later)
     monkeypatch.setattr(export.cells, "cell_summary", summary_with_later)
+    reading = {"seconds": 0, "busy": 50, "memory": 1024, "power": 100, LATER: COUNT}
+    monkeypatch.setattr(export, "card_readings", lambda *_: [reading])
     payload = built(made_up_shell)[0]
     assert COUNT not in leaves(payload) and LATER not in str(leaves(payload)) and outside_allow_list(payload) == []
     added = {"TABLE_SCORES": (LATER, "column"), "MEAN_SCORES": (LATER, "summary"), "TABLE_PROFILE": (LATER, "column"),
-             "RUN_PARTS": (f"cost/{LATER}", "summary")}
+             "RUN_PARTS": (f"cost/{LATER}", "summary"), "SCORE_MEANS": (LATER, "summary"), "PROFILE_MEANS": (LATER, "summary"),
+             "CARD_FIGURES": ({LATER: lambda _: COUNT}, "summary"), "RUN_HISTORY": ({LATER: LATER}, "history")}
     for name, (entry, part) in added.items():
         with monkeypatch.context() as patch:
-            patch.setattr(export, name, (*getattr(export, name), entry))
+            current = getattr(export, name)
+            patch.setattr(export, name, current | entry if isinstance(current, dict) else (*current, entry))
             payload = built(made_up_shell)[0]
             reported = outside_allow_list(payload)
             assert COUNT in leaves(payload) and reported and all(found.startswith(f"{part}/") and LATER in found for found in reported), name
@@ -469,7 +493,7 @@ def test_the_client_is_handed_the_payload_and_nothing_else(made_up_shell, capsys
     names = ("id", "name", "group", "job_type", "tags")
     assert {name: run["init"][name] for name in names} == {name: entry[name] for name in names} and run["config"] == [entry["config"]]
     assert (run["init"]["entity"], run["init"]["project"]) == (PLACE["entity"], entry["project"]) and run["init"]["resume"] == "allow"
-    assert run["summary"][0] == entry["summary"] and run["log"] == [] and run["finished"]
+    assert run["summary"][0] == entry["summary"] and run["log"] == entry["history"] != [] and run["finished"]
     table = run["summary"][1][entry["table"]["key"]]
     assert table.columns == entry["table"]["columns"] and table.data == entry["table"]["rows"] and table.allow_mixed_types
     fixed = leaves([run["init"][name] for name in ("resume", "mode", "settings")])
@@ -826,6 +850,209 @@ def test_a_run_that_its_ledger_does_not_record_finished_is_refused(made_up_shell
     assert out == "" and cut.name in err and f"not {export.FINISHED!r}" in err and "status 'running'" in err
     # control: the finished run folder of the same grid folder is exported
     assert export.main([str(made_up_shell), "--dry-run"]) == 0
+
+
+# ----- the roles, the means per episode and the card over a run -----
+
+def write_roles(folder, roles):
+    """A made-up file of roles with the given JSON value."""
+    path = Path(folder) / "made_up_roles.json"
+    path.write_text(json.dumps(roles), encoding="utf-8")
+    return path
+
+
+def without(entry, name):
+    return {key: value for key, value in entry.items() if key != name}
+
+
+def test_the_roles_of_a_file_of_roles_are_tags_of_the_run_and_a_second_export_with_the_file_sends_the_same_tags(made_up_shell, capsys):
+    """The run folder named by the file gets each of its roles as a tag, after the tags of the export and in the file's order, and
+    nothing else of its entry changes; a second export with the file builds the same tags, and the client opens the tracked run
+    taken up with them. The control: without the file, or for a run folder that the file does not name, no role tag."""
+    roles = {made_up_shell.name: ["baseline", "optimized:rung4", "baseline-repeat:A", "baseline"]}
+    first, again = (export.build_payload([str(made_up_shell)], PLACE, roles)[0]["runs"][0] for _ in range(2))
+    plain = built(made_up_shell)[0]["runs"][0]
+    assert first["tags"] == [*plain["tags"], "baseline", "optimized:rung4", "baseline-repeat:A"] == again["tags"]
+    assert without(first, "tags") == without(plain, "tags") and first == again
+    assert outside_allow_list({"address": None, "entity": None, "runs": [first]}) == []
+    taken_up = StandInClient(held={first["id"]: len(first["history"])})
+    tracking_client.send({"address": PLACE["address"], "entity": PLACE["entity"], "runs": [first, again]}, taken_up)
+    assert [(run["init"]["id"], run["init"]["tags"]) for run in taken_up.runs] == [(first["id"], first["tags"])] * 2
+    # the control
+    assert not [tag for tag in plain["tags"] if is_role_tag(tag)]
+    other = export.build_payload([str(made_up_shell)], PLACE, {"made_up_other_run": ["baseline"]})[0]["runs"][0]
+    assert other["tags"] == plain["tags"]
+
+
+def test_the_dry_run_prints_the_role_tags_of_the_file_of_roles(made_up_shell, monkeypatch, capsys, tmp_path):
+    shell_place(monkeypatch)
+    path = write_roles(tmp_path, {made_up_shell.name: ["optimized:rung2"]})
+    assert export.main([str(made_up_shell.parent), "--roles", str(path), "--dry-run"]) == 0
+    printed = capsys.readouterr().out
+    assert "agent:causal, optimized:rung2\n" in printed and "nothing is sent" in printed
+    # control: the same dry run without the file prints no role tag
+    assert export.main([str(made_up_shell.parent), "--dry-run"]) == 0 and "optimized:rung2" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("roles, said", [
+    ({"made_up_run": ["made-up-role"]}, "the role 'made-up-role'"),
+    ({"made_up_run": ["repeat:A"]}, "the role 'repeat:A'"),
+    ({"made_up_run": ["baseline:A-1"]}, "the role 'baseline:A-1'"),
+    ({"made_up_run": ["baseline:"]}, "the role 'baseline:'"),
+    ({"made_up_run": ["baseline:" + "A" * 64]}, "in at most 64 characters"),
+    ({"made_up_run": [7]}, "the role 7"),
+    ({"made_up_other_run": ["baseline"]}, "names made_up_other_run, which is no run folder of this export"),
+    ({"made_up_run": "baseline"}, "no JSON object"),
+    (["baseline"], "no JSON object"),
+])
+def test_a_file_of_roles_with_a_role_outside_the_list_a_bad_rung_or_a_run_folder_not_exported_is_refused_before_anything_is_sent(
+        made_up_shell, monkeypatch, capsys, tmp_path, roles, said):
+    uv = fake_uv(tmp_path)
+    monkeypatch.setenv("UV_BIN", str(uv))
+    shell_place(monkeypatch)
+    path = write_roles(tmp_path, roles)
+    for dry_run in ([], ["--dry-run"]):
+        assert export.main([str(made_up_shell), "--roles", str(path), *dry_run]) == 2
+        out, err = capsys.readouterr()
+        assert out == "" and said in err and str(path) in err and not (tmp_path / "calls.txt").exists()
+    # control: the file with a role of the list for the run folder of the export lets the send start the client
+    write_roles(tmp_path, {made_up_shell.name: ["baseline-repeat:rung7"]})
+    assert export.main([str(made_up_shell), "--roles", str(path)]) == 0 and (tmp_path / "calls.txt").exists()
+
+
+@pytest.mark.parametrize("mode", [[], ["--dry-run"], ["--login"]], ids=["send", "dry-run", "login"])
+def test_repeated_roles_are_rejected_before_starting_the_client(made_up_shell, monkeypatch, capsys, tmp_path, mode):
+    monkeypatch.setenv("UV_BIN", str(fake_uv(tmp_path)))
+    shell_place(monkeypatch)
+    valid = write_roles(tmp_path, {made_up_shell.name: ["baseline"]})
+    with pytest.raises(SystemExit) as error:
+        export.main([str(made_up_shell), "--roles", "missing.json", f"--roles={valid}", *mode])
+    out, err = capsys.readouterr()
+    assert error.value.code == 2 and "--roles" in err and out == ""
+    assert not (tmp_path / "calls.txt").exists()
+
+
+def test_a_file_of_roles_that_does_not_exist_or_holds_no_json_is_refused(made_up_shell, capsys, tmp_path):
+    missing, broken = tmp_path / "no_such_roles.json", tmp_path / "broken_roles.json"
+    broken.write_text("{made up", encoding="utf-8")
+    for path in (missing, broken):
+        assert export.main([str(made_up_shell), "--roles", str(path), "--dry-run"]) == 2
+        out, err = capsys.readouterr()
+        assert out == "" and f"{path}: no JSON object" in err
+    # control: an empty object names no run folder and refuses nothing
+    assert export.main([str(made_up_shell), "--roles", str(write_roles(tmp_path, {})), "--dry-run"]) == 0
+
+
+def set_column(run, name, cells):
+    """Sets one column of the scores.csv of a run, one cell per row in the order of the file."""
+    with (run / "scores.csv").open(newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    rows = [{**row, name: cell} for row, cell in zip(rows, cells, strict=True)]
+    with (run / "scores.csv").open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=list(dict.fromkeys(key for row in rows for key in row)))
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def test_the_summary_of_a_run_holds_the_mean_per_episode_of_its_requests_input_tokens_wall_seconds_and_throughput(made_up_shell):
+    """The units of a comparison of two runs, each the mean of its column of scores.csv over the episodes whose cell holds a
+    number, and the throughput of the model, the mean of its column of the table. The control: a column whose cells are all empty
+    gives no mean."""
+    calls, seconds = ["2", "5"], ["16.5", "20.5"]
+    set_column(made_up_shell, "llm_calls", calls)
+    set_column(made_up_shell, "wall_s", seconds)
+    payload = built(made_up_shell)[0]
+    (entry,) = payload["runs"]
+    summary, table = entry["summary"], entry["table"]
+    rates = [row[table["columns"].index("output_tokens_per_call_second")] for row in table["rows"]]
+    assert summary[f"{STAMP}/means/llm_calls"] == statistics.mean(map(int, calls))
+    assert summary[f"{STAMP}/means/wall_s"] == statistics.mean(map(float, seconds))
+    assert summary[f"{STAMP}/means/input_tokens"] * len(table["rows"]) == summary[f"{STAMP}/totals/input_tokens"]
+    assert None not in rates and summary[f"{STAMP}/means/output_tokens_per_call_second"] == pytest.approx(statistics.mean(rates))
+    assert outside_allow_list(payload) == []
+    # the control
+    set_column(made_up_shell, "llm_calls", ["", ""])
+    assert f"{STAMP}/means/llm_calls" not in built(made_up_shell)[0]["runs"][0]["summary"]
+
+
+def card_sampler(readings, memory=True):
+    """The text of a made-up sampler file of (relative second, percent, MiB, watts) readings in the form that nvidia-smi
+    --format=csv prints, with the column memory.used or without it, as on a driver that does not list it."""
+    head = f"timestamp, utilization.gpu [%]{', memory.used [MiB]' if memory else ''}, power.draw [W]\n"
+    return head + "".join(f"{datetime.fromtimestamp(made_up.wall(t), made_up.ZONE).strftime('%Y/%m/%d %H:%M:%S.%f')[:-3]}, {busy} %"
+                          f"{f', {mib} MiB' if memory else ''}, {watts:.2f} W\n" for t, busy, mib, watts in readings)
+
+
+def with_sampler(run, text):
+    """The sampler copy of the run's grid folder replaced by text, and run.json recording it, as job_record.sh and the end of the
+    run leave them."""
+    path = run.parent / "job_logs" / f"gpu-{JOB}.csv"
+    path.write_text(text, encoding="utf-8")
+    meta = json.loads((run / "run.json").read_text(encoding="utf-8"))
+    meta["serving"]["agent"]["sampler"] = made_up.recorded_sampler(path)
+    (run / "run.json").write_text(json.dumps(meta), encoding="utf-8")
+
+
+READINGS = [(t, t % 100, 1000 + 3 * t, 50.0 + t) for t in range(0, 100, 5)]  # made-up readings, every field differing from row to row
+SERIES = tuple(f"{STAMP}/series/{name}" for name in ("seconds", "gpu_busy_percent", "memory_used_mib", "power_draw_w"))
+
+
+def test_the_history_of_a_run_holds_each_reading_of_the_card_inside_the_window_of_its_episodes_and_no_time_of_day(made_up_shell):
+    """One row per reading from the start of the first episode to the end of the last, at the step of its place there, with the
+    seconds since that start and the three readings; the readings before and after the window stay back."""
+    with_sampler(made_up_shell, card_sampler(READINGS))
+    rows = export.profiled([made_up_shell])[0]
+    start, end = min(row["started_at"] for row in rows), max(row["started_at"] + row["total_s"] for row in rows)
+    inside = [reading for reading in READINGS if start <= made_up.wall(reading[0]) <= end]
+    payload = built(made_up_shell)[0]
+    (entry,) = payload["runs"]
+    assert 0 < len(inside) < len(READINGS) and [row["step"] for row in entry["history"]] == list(range(len(inside)))
+    assert [[row["values"][name] for name in SERIES] for row in entry["history"]] == [
+        [pytest.approx(made_up.wall(t) - start), busy, mib, watts] for t, busy, mib, watts in inside]
+    assert all(0 <= row["values"][SERIES[0]] <= end - start for row in entry["history"]) and outside_allow_list(payload) == []
+
+
+def test_the_summary_holds_the_largest_and_the_mean_memory_in_use_over_the_readings_of_the_window(made_up_shell):
+    """The two figures are those of the memory of the history, with the smallest at most the mean and the mean at most the largest;
+    the larger memory of a reading after the window stays out. The control: readings without the column memory.used, as on a
+    driver that does not list it, give rows without it, the other readings kept, and no figure of it."""
+    with_sampler(made_up_shell, card_sampler(READINGS))
+    (entry,) = built(made_up_shell)[0]["runs"]
+    memory = [row["values"][SERIES[2]] for row in entry["history"]]
+    mean, largest = (entry["summary"][f"{STAMP}/card/{name}"] for name in ("memory_used_mib_mean", "memory_used_mib_max"))
+    assert memory and largest == max(memory) and mean == pytest.approx(statistics.mean(memory)) and min(memory) <= mean <= largest
+    assert max(mib for _t, _busy, mib, _watts in READINGS) > largest
+    # the control
+    with_sampler(made_up_shell, card_sampler(READINGS, memory=False))
+    (entry,) = built(made_up_shell)[0]["runs"]
+    assert entry["history"] and all(SERIES[2] not in row["values"] and SERIES[3] in row["values"] for row in entry["history"])
+    assert not [key for key in entry["summary"] if key.startswith(f"{STAMP}/card/")]
+
+
+def test_a_run_whose_sampler_is_not_read_sends_no_history_and_no_memory_and_the_dry_run_says_so(made_up_shell):
+    """A sampler copy that does not begin with the bytes that run.json records is not read (gpu_sampler.run_sampler). The control:
+    the copy that run.json records gives the history."""
+    with_sampler(made_up_shell, card_sampler(READINGS))
+    (made_up_shell.parent / "job_logs" / f"gpu-{JOB}.csv").write_text(card_sampler(READINGS[1:]), encoding="utf-8")
+    payload, notes = built(made_up_shell)
+    (entry,) = payload["runs"]
+    assert entry["history"] == [] and not [key for key in entry["summary"] if key.startswith(f"{STAMP}/card/")]
+    assert [note for note in notes[made_up_shell.name] if note.startswith("no reading of the card")]
+    # the control
+    with_sampler(made_up_shell, card_sampler(READINGS))
+    assert built(made_up_shell)[0]["runs"][0]["history"]
+
+
+def test_a_run_folder_exported_again_sends_no_history_row_twice(made_up_shell, capsys):
+    """A tracked run taken up with every row of the history sends none again, one taken up with some of them the rest. The control:
+    a tracked run that holds no row yet is sent every row."""
+    (entry,) = built(made_up_shell)[0]["runs"]
+    steps = [row["step"] for row in entry["history"]]
+    assert len(steps) > 2 and entry == built(made_up_shell)[0]["runs"][0]  # a second export builds the same history
+    for held, sent in ((len(steps), []), (2, steps[2:]), (0, steps)):
+        client = StandInClient(held={entry["id"]: held} if held else None)
+        tracking_client.send({"address": PLACE["address"], "entity": PLACE["entity"], "runs": [entry]}, client)
+        assert [row["step"] for row in client.runs[0]["log"]] == sent
 
 
 # ----- the client, its settings and the shipped path through uv -----
