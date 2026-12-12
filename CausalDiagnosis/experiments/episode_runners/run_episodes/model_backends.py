@@ -87,4 +87,11 @@ def router_backend(model, base_url=agent_kinds.ROUTER_BASE_URL):
     if not key:
         raise SystemExit("API_KEY is not set; configure a key or run with --agent scripted")
     # the endpoint is bound to the backend, so the agent's and the judge's backends never share one address
-    return EndpointChatBackend(f"tokenrouter/{model}", base_url=base_url, api_key=key)
+    # Development opt-in for agent chat only. The backend records the cap in
+    # decoding metadata. Paper completions and the judge have separate routes.
+    raw = os.environ.get("CD_AGENT_CHAT_MAX_TOKENS")
+    if raw is None:
+        return EndpointChatBackend(f"tokenrouter/{model}", base_url=base_url, api_key=key)
+    if not raw.isdecimal() or int(raw) < 1:
+        raise ValueError("CD_AGENT_CHAT_MAX_TOKENS must be a positive integer")
+    return EndpointChatBackend(f"tokenrouter/{model}", base_url=base_url, api_key=key, max_tokens=int(raw))

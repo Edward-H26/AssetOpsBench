@@ -638,6 +638,11 @@ class Board:
         self.orders[order["id"]] = {"id": order["id"], "component": order["component"], "created_t": order["created_t"],
                                     "expected_close_t": order.get("expected_close_t"), "status": order["status"], "prediction_id": prediction_id,
                                     "closed_t": order.get("closed_t"), "visit": visit}
+        # A synchronous close can arrive in the order response alone.
+        # Reuse the public notification path for deduplication and freshness.
+        if order["status"] == "closed":
+            self.add_changes({"work_orders_closed": [{"id": order["id"], "component": order["component"],
+                                                     "closed_t": order.get("closed_t"), "source": "agent"}]})
         if "open_work_orders" not in self.status:
             members = [o for o in self.orders.values() if o["visit"] == visit and o["status"] != "closed"]
             for component, close in asset_rules.visit_closes(self.profile, [(o["component"], o["created_t"], self.begun_close(o)) for o in members]).items():
@@ -1157,8 +1162,13 @@ class Board:
         hold: the open orders on schedule (_on_schedule_line); with no order open, a repair whose orders have closed and whose
         verification is pending (_unverified_line); and every repair verified (all_verified). An open order rules out the other
         two, and a pending verification the last."""
-        if not self.clock_runs or not self.orders:
+        if not self.orders:
             return []
+        if not self.clock_runs:
+            if self.open_orders():
+                return []
+            return ["No clock runs. The historical readings precede the closed orders. "
+                    "No post-repair reading is available or required to finish."]
         if self.open_orders():
             line = self._on_schedule_line()
         elif self.pending_verifications():
@@ -1470,6 +1480,8 @@ class Board:
             ids = [f"alarm/{a['first_t']}/{a['channel']}" for a in self.alarms] + [f"wo/{o['id']}" for o in self.closed_orders]
             events = [e for e, i in zip(events, ids) if i not in hidden]
         if not events:
+            if self.alarms or self.closed_orders or any(o["status"] == "closed" for o in self.orders.values()):
+                return "## Timeline\nNo additional events to display."
             return "## Timeline\nNo alarm and no closed work order so far."
         return "## Timeline\n" + text_formatting.table(["t", "event"], sorted(events, key=lambda e: (e[0] if e[0] is not None else -1, e[1])))
 

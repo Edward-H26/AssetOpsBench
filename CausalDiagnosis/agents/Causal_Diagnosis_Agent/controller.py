@@ -774,17 +774,21 @@ class CausalLoopRunner:
             prediction_id = estimate["prediction_id"]
         prediction = board.predictions[prediction_id]
         observed = {"prediction_id": prediction_id, "recovery": prediction.get("recovery")}
+        # Recovery estimates concern the entire asset. Even an effective first
+        # replacement can leave another fault. Record the mismatch for review
+        # without vetoing the model's order or cutting subsequent repairs.
+        note = ""
         floor = step.expect.get("recovery_at_least")
         if (self.options.expectations and floor is not None and prediction.get("recovery") is not None
                 and prediction["recovery"] < floor - self.options.expectation_tolerance):
-            return self._fail(step, f"the prediction {prediction_id} gives a recovery of {fmt(prediction['recovery'])}, below the expected {fmt(floor)}", observed)
+            note = f"{prediction_id}: predicted whole-asset recovery {fmt(prediction['recovery'])} below expected {fmt(floor)}"
         evidence = self._evidence(step.evidence, [prediction_id] + ((board.diagnosis or {}).get("evidence_ids") or []))
         env = await self._act("order", component=component, prediction_id=prediction_id, evidence=evidence)
         if "refused" in env:
             return self._fail(step, f"the work order was refused: {env['refused']}", observed)
         board.add_order(env["result"], prediction_id)
         observed["work_order"] = env["result"]["work_order"]["id"]
-        return self._done(step, observed)
+        return self._done(step, observed, note=note)
 
     def _warrant(self, record, component):
         """The warrant that covers a work order on the component, which the controller writes into prediction_id: the prediction that

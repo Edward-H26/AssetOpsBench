@@ -1295,3 +1295,31 @@ def test_on_an_episode_whose_repair_is_refuted_with_no_other_plan_left_the_rule_
     assert again and set(again) <= closed, (again, closed, [p["plan"]["why"] for p in after])
     placed = [o["component"] for o in records["board"]["orders"].values() if o["created_t"] >= refuted_at]
     assert set(again) <= set(placed), (again, placed)
+
+
+@pytest.mark.parametrize("config_name,aob", ROWS_OF_THE_TURN_AFTER)
+def test_partial_repair_below_whole_asset_expectation_reaches_environment(tmp_path, config_name, aob):
+    config, _ = _development_start(config_name, _two_faulty_and_a_healthy)
+    state = {}
+
+    def plans(prompt, call):
+        if call == 1:
+            return plan_json([_read_step(prompt)])
+        if not state:
+            state["faulty"] = top_faulty(prompt)
+            order = _order(state["faulty"][0])
+            order["expect"] = {"recovery_at_least": 0.99}
+            return plan_json([_diagnose_rank_one(prompt), order])
+        if aob and "wo-1" in prompt:
+            assert "No alarm and no closed work order so far." not in prompt
+        return _remaining_then_close_out(prompt, state)
+
+    ep_dir = _episode(tmp_path, config_name, config, ScriptedPlanner(plans), aob)
+    records = _records(ep_dir)
+    assert len(state["faulty"]) >= 2
+    assert "predicted whole-asset recovery" in str(records["plans"])
+    assert _orders_placed(ep_dir) == state["faulty"]
+    assert len(_order_calls(ep_dir)) == len(state["faulty"])
+    assert _verdict(ep_dir)["pass"]
+    if aob:
+        assert len(records["board"]["closed_orders"]) == len(state["faulty"])
