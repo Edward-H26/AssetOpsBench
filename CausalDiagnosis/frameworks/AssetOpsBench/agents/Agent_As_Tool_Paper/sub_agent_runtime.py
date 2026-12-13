@@ -470,8 +470,10 @@ class Runtime:
             except ValueError:
                 return None
         asset_num = str((arguments or {}).get("asset_num") or "").strip().upper() if isinstance(arguments, dict) else ""
+        # the child asset of the component, or the component's bare name, which the environment reads as that component too: an
+        # order on "cooler" after one on the child asset of the cooler passed the guard as an order on no component
         return next((c for c in get_profile(self.example_asset).components
-                     if child_asset(self.example_asset, c).upper() == asset_num), None) if asset_num else None
+                     if asset_num in (child_asset(self.example_asset, c).upper(), c.upper())), None) if asset_num else None
 
     def ordered_components(self):
         """The components that an order the environment accepted names, in the order of the orders."""

@@ -209,3 +209,12 @@ def test_plan_execute_adds_the_reading_step_before_the_diagnosis_step_while_no_r
     added = before(None)
     assert [step[0] for step in added[:2]] == [sub_agent_runtime.READ_STEP, sub_agent_runtime.GUIDED_DIAGNOSIS_STEP]
     assert [name for name, _ in asked[:2]] == [sub_agent_runtime.IOT_AGENT, sub_agent_runtime.TASK_AGENT]
+
+
+def test_an_order_that_names_the_part_by_its_bare_name_is_held_to_the_diagnosis_too():
+    runtime, _ = runtime_on(GUIDE)
+    diagnosed(runtime, cooler=20)
+    assert runtime.component_of_order({"asset_num": "cooler"}) == "cooler" == runtime.component_of_order({"asset_num": "hyd_1_cooler"})
+    assert "healthy level" in runtime.order_refusal({"asset_num": "valve"})
+    runtime.trajectory.append({"tool": "generate_work_order", "response": '{"work_order": {}}', "error": None, "tool_args": {"asset_num": "hyd_1_cooler"}})
+    assert "already" in runtime.order_refusal({"asset_num": "cooler"})
