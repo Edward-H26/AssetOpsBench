@@ -58,6 +58,36 @@ RANKING_REQUEST = "the ranking that a request of the TaskAgent carries"
 RANKING_INTRO = ("The CausalDiagnosis MCP ranks the candidate root causes of the readings released so far (rank_root_causes). A diagnosis "
                  "names the levels of a candidate of this ranking and cites the evidence_ids of that candidate.")
 DIAGNOSIS_TOOLS = ("submit_diagnosis", "declare_insufficient_evidence")  # the task tools that record a diagnosis or a declaration
+# On a run without the CausalDiagnosis MCP whose task server lists the guide tools (tool_servers/guide_tools.py) the same handoff runs
+# from the environment's own reading of the situation (Runtime.guided, with_situation): a request of the TaskAgent carries the most
+# likely level of each part and evidence identifiers of readings that were read, as explain_situation gives them, and the orders,
+# the guards and the two added steps follow the recorded diagnosis as on a run with the MCP. Without it these rows had the tools
+# but none of the steps between them: a step agent reads only its request, so the diagnosis cited the identifiers of its example,
+# which the environment refuses, and the orders named other parts than the diagnosis. The call is one of the environment, so it
+# is a counted call and takes a step of the episode.
+TASK_SERVER = "task"
+SITUATION_TOOL = "explain_situation"
+SITUATION_CALLER = "situation_handoff"  # the agent that the trajectory records for the call, apart from the TaskAgent's own calls
+SITUATION_REQUEST = "the situation that a request of the TaskAgent carries"
+SITUATION_INTRO = ("The environment reads the telemetry released so far (explain_situation) and names the most likely condition level "
+                   "of each part. A diagnosis names one level per part and cites evidence_ids of readings that were read.")
+SITUATION_UNREAD = ("No telemetry row of the asset is read yet, so there is no estimate and no reading to cite: the IoTAgent reads "
+                    "the recorded rows first, a history of the asset without a sensor list, and the diagnosis follows that reading.")
+SITUATION_IDS = 3  # the evidence identifiers that the request names for the diagnosis
+# On a guided run a request of the IoTAgent ends with FULL_READ (Runtime.with_full_read): the environment's estimate rests on the
+# fields that were read, and an agent that named a few sensors in its history left the estimate of the other parts to chance.
+IOT_AGENT = "IoTAgent"
+FULL_READ = ("Read every field of the recorded rows of the asset: call history for it without a sensor list, so that each row "
+             "carries every channel, since the diagnosis rests on all of them.")
+# The diagnosis step that a run with the handoff adds while no diagnosis or declaration is accepted (Runtime.diagnosis_request):
+# Plan-Execute before its first work order step and before its summary (Plan_Execute_Paper.runner.diagnosis_step), Agent-As-Tool
+# once its supervisor has stopped (supervisor_runner.diagnosis_step). The request carries the ranking of the MCP, or on a guided run
+# the environment's reading of the situation (with_ranking).
+DIAGNOSIS_STEP = ("Record the diagnosis of the asset now: call submit_diagnosis with the levels of the first candidate of the ranking "
+                  "below and its evidence_ids, or, where the ranking advises a reading first and declare_insufficient_evidence is held, "
+                  "declare that the evidence is insufficient. Do not call finish.")
+GUIDED_DIAGNOSIS_STEP = ("Record the diagnosis of the asset now: call submit_diagnosis once with the Action Input given below, the most "
+                         "likely level of each part and the evidence_ids to cite. Do not call finish.")
 # On the same runs every request to the WOAgent carries the orders that the recorded diagnosis calls for (Runtime.with_orders): the
 # components it names off their healthy level, the child asset on which an order names each, the site and the work type. Without it
 # the WOAgent, which reads only its request, guessed the asset_num, the work type and the source agent, and ordered repairs of
@@ -100,6 +130,33 @@ def ranking_text(answer):
                      f"evidence_ids {json.dumps(candidate.get('evidence_ids') or [])}")
     return "\n".join(lines)
 
+
+
+def situation_text(answer):
+    """The part of an answer of explain_situation that a request of the TaskAgent carries: the most likely level of each part, the
+    reading fields the estimate rests on, evidence identifiers of readings that were read, and the Action Input of submit_diagnosis
+    that names them, in the key=value form of the agent's own example. An answer without a level for every part, as before any
+    reading, gives SITUATION_UNREAD, and an answer that holds no such JSON, such as a refusal, is kept as it is, cut at
+    RANKING_TEXT_MAX characters."""
+    start = answer.find("{")
+    try:
+        # the first JSON object of the answer: a receipt line of a priced row follows it
+        result = json.JSONDecoder().raw_decode(answer[start:])[0] if start >= 0 else None
+    except ValueError:
+        result = None
+    parts = result.get("parts") if isinstance(result, dict) else None
+    if not isinstance(parts, dict) or not parts:
+        return answer.strip()[:RANKING_TEXT_MAX]
+    levels = {name: part.get("most_likely_level") for name, part in parts.items() if isinstance(part, dict)}
+    identifiers = [str(i) for i in (result.get("evidence_ids_you_can_cite") or [])][:SITUATION_IDS]
+    if len(levels) != len(parts) or any(level is None for level in levels.values()) or not identifiers:
+        return SITUATION_UNREAD
+    named = ", ".join(f"{name} {level}" for name, level in levels.items())
+    arguments = ", ".join(f"{name}={level}" for name, level in levels.items())
+    read = (result.get("done") or {}).get("fields_read")
+    rests = f" (from the {read} reading fields read so far)" if read is not None else ""
+    return (f"most likely levels: {named}{rests}\nevidence_ids to cite: {json.dumps(identifiers)}\n"
+            f"Action Input of submit_diagnosis: {arguments}, evidence_ids={','.join(identifiers)}")
 
 
 def order_arguments(component, asset_num, site):
@@ -295,6 +352,8 @@ class Runtime:
     def with_ranking(self, request):
         """The request with the ranking of the CausalDiagnosis MCP after it (RANKING_INTRO, ranking_text) on a run whose servers list
         the MCP, else the request as it is. The call is recorded in the trajectory under RANKING_CALLER."""
+        if self.guided():
+            return self.with_situation(request)
         if not HANDOFF or sub_agent_registry.CAUSAL_SERVER not in self.servers:
             return request
         outer, self._request = self._request, RANKING_REQUEST
@@ -303,6 +362,37 @@ class Runtime:
         finally:
             self._request = outer
         return f"{request.rstrip()}\n\n{RANKING_INTRO}\n{ranking_text(answer)}\n"
+
+    def guided(self):
+        """Whether the handoff runs from the environment's reading of the situation: a run without the CausalDiagnosis MCP whose task
+        server lists explain_situation (SITUATION_TOOL), the rows that play the guide tools."""
+        return (HANDOFF and sub_agent_registry.CAUSAL_SERVER not in self.servers
+                and any(getattr(tool, "name", None) == SITUATION_TOOL for tool in (self.definitions or {}).get(TASK_SERVER) or ()))
+
+    def with_situation(self, request):
+        """The request with the environment's reading of the situation after it (SITUATION_INTRO, situation_text) on a guided run
+        (guided), while no diagnosis or declaration is recorded; a request after one is left as it is, since the levels are
+        recorded by then. The call is recorded in the trajectory under SITUATION_CALLER."""
+        if self.diagnosed():
+            return request
+        outer, self._request = self._request, SITUATION_REQUEST
+        try:
+            answer = self.call_tool(SITUATION_CALLER, TASK_SERVER, SITUATION_TOOL, {})
+        finally:
+            self._request = outer
+        return f"{request.rstrip()}\n\n{SITUATION_INTRO}\n{situation_text(answer)}\n"
+
+    def handoff_on(self):
+        """Whether the run plays the handoff: a run with the CausalDiagnosis MCP, or a guided run without it (guided)."""
+        return HANDOFF and (sub_agent_registry.CAUSAL_SERVER in self.servers or self.guided())
+
+    def diagnosis_request(self):
+        """The request of the diagnosis step that a run with the handoff adds while the episode goes on and no diagnosis or
+        declaration is accepted (DIAGNOSIS_STEP, on a guided run GUIDED_DIAGNOSIS_STEP), None on every other run and once one is
+        recorded."""
+        if not self.handoff_on() or self.episode_ended() or self.diagnosed():
+            return None
+        return GUIDED_DIAGNOSIS_STEP if self.guided() else DIAGNOSIS_STEP
 
     def recorded_diagnosis(self):
         """The levels of the diagnosis that the environment accepted, {component: level}, or None while there is none."""
@@ -355,7 +445,7 @@ class Runtime:
 
     def guarded(self):
         """Whether the handoff of the orders is on for this run (with_orders, order_refusal, order_step)."""
-        return HANDOFF and sub_agent_registry.CAUSAL_SERVER in self.servers and self.example_asset is not None
+        return HANDOFF and (sub_agent_registry.CAUSAL_SERVER in self.servers or self.guided()) and self.example_asset is not None
 
     def order_text(self):
         """The orders that the recorded diagnosis calls for, as a request of the WOAgent carries them (with_orders)."""
@@ -431,12 +521,22 @@ class Runtime:
             return request
         return f"{request.rstrip()}\n\n{self.order_text()}\n"
 
+    def with_full_read(self, request):
+        """The request of the IoTAgent with FULL_READ after it on a guided run while no diagnosis or declaration is recorded, else
+        the request as it is."""
+        if not self.guided() or self.diagnosed() or FULL_READ in request:
+            return request
+        return f"{request.rstrip()}\n{FULL_READ}\n"
+
     def handed_off(self, name, request):
-        """A request to the agent of this name with what the handoff adds: the ranking for the TaskAgent, the orders for the WOAgent."""
+        """A request to the agent of this name with what the handoff adds: the ranking, or on a guided run the situation, for the
+        TaskAgent, the orders for the WOAgent, and on a guided run the full read for the IoTAgent."""
         if name == TASK_AGENT:
             return self.with_ranking(request)
         if name == WO_AGENT:
             return self.with_orders(request)
+        if name == IOT_AGENT:
+            return self.with_full_read(request)
         return request
 
     def diagnosed(self):

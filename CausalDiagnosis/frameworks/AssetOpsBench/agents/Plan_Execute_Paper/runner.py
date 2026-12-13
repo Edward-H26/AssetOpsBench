@@ -71,9 +71,8 @@ WO_AGENT = "WOAgent"
 # declaration was accepted gets one step of the TaskAgent first (diagnosis_step), whose request carries the ranking of the MCP
 # (sub_agent_runtime.Runtime.with_ranking). The plans of such runs placed the work orders before the diagnosis, which the environment
 # refused, or ended without a step that records one.
-DIAGNOSIS_STEP = ("Record the diagnosis of the asset now: call submit_diagnosis with the levels of the first candidate of the ranking "
-                  "below and its evidence_ids, or, where the ranking advises a reading first and declare_insufficient_evidence is held, "
-                  "declare that the evidence is insufficient. Do not call finish.")
+# A guided run without the MCP gets the same step from the environment's reading of the situation (Runtime.guided).
+DIAGNOSIS_STEP = sub_agent_runtime.DIAGNOSIS_STEP
 STEP_AGENT_STEPS = 6  # AgentHive ReactReflectAgent.execute_task max_steps=6, WorderOrderAgent the same
 # One reflection round for every step agent. AgentHive's runner asks for it, passing reflect_step=1 to every agent
 # (tests/multi_agent/run.py), but its ReactReflectAgent takes no such argument and fixes num_reflect_iteration=5
@@ -261,11 +260,12 @@ class PlanExecutePaperRunner:
         return agents
 
     def diagnosis_step(self, runtime, agents):
-        """Workflow.before of a run with the CausalDiagnosis MCP: before a step of the WOAgent and before the summarization (step None),
+        """Workflow.before of a run with the handoff (sub_agent_runtime.Runtime.handoff_on), a run with the CausalDiagnosis MCP or a
+        guided run without it: before a step of the WOAgent and before the summarization (step None),
         while the run has no accepted diagnosis or declaration, the TaskAgent runs DIAGNOSIS_STEP once; before the summarization the
         WOAgent then runs the order step of the runtime once, while a component that the diagnosis names faulty has no accepted order
         (sub_agent_runtime.Runtime.order_step). None on every other run, and for every other step."""
-        if not sub_agent_runtime.HANDOFF or not sub_agent_registry.with_mcp(runtime.servers):
+        if not runtime.handoff_on():
             return None
         task = next((agent for agent in agents if agent.name == sub_agent_runtime.TASK_AGENT), None)
         orders = {plan_agent(spec)[0] for spec in self.specs if spec.name == WO_AGENT}  # the name the planner knows the WOAgent by
@@ -274,10 +274,10 @@ class PlanExecutePaperRunner:
 
         def before(step):
             added = []
-            if not (task is None or tried or runtime.episode_ended() or runtime.diagnosed()
-                    or (step is not None and step.agent.name not in orders)):
+            request = runtime.diagnosis_request()
+            if not (task is None or tried or request is None or (step is not None and step.agent.name not in orders)):
                 tried.append(True)
-                added.append((DIAGNOSIS_STEP, task.name, task.execute(f"{DIAGNOSIS_STEP}\n")))
+                added.append((request, task.name, task.execute(f"{request}\n")))
             if step is None and wo is not None and not ordered:
                 ordered.append(True)
                 answer = runtime.order_step(wo.execute)

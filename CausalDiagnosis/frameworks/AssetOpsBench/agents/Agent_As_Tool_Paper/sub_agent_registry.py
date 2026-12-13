@@ -219,9 +219,9 @@ def _task_description(names):
     text = ("The TaskAgent works on the task itself. It reads the asset profile with the rules of the task, records a diagnosis of the asset"
             + (" or a declaration that the evidence is insufficient" if DECLARATION_TOOL in names else "") + ", and ends the task.")
     if "explain_situation" in names:
-        text += (" It explains the situation in plain words with explain_situation (the goal, what is done, the next step and the "
-                 "readings with the parts they point to) and gives worked examples of every condition level with get_worked_examples; "
-                 "ask it for both after the telemetry is read and before the diagnosis.")
+        text += (" After the telemetry is read, ask it to record the diagnosis: its request then carries the environment's reading of the "
+                 "situation (explain_situation), the most likely condition level of each part and the evidence identifiers to cite. "
+                 "It also gives worked examples of every condition level with get_worked_examples.")
     also = (["Where the task has a clock it also reads the clock and waits for notifications"] if all(t in names for t in CLOCK_TOOLS) else [])         + (["where repair rules hold it looks up the repair manual"] if MANUAL_TOOL in names else [])
     if also:
         sentence = ", and ".join(also)

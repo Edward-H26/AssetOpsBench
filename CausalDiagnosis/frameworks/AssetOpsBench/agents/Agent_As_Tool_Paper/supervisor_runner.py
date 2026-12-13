@@ -121,6 +121,17 @@ class MetaAgentRunner:
         finally:
             self.route.close()
 
+    def diagnosis_step(self, runtime, supervisor):
+        """The TaskAgent's diagnosis step once the supervisor has stopped without an accepted diagnosis or declaration, on a run with
+        the handoff (sub_agent_runtime.Runtime.diagnosis_request), as a delegation of the supervisor, as Plan-Execute adds it before
+        its summary: a supervisor that asked for the readings and the situation and then stopped left the episode without a
+        diagnosis, and so without an order."""
+        spec = next((spec for spec in self.specs if spec.name == sub_agent_runtime.TASK_AGENT), None)
+        request = runtime.diagnosis_request()
+        if spec is None or request is None:
+            return None
+        return runtime.run_sub_agent(spec, f"{request}\n", supervisor, self._model)
+
     def order_step(self, runtime, supervisor):
         """The WOAgent's order step of the runtime once the supervisor has stopped (sub_agent_runtime.Runtime.order_step), as a
         delegation of the supervisor, so that a run that ends after a right diagnosis orders every repair that it calls for."""
@@ -136,6 +147,7 @@ class MetaAgentRunner:
             runtime.supervisor = supervisor
             try:
                 supervisor.run(reflect_strategy=ReflexionStrategy.REFLEXION)
+                self.diagnosis_step(runtime, supervisor)
                 self.order_step(runtime, supervisor)
                 metric = supervisor.metric
                 react_steps = supervisor.per_round_info[-1]["step"]
