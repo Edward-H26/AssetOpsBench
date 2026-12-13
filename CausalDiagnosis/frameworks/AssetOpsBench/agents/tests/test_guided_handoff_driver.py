@@ -24,7 +24,9 @@ from CausalDiagnosis.frameworks.AssetOpsBench.agents.Plan_Execute_Paper.tests.te
 MODEL = "granite-stand-in"
 CITED = "obs/2025-12-31T23:59:00/TS1_Temperature_C_1Hz"
 DIAGNOSIS = f"cooler=3, valve=100, pump=0, accumulator=130, evidence_ids={CITED}"
-ORDER = json.dumps({"description": "Repair the cooler", "asset_num": "hyd_1_cooler", "site_id": "MAIN", "priority": 2, "work_type": "CM"})
+# an order as a model embellishes it: the runtime sends it with the arguments of its request (Runtime.held_order)
+ORDER = json.dumps({"description": "Fix the cooler", "asset_num": "hyd_1_cooler", "site_id": "MAIN", "priority": 1, "work_type": "CM",
+                    "wonum": "WO-12345", "aob_source": {"agent": "Diagnosis"}})
 HEALTHY_ORDER = json.dumps({"description": "Repair the valve", "asset_num": "hyd_1_valve", "site_id": "MAIN", "priority": 2, "work_type": "CM"})
 
 
@@ -91,8 +93,9 @@ def test_plan_execute_adds_the_diagnosis_step_from_the_situation_before_its_work
     run_dir, rows, ep = _play(tmp_path, monkeypatch, script, "plan_execute")
     print(rows[0]["error"], rows[0]["end_reason"], _calls(run_dir), len(ep.script))
     assert rows[0]["error"] == "", rows[0]
+    # the added step asks the situation twice: once for whether a row is read (reading_request), once for the request of the TaskAgent
     assert _calls(run_dir) == [("IoTAgent", "history", True, None), ("situation_handoff", "explain_situation", True, None),
-                               ("TaskAgent", "submit_diagnosis", True, None),
+                               ("situation_handoff", "explain_situation", True, None), ("TaskAgent", "submit_diagnosis", True, None),
                                ("WOAgent", "generate_work_order", False, sub_agent_runtime.ORDER_GUARD),
                                ("WOAgent", "generate_work_order", True, None)]
     record = read_json(run_dir / "seed000000" / "plan_execute_trajectory.json")
@@ -104,4 +107,6 @@ def test_plan_execute_adds_the_diagnosis_step_from_the_situation_before_its_work
     assert "hyd_1_cooler" in requests[2] and "names 1 faulty component(s)" in requests[2]  # the orders of the recorded diagnosis
     log = read_json(run_dir / "seed000000" / "hidden" / "log.json")
     assert [e["component"] for e in log if e["event"] == "work_order_created"] == ["cooler"]
+    sent = [t for t in read_json(run_dir / "seed000000" / "trajectory.json") if t["tool"] == "generate_work_order" and t["error"] is None]
+    assert sent[0]["tool_args"]["priority"] == 2 and sent[0]["agent_args"]["wonum"] == "WO-12345"
     assert rows[0]["end_reason"] == "finish" and ep.script == []

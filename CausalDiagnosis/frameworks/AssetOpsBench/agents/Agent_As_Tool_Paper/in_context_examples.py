@@ -674,10 +674,10 @@ Action Input 2: The evidence is declared insufficient, naming 2 cycles of tier2,
 Thought 1: I need the situation in plain words before I decide.
 Action 1: explain_situation
 Action Input 1: {}
-Observation 1: {"goal": "Find the condition level of each part (compressor, condenser, evaporator, fan) ...", "done": {"telemetry_rows_read": 5, "diagnosis": null}, "next_step": "Compare your readings with get_worked_examples, then call submit_diagnosis with one level per part from its list of levels and evidence_ids from evidence_ids_you_can_cite.", "parts": {"compressor": {"levels": [0, 1], "healthy_level": 0, "read_channels_out_of_range": ["Supply Temperature"], "most_likely_level": 1}}, "evidence_ids_you_can_cite": ["obs/2025-04-02T00:30:00/Supply Temperature"]}
+Observation 1: {"goal": "Find the condition level of each part (compressor, condenser, evaporator, fan) ...", "done": {"telemetry_rows_read": 5, "diagnosis": null}, "next_step": "Call submit_diagnosis with the most_likely_level of each part and evidence_ids from evidence_ids_you_can_cite.", "parts": {"compressor": {"levels": [0, 1], "healthy_level": 0, "read_channels_out_of_range": ["Supply Temperature"], "most_likely_level": 1}}, "evidence_ids_you_can_cite": ["obs/2025-04-02T00:30:00/Supply Temperature"]}
 Thought 2: I now have the situation and the next step.
 Action 2: Finish
-Action Input 2: Five telemetry rows are read and no diagnosis is recorded. Supply Temperature is out of its normal range and points to the compressor, whose closest typical level is 1 against a healthy level of 0. The next step is to compare the readings with get_worked_examples and submit the diagnosis citing obs/2025-04-02T00:30:00/Supply Temperature.""",
+Action Input 2: Five telemetry rows are read and no diagnosis is recorded. Supply Temperature is out of its normal range and points to the compressor, whose most likely level is 1 against a healthy level of 0. The next step is to submit the diagnosis with the most likely level of each part, citing obs/2025-04-02T00:30:00/Supply Temperature.""",
     'get_worked_examples': """Question: show the worked examples of the condition levels
 Thought 1: I need the typical reading of each level to judge my readings.
 Action 1: get_worked_examples

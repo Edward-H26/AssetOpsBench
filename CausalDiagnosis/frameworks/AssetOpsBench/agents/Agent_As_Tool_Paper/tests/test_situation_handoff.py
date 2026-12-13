@@ -49,10 +49,16 @@ def diagnosed(runtime, **levels):
 def test_the_situation_text_names_the_levels_the_identifiers_and_the_action_input():
     text = sub_agent_runtime.situation_text(json.dumps(SITUATION) + '\n{"receipt": {"steps_left": 50}}')
     assert text.splitlines() == [
-        "most likely levels: cooler 20, valve 100, pump 0, accumulator 130 (from the 34 reading fields read so far)",
-        'evidence_ids to cite: ["obs/2025-12-31T23:59:00/CE", "obs/2025-12-31T23:59:00/CP", "obs/2025-12-31T23:59:00/TS1"]',
+        "submit the diagnosis cooler 20, valve 100, pump 0, accumulator 130 with the evidence obs/2025-12-31T23:58:00/CE and "
+        "obs/2025-12-31T23:59:00/CE (most likely levels from the 34 reading fields read so far)",
         "Action Input of submit_diagnosis: cooler=20, valve=100, pump=0, accumulator=130, "
-        "evidence_ids=obs/2025-12-31T23:59:00/CE,obs/2025-12-31T23:59:00/CP,obs/2025-12-31T23:59:00/TS1"]
+        "evidence_ids=obs/2025-12-31T23:58:00/CE,obs/2025-12-31T23:59:00/CE"]
+
+
+def test_the_situation_text_with_one_identifier_names_it_alone():
+    one = {**SITUATION, "evidence_ids_you_can_cite": ["obs/2025-12-31T23:59:00/CE"]}
+    first = sub_agent_runtime.situation_text(json.dumps(one)).splitlines()[0]
+    assert first.startswith("submit the diagnosis cooler 20, valve 100, pump 0, accumulator 130 with the evidence obs/2025-12-31T23:59:00/CE (")
 
 
 def test_before_any_reading_the_situation_text_sends_the_reading_first():
@@ -159,3 +165,47 @@ def test_a_request_of_the_iot_agent_asks_for_every_field_on_a_guided_run_until_t
     assert runtime.handed_off(sub_agent_runtime.IOT_AGENT, "List the sites.") == "List the sites."
     plain, _ = runtime_on(PLAIN)
     assert plain.handed_off(sub_agent_runtime.IOT_AGENT, "Read the telemetry of hyd_1.") == "Read the telemetry of hyd_1."
+
+
+SPAN = "When the episode starts, the telemetry of hyd_1 holds the 5 rows recorded before it, from 2025-12-31T23:55:00 to 2025-12-31T23:59:00, one row per cycle."
+
+
+def test_the_reading_step_is_asked_only_while_a_guided_run_has_read_no_row():
+    unread, calls = runtime_on(GUIDE, answer=json.dumps(UNREAD))
+    assert unread.reading_request(f"The question. {SPAN}") == f"{sub_agent_runtime.READ_STEP}\n{SPAN}\n" and len(calls) == 1
+    assert unread.reading_request() == sub_agent_runtime.READ_STEP
+    read, _ = runtime_on(GUIDE)
+    assert read.reading_request() is None
+    diagnosed(unread)
+    assert unread.reading_request() is None and len(calls) == 2  # no call once a diagnosis is recorded
+    plain, calls = runtime_on(PLAIN, answer=json.dumps(UNREAD))
+    assert plain.reading_request() is None and calls == []
+
+
+def test_an_order_the_diagnosis_calls_for_is_sent_with_the_arguments_of_its_request():
+    runtime, _ = runtime_on(GUIDE)
+    written = {"description": "Fix it", "asset_num": "hyd_1_cooler", "site_id": "MAIN", "priority": 1, "work_type": "CM",
+               "wonum": "WO-12345", "aob_source": {"agent": "Diagnosis"}}
+    assert runtime.held_order(written) is None  # no diagnosis yet: the environment answers the order
+    diagnosed(runtime, cooler=20)
+    held = runtime.held_order(written)
+    assert held == sub_agent_runtime.order_arguments("cooler", "hyd_1_cooler", "MAIN")
+    assert runtime.held_order({**held, "wonum": None, "notes": None}) is None  # the request's own arguments stay as they are
+    assert runtime.held_order({**written, "asset_num": "hyd_1_valve"}) is None  # a healthy part: the guard answers it
+    plain, _ = runtime_on(PLAIN)
+    diagnosed(plain, cooler=20)
+    assert plain.held_order(written) is None
+
+
+def test_plan_execute_adds_the_reading_step_before_the_diagnosis_step_while_no_row_is_read():
+    servers = ("iot", "task", "fmsr", "wo")
+    runtime, _ = runtime_on({**{server: [] for server in servers}, **GUIDE}, answer=json.dumps(UNREAD))
+    runner = object.__new__(runner_module.PlanExecutePaperRunner)
+    runner.specs = [s for s in sub_agent_registry.registration(servers, "rig") if s.kind == "react"]
+    asked = []
+    agents = [workflow.PlanAgent(runner_module.plan_agent(s)[0], "", [], (lambda request, name=s.name: asked.append((name, request)) or "done"))
+              for s in runner.specs]
+    before = runner.diagnosis_step(runtime, agents)
+    added = before(None)
+    assert [step[0] for step in added[:2]] == [sub_agent_runtime.READ_STEP, sub_agent_runtime.GUIDED_DIAGNOSIS_STEP]
+    assert [name for name, _ in asked[:2]] == [sub_agent_runtime.IOT_AGENT, sub_agent_runtime.TASK_AGENT]

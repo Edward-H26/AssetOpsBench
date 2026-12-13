@@ -55,11 +55,12 @@ def descriptions(noun="rig"):
     return {
         SITUATION_TOOL: (f"Explain the current situation in plain words: the goal, what is done so far, the next step to take, every "
                          f"channel you have read with its value, its normal range and the parts it points to, the levels each part can "
-                         f"take with the level whose typical reading is closest to yours, and evidence identifiers you can cite. Call it "
+                         f"take with its most likely level from your readings, and evidence identifiers you can cite. Call it "
                          f"after reading the telemetry and whenever you are unsure what to do next. Free, takes no time."),
         EXAMPLES_TOOL: (f"Worked examples from past recorded conditions of this {noun}: the typical reading of every condition level of every "
-                        "part, and solved cases with their readings, their correct levels and the work orders that restored them. Use "
-                        "them to judge the levels of your readings before you submit a diagnosis. Free, takes no time."),
+                        "part, and solved cases with their readings, their correct levels and the work orders that restored them. They "
+                        f"show what each level looks like; take the levels of your diagnosis from the most likely levels of {SITUATION_TOOL}. "
+                        "Free, takes no time."),
     }
 
 
@@ -323,8 +324,8 @@ def situation(engine, config, observations):
             "read_channels": channels, "parts": parts,
             "how_to_read_this": ("most_likely_level is the level whose past recorded conditions read most like your readings, over "
                                  f"the {fields_read} of {len(lib.all_fields)} reading fields you have read: read every sensor of the "
-                                 "asset for the best estimate. It is right for most parts in most past conditions, least often for "
-                                 f"the accumulator; check it against the out-of-range channels and {EXAMPLES_TOOL}."),
+                                 "asset for the best estimate. It compares every field at once, which is more reliable than comparing "
+                                 "a few channels by eye, since the parts share channels. It is least reliable for the accumulator."),
             "evidence_ids_you_can_cite": citable(observations, config)}
 
 
@@ -337,11 +338,11 @@ def _recorded_diagnosis(engine):
 
 def _next_step(lib, means, diagnosis, ordered, engine, config):
     if not means:
-        return ("Read the telemetry: call iot history on the asset for the recorded rows, naming the sensors you need, then call "
-                f"{SITUATION_TOOL} again.")
+        return ("Read the telemetry: call iot history on the asset for the recorded rows without a sensor list, so that every field "
+                f"is read, then call {SITUATION_TOOL} again.")
     if diagnosis is None and not getattr(engine, "declared", False):
-        return (f"Compare your readings with {EXAMPLES_TOOL}, then call submit_diagnosis with one level per part from its list of levels "
-                "and evidence_ids from evidence_ids_you_can_cite.")
+        return ("Call submit_diagnosis with the most_likely_level of each part and evidence_ids from evidence_ids_you_can_cite. "
+                f"{EXAMPLES_TOOL} shows what the levels look like in past conditions.")
     if diagnosis is not None:
         missing = [c for c in lib.components if diagnosis.get(c) != lib.healthy[c] and c not in ordered]
         if missing:
@@ -369,10 +370,10 @@ def worked_examples(engine, config):
     return {"source": "past recorded conditions of this asset, none of them the condition of this episode",
             "healthy_levels": lib.healthy,
             "typical_reading_by_level": typical,
-            "how_to_use": ("For each part, find the level whose typical reading is closest to your readings on that part's channels. "
-                           "A part at its healthy level needs no work order. The cooler is told apart by the cooling efficiency and "
-                           "the temperatures; the valve, pump and accumulator share pressure, flow and efficiency channels, so compare "
-                           "all of them together and with the solved cases."),
+            "how_to_use": (f"These show what each level looks like in past conditions. For the levels of your diagnosis use "
+                           f"most_likely_level of {SITUATION_TOOL}: it compares every reading field with the past conditions at once, "
+                           "which is more reliable than comparing a few channels by eye, since the valve, the pump and the accumulator "
+                           "share pressure, flow and efficiency channels. A part at its healthy level needs no work order."),
             "solved_cases": cases}
 
 

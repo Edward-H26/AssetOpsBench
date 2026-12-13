@@ -121,7 +121,7 @@ class MetaAgentRunner:
         finally:
             self.route.close()
 
-    def diagnosis_step(self, runtime, supervisor):
+    def diagnosis_step(self, runtime, supervisor, question=""):
         """The TaskAgent's diagnosis step once the supervisor has stopped without an accepted diagnosis or declaration, on a run with
         the handoff (sub_agent_runtime.Runtime.diagnosis_request), as a delegation of the supervisor, as Plan-Execute adds it before
         its summary: a supervisor that asked for the readings and the situation and then stopped left the episode without a
@@ -130,6 +130,11 @@ class MetaAgentRunner:
         request = runtime.diagnosis_request()
         if spec is None or request is None:
             return None
+        # on a guided run that has read no telemetry row, the IoTAgent reads the rows first (Runtime.reading_request)
+        iot = next((spec for spec in self.specs if spec.name == sub_agent_runtime.IOT_AGENT), None)
+        reading = runtime.reading_request(question) if iot is not None else None
+        if reading is not None:
+            runtime.run_sub_agent(iot, f"{reading}\n", supervisor, self._model)
         return runtime.run_sub_agent(spec, f"{request}\n", supervisor, self._model)
 
     def order_step(self, runtime, supervisor):
@@ -147,7 +152,7 @@ class MetaAgentRunner:
             runtime.supervisor = supervisor
             try:
                 supervisor.run(reflect_strategy=ReflexionStrategy.REFLEXION)
-                self.diagnosis_step(runtime, supervisor)
+                self.diagnosis_step(runtime, supervisor, question)
                 self.order_step(runtime, supervisor)
                 metric = supervisor.metric
                 react_steps = supervisor.per_round_info[-1]["step"]

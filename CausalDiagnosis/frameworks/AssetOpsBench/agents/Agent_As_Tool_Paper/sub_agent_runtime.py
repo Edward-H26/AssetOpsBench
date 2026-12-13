@@ -1,6 +1,8 @@
 from __future__ import annotations
 import asyncio
 import json
+import os
+import re
 import time
 import concurrent.futures
 from CausalDiagnosis.utils import model_request_retry as retry
@@ -49,8 +51,9 @@ _NO_ROW = object()  # the McpRow of a Runtime before mcp_row first builds it
 # example and cited evidence that no reading held. The call is one of the MCP, so it is no counted call (Runtime.answered).
 TASK_AGENT = "TaskAgent"
 # whether a run with the MCP hands the ranking to the TaskAgent and, under Plan-Execute, adds the diagnosis step; off, both ports play
-# the requests and the plans of the model as they are
-HANDOFF = True
+# the requests and the plans of the model as they are. CD_HANDOFF=0 in the environment of the driver turns it off for a run, which
+# run.json records (run_record.SERVER_ENV_RECORDED), so that a row can be played with and without it.
+HANDOFF = os.environ.get("CD_HANDOFF", "1") != "0"
 RANKING_TOOL = "rank_root_causes"
 RANKING_TOP_K = 3
 RANKING_CALLER = "ranking_handoff"  # the agent that the trajectory records for the call, apart from the CausalDiagnosisAgent's own calls
@@ -69,16 +72,37 @@ TASK_SERVER = "task"
 SITUATION_TOOL = "explain_situation"
 SITUATION_CALLER = "situation_handoff"  # the agent that the trajectory records for the call, apart from the TaskAgent's own calls
 SITUATION_REQUEST = "the situation that a request of the TaskAgent carries"
-SITUATION_INTRO = ("The environment reads the telemetry released so far (explain_situation) and names the most likely condition level "
-                   "of each part. A diagnosis names one level per part and cites evidence_ids of readings that were read.")
+SITUATION_INTRO = ("The environment has compared the telemetry read so far with the past recorded conditions of the asset "
+                   "(explain_situation) and names the most likely condition level of each part. Record these levels as the diagnosis "
+                   "and cite the evidence_ids given, which are readings that were read:")
 SITUATION_UNREAD = ("No telemetry row of the asset is read yet, so there is no estimate and no reading to cite: the IoTAgent reads "
                     "the recorded rows first, a history of the asset without a sensor list, and the diagnosis follows that reading.")
-SITUATION_IDS = 3  # the evidence identifiers that the request names for the diagnosis
+# the evidence identifiers that the request names for the diagnosis, the shortest that explain_situation lists: of three long
+# identifiers the model mistyped one or two (a dropped letter of the field), which the environment records as unmatched evidence
+SITUATION_IDS = 2
 # On a guided run a request of the IoTAgent ends with FULL_READ (Runtime.with_full_read): the environment's estimate rests on the
 # fields that were read, and an agent that named a few sensors in its history left the estimate of the other parts to chance.
 IOT_AGENT = "IoTAgent"
-FULL_READ = ("Read every field of the recorded rows of the asset: call history for it without a sensor list, so that each row "
-             "carries every channel, since the diagnosis rests on all of them.")
+FULL_READ = ("Read every recorded row and every field of the asset: call history for it over all the recorded rows, without a sensor "
+             "list, and not latest_reading, which returns one row, since the diagnosis rests on all of them.")
+# The reading step that a guided run adds before its diagnosis step while no telemetry row is read (Runtime.reading_request): a
+# supervisor that never asked the IoTAgent for the telemetry left the environment nothing to read the situation from.
+READ_STEP = "Read the telemetry of the asset now: its recorded rows."
+# the sentence of the question that states the rows recorded before the episode, their count and the timestamps of the first and
+# the last of them (aob_briefing._record_span). A sub-agent reads only its request, never the question, so a request of the IoTAgent
+# that the runner writes gets this sentence (with_record_span): without it the agent took the dates of its own examples, outside
+# the recorded rows, and every history read of those dates failed or came back empty.
+RECORD_SPAN = re.compile(r"When the episode starts, the telemetry of \S+ holds the \d+ rows recorded before it, from \S+ to \S+, one "
+                         r"row per cycle\.")
+
+
+def with_record_span(request, question):
+    """The request of an IoT step with the question's sentence on the recorded rows (RECORD_SPAN) after it, where the question
+    has one and the request does not already hold it; else the request as it is."""
+    found = RECORD_SPAN.search(question)
+    if found is None or found.group(0) in request:
+        return request
+    return f"{request.rstrip()}\n{found.group(0)}\n"
 # The diagnosis step that a run with the handoff adds while no diagnosis or declaration is accepted (Runtime.diagnosis_request):
 # Plan-Execute before its first work order step and before its summary (Plan_Execute_Paper.runner.diagnosis_step), Agent-As-Tool
 # once its supervisor has stopped (supervisor_runner.diagnosis_step). The request carries the ranking of the MCP, or on a guided run
@@ -86,8 +110,8 @@ FULL_READ = ("Read every field of the recorded rows of the asset: call history f
 DIAGNOSIS_STEP = ("Record the diagnosis of the asset now: call submit_diagnosis with the levels of the first candidate of the ranking "
                   "below and its evidence_ids, or, where the ranking advises a reading first and declare_insufficient_evidence is held, "
                   "declare that the evidence is insufficient. Do not call finish.")
-GUIDED_DIAGNOSIS_STEP = ("Record the diagnosis of the asset now: call submit_diagnosis once with the Action Input given below, the most "
-                         "likely level of each part and the evidence_ids to cite. Do not call finish.")
+GUIDED_DIAGNOSIS_STEP = ("Record the diagnosis of the asset now: call submit_diagnosis once with exactly the Action Input given below. "
+                         "Do not call finish.")
 # On the same runs every request to the WOAgent carries the orders that the recorded diagnosis calls for (Runtime.with_orders): the
 # components it names off their healthy level, the child asset on which an order names each, the site and the work type. Without it
 # the WOAgent, which reads only its request, guessed the asset_num, the work type and the source agent, and ordered repairs of
@@ -133,9 +157,10 @@ def ranking_text(answer):
 
 
 def situation_text(answer):
-    """The part of an answer of explain_situation that a request of the TaskAgent carries: the most likely level of each part, the
-    reading fields the estimate rests on, evidence identifiers of readings that were read, and the Action Input of submit_diagnosis
-    that names them, in the key=value form of the agent's own example. An answer without a level for every part, as before any
+    """The part of an answer of explain_situation that a request of the TaskAgent carries: the diagnosis to submit in the words of
+    the agent's own diagnosis example, the most likely level of each part with evidence identifiers of readings that were read
+    and the reading fields the estimate rests on, and the Action Input of submit_diagnosis that names them, in the key=value
+    form of that example. An answer without a level for every part, as before any
     reading, gives SITUATION_UNREAD, and an answer that holds no such JSON, such as a refusal, is kept as it is, cut at
     RANKING_TEXT_MAX characters."""
     start = answer.find("{")
@@ -148,14 +173,17 @@ def situation_text(answer):
     if not isinstance(parts, dict) or not parts:
         return answer.strip()[:RANKING_TEXT_MAX]
     levels = {name: part.get("most_likely_level") for name, part in parts.items() if isinstance(part, dict)}
-    identifiers = [str(i) for i in (result.get("evidence_ids_you_can_cite") or [])][:SITUATION_IDS]
+    identifiers = sorted((str(i) for i in (result.get("evidence_ids_you_can_cite") or [])), key=lambda i: (len(i), i))[:SITUATION_IDS]
     if len(levels) != len(parts) or any(level is None for level in levels.values()) or not identifiers:
         return SITUATION_UNREAD
     named = ", ".join(f"{name} {level}" for name, level in levels.items())
     arguments = ", ".join(f"{name}={level}" for name, level in levels.items())
     read = (result.get("done") or {}).get("fields_read")
-    rests = f" (from the {read} reading fields read so far)" if read is not None else ""
-    return (f"most likely levels: {named}{rests}\nevidence_ids to cite: {json.dumps(identifiers)}\n"
+    rests = f" (most likely levels from the {read} reading fields read so far)" if read is not None else ""
+    cited = " and ".join(part for part in (", ".join(identifiers[:-1]), identifiers[-1]) if part)
+    # the sentence of the agent's own diagnosis example, which it answers with one call of submit_diagnosis: a request that
+    # only listed the levels was answered by an analysis of the agent's own, with other levels
+    return (f"submit the diagnosis {named} with the evidence {cited}{rests}\n"
             f"Action Input of submit_diagnosis: {arguments}, evidence_ids={','.join(identifiers)}")
 
 
@@ -310,6 +338,10 @@ class Runtime:
         record = {"step": len(self.trajectory) + 1, "turn": self.turn(), "agent": agent, "task": self._request, "server": server,
                   "tool": tool, "tool_args": arguments, "response": None, "error": None, "duration_ms": None}
         refusal = (self.order_refusal(arguments) if tool == ORDER_TOOL else self.finish_refusal() if tool == FINISH_TOOL else None)
+        if refusal is None and tool == ORDER_TOOL:
+            held = self.held_order(arguments)
+            if held is not None:
+                record["agent_args"], record["tool_args"], arguments = arguments, held, held
         if refusal is not None:
             # answered by the runtime and not by the server, so the record has no response and is no counted call (answered)
             text = json.dumps({"error": refusal}, indent=2, ensure_ascii=False)
@@ -393,6 +425,20 @@ class Runtime:
         if not self.handoff_on() or self.episode_ended() or self.diagnosed():
             return None
         return GUIDED_DIAGNOSIS_STEP if self.guided() else DIAGNOSIS_STEP
+
+    def reading_request(self, question=""):
+        """The request of the reading step that a guided run adds before its diagnosis step while the environment's reading of the
+        situation holds no telemetry row (READ_STEP with the question's sentence on the recorded rows), None on every other run,
+        once a row is read and once a diagnosis or a declaration is recorded. The check is one call of explain_situation,
+        recorded under SITUATION_CALLER."""
+        if not self.guided() or self.episode_ended() or self.diagnosed():
+            return None
+        outer, self._request = self._request, SITUATION_REQUEST
+        try:
+            answer = self.call_tool(SITUATION_CALLER, TASK_SERVER, SITUATION_TOOL, {})
+        finally:
+            self._request = outer
+        return with_record_span(READ_STEP, question) if situation_text(answer) == SITUATION_UNREAD else None
 
     def recorded_diagnosis(self):
         """The levels of the diagnosis that the environment accepted, {component: level}, or None while there is none."""
@@ -504,6 +550,23 @@ class Runtime:
         rest = (f"the components still without an order: {', '.join(missing)}" if missing
                 else "every component that the diagnosis names faulty has an order, so no further work order is needed")
         return f"{reason}; {rest}"
+
+    def held_order(self, arguments):
+        """The arguments with which the runtime sends an order on a guarded run for a component that the recorded diagnosis names
+        faulty and that has no accepted order: those that the request of the WOAgent gives for it (order_arguments), where the
+        agent wrote others. None for every other order and where the agent's arguments are those already. A wonum, a source or
+        a note that the agent added to the arguments of its request had the environment refuse the order (HTTP 403), and the
+        agent sent the same order again until its step limit; the record keeps what the agent wrote under agent_args."""
+        if not self.guarded():
+            return None
+        component = self.component_of_order(arguments)
+        if component is None or component not in self.missing_orders():
+            return None
+        site = get_profile(self.example_asset).text["fallback"]["site"]
+        held = order_arguments(component, child_asset(self.example_asset, component), site)
+        if isinstance(arguments, dict) and {key: value for key, value in arguments.items() if value is not None} == held:
+            return None
+        return held
 
     def order_step(self, run_wo_agent):
         """The run's own step of the WOAgent at its end (ORDER_STEP), run once through run_wo_agent(request) while the handoff is on,

@@ -63,8 +63,7 @@ RUNNER_NAME = "plan-execute-paper"
 # the last of them (aob_briefing._record_span). A step agent reads only its step and the outputs of the steps it depends on, never
 # the question, so the IoT agent's step gets this sentence (with_record_span): without it the agent took the dates of its own
 # examples, outside the recorded rows, and every history read of those dates failed or came back empty.
-RECORD_SPAN = re.compile(r"When the episode starts, the telemetry of \S+ holds the \d+ rows recorded before it, from \S+ to \S+, one "
-                         r"row per cycle\.")
+RECORD_SPAN = sub_agent_runtime.RECORD_SPAN
 IOT_AGENT = "IoTAgent"
 WO_AGENT = "WOAgent"
 # On a run whose servers list the CausalDiagnosis MCP a plan that reaches a step of the WOAgent, or its end, before any diagnosis or
@@ -126,13 +125,7 @@ def plan_agent(spec, tools=None):
     return spec.name, spec.description if tools is None else spec.description_for(tools)
 
 
-def with_record_span(request, question):
-    """The request of an IoT step with the question's sentence on the recorded rows (RECORD_SPAN) after it, where the question
-    has one and the request does not already hold it; else the request as it is."""
-    found = RECORD_SPAN.search(question)
-    if found is None or found.group(0) in request:
-        return request
-    return f"{request.rstrip()}\n{found.group(0)}\n"
+with_record_span = sub_agent_runtime.with_record_span
 
 
 def step_agent_options(spec):
@@ -268,6 +261,8 @@ class PlanExecutePaperRunner:
         if not runtime.handoff_on():
             return None
         task = next((agent for agent in agents if agent.name == sub_agent_runtime.TASK_AGENT), None)
+        readers = {plan_agent(spec)[0] for spec in self.specs if spec.name == IOT_AGENT}  # the name the planner knows the IoTAgent by
+        iot = next((agent for agent in agents if agent.name in readers), None)
         orders = {plan_agent(spec)[0] for spec in self.specs if spec.name == WO_AGENT}  # the name the planner knows the WOAgent by
         wo = next((agent for agent in agents if agent.name in orders), None)
         tried, ordered = [], []
@@ -277,6 +272,10 @@ class PlanExecutePaperRunner:
             request = runtime.diagnosis_request()
             if not (task is None or tried or request is None or (step is not None and step.agent.name not in orders)):
                 tried.append(True)
+                # on a guided run that has read no telemetry row, the IoTAgent reads the rows first (Runtime.reading_request)
+                reading = runtime.reading_request() if iot is not None else None
+                if reading is not None:
+                    added.append((reading, iot.name, iot.execute(f"{reading}\n")))
                 added.append((request, task.name, task.execute(f"{request}\n")))
             if step is None and wo is not None and not ordered:
                 ordered.append(True)
