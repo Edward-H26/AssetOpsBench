@@ -130,6 +130,11 @@ class Surface:
         listing that names it, so the rig's action server, which lists no such tool, never reads one."""
         return self.served is not None and REFERENCE_TOOL in self.served
 
+    def serves_situation(self):
+        """Whether the row lists the classifier hint (explain_situation of the task server, on the AssetOpsBench rows without the
+        MCP run with --no-mcp-hint): the most likely level of each component over the fields read."""
+        return self.served is not None and SITUATION_TOOL in self.served
+
     def unserved_kinds(self):
         """The step kinds of the plan whose tool the row does not serve, which leave the prompts and which the plan check refuses."""
         return frozenset(kind for kind, tool in OPTIONAL_KIND_TOOLS.items() if not self.serves(tool))
@@ -174,6 +179,7 @@ class RigSurface(Surface):
         raise KeyError(f"{kind} has a tool on the hydraulic rig")
 
 
+SITUATION_TOOL = "explain_situation"  # the classifier hint, listed only under --no-mcp-hint (serves_situation)
 REFERENCE_TOOL = "get_worked_examples"  # the free reference read of the rows without the MCP that list it (serves_reference)
 TIME_TOOL, WAIT_TOOL = "get_current_time", "wait_for_notification"  # the time tools of the task server, served wherever the clock layer lists them
 # the step kinds a level or a layer may leave out, by the tool that serves each; every other kind is served on every row: read

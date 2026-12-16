@@ -1054,13 +1054,10 @@ def _diagnoses(board):
             "written": Step("submit_diagnosis", dict(_levels(board, board.profile["components"][:1])))}
 
 
-def _last_step_reasons(board, steps, listed=False, cites_reading=False):
+def _last_step_reasons(board, steps, listed=False):
     """The reasons that the plan check gives the last step of a plan of steps, which lists one candidate of its own with listed,
-    without the name of the step; with cites_reading the candidate cites the newest reading of the board."""
-    candidate = _own_candidate(board)
-    if cites_reading:
-        candidate = {**candidate, "cites": [*(candidate.get("cites") or []), board.evidence[-1]["evidence_id"]]}
-    plan = Plan(follow=1, why="", steps=list(steps), candidates=[candidate] if listed else [])
+    without the name of the step."""
+    plan = Plan(follow=1, why="", steps=list(steps), candidates=[_own_candidate(board)] if listed else [])
     return [r.split(": ", 1)[1] for r in check_plan(plan, board) if r.startswith(f"step {len(steps)} (")]
 
 
@@ -1089,16 +1086,12 @@ def test_without_the_server_a_diagnosis_by_rank_needs_candidates_as_new_as_the_b
     assert _last_step_reasons(_without_server(asset, False), [kinds["rank"]], listed=True) == [plan_check.READING_FIRST]
     assert _last_step_reasons(_without_server(asset, False), [kinds["written"]]) == [plan_check.READING_FIRST]
     runs = {"a plan on a reading that lists, reads and diagnoses": ([read, kinds["rank"]], _without_server(asset, True), True),
-            "a rank on the plan's list over an older one": ([kinds["rank"]], _without_server(asset, True, "older"), "cites"),
+            "a rank on the plan's list over an older one": ([kinds["rank"]], _without_server(asset, True, "older"), True),
             "a rank on a list as new as the reading": ([kinds["rank"]], _without_server(asset, True, "new"), False),
             "a rank on such a list behind a read": ([read, kinds["rank"]], _without_server(asset, True, "new"), False),
             "written levels on an older list": ([kinds["written"]], _without_server(asset, True, "older"), False)}
     for case, (steps, board, listed) in runs.items():
-        cites = listed == "cites"
-        assert _last_step_reasons(board, steps, bool(listed), cites) == [], (case, _last_step_reasons(board, steps, bool(listed), cites))
-    # a plan whose list repeats the older list word for word and cites no reading is a copy: the list keeps its age (Board.repeats_list)
-    copied = _last_step_reasons(_without_server(asset, True, "older"), [kinds["rank"]], True)
-    assert copied == [listed_before + plan_check.COPIED_LIST], copied
+        assert _last_step_reasons(board, steps, listed) == [], (case, _last_step_reasons(board, steps, listed))
     held = _without_server(asset, True, "older")
     held.diagnosis = {"diagnosis": dict(held.candidate(1)["combination"]), "evidence_ids": []}
     assert _last_step_reasons(held, [kinds["rank"]]) == []

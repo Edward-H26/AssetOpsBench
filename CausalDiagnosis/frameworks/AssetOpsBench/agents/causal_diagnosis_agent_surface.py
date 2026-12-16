@@ -134,6 +134,9 @@ class AobSurface(Surface):
     def _bind_reference(self, board):
         return TASK_SERVER, "get_worked_examples", {}
 
+    def _bind_situation(self, board):
+        return TASK_SERVER, "explain_situation", {}
+
     def _bind_extent(self, board):
         return IOT_SERVER, "stream_extent", {"site_name": self.site, "asset_id": self.asset_id}
 

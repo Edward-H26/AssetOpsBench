@@ -298,8 +298,9 @@ class CausalLoopRunner:
             plan, source = self._model_plan(record)
             parsed = self._latest[0]
             self._latest = (parsed, parsed is None or not parsed.candidates or bool(plan.candidates))
-        if plan.candidates:
-            # the candidates the plan lists become the board's, after the ranked ones with the server, and its diagnosis names them by rank
+        if plan.candidates and (self.board.server or self.board.has_reading()):
+            # the candidates the plan lists become the board's, after the ranked ones with the server, and its diagnosis names them by rank;
+            # without the server a list written before the board shows any reading rests on no value, so it is not kept
             self.board.set_candidates(internal_candidates(plan.candidates, (self.board.profile or {}).get("healthy")))
             record.candidates = self._snapshot()
         self.board.plan_basis = self.board.observations
@@ -601,6 +602,11 @@ class CausalLoopRunner:
         if self.server:
             await self._rank()
             rankings = 1
+        elif self.surface.serves_situation():
+            # the classifier hint of the row, asked after every batch of readings, so the board never shows a hint older than them
+            hint = await self._act("situation")
+            if "result" in hint:
+                board.set_situation(hint["result"])
         board.record_batch(record.index, k, len(made), rankings)
         top = board.ranked_top() if self.server else None  # an expectation on the top or its mass reads the ranking alone
         if self.server:
