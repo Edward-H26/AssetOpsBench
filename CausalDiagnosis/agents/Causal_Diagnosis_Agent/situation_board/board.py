@@ -131,6 +131,7 @@ class Board:
     recall_offered: bool = True  # the recall step is offered; False refuses it in the plan check and drops it from the prompts
     reads: list = field(default_factory=list)  # every reading a plan named, the elimination expected against the realized one
     server: bool = True  # the diagnostics server is registered; without it the board shows the model's own candidates
+    reference: dict = None  # without the server, {component: {level: {channel: typical mean}}} from past recorded conditions (set_reference)
     question: str = ""  # the task message of the episode, which every prompt prints above the board (prompts.py)
     opening_done: list = field(default_factory=list)  # the kinds of the opening read so far
     required_opening: list = field(default_factory=list)  # the opening kinds the surface needs before a reading (tools/, opening_kinds)
@@ -787,10 +788,39 @@ class Board:
         """The candidates of the model's latest plan that listed them, which take off the note on candidates that were not kept; a
         refuted set is released once the model's top candidate names it again after a further reading, the rule a later ranking
         follows with the server."""
+        if self.repeats_list(raw):  # a list copied past a reading keeps the age of the list it copies (repeats_list)
+            return
         self.model_candidates = self.as_candidates(raw)
         self.candidates_seen = self.observations
         self._release_refuted()
         self.retire_notes("candidates")
+
+    def repeats_list(self, internal):
+        """Without the server, whether a plan's own candidates (plan_schema.internal_candidates) repeat the board's list as it
+        stands, combination for combination, while a reading is newer than that list and no candidate cites a reading
+        (obs/...): a list copied past a reading, which stays as old as the earlier list."""
+        if self.server or not internal or not self.model_candidates or not self.reading_newer_than_candidates():
+            return False
+        if any(str(i).startswith("obs/") for c in internal for i in c.get("failure_mode_ids") or []):
+            return False
+        return [c["combination"] for c in self.as_candidates(internal)] == [c["combination"] for c in self.model_candidates]
+
+    def set_reference(self, result):
+        """The reference of the levels that the row serves without the server: the typical channel mean of every level of every
+        component on the channels that indicate it, from past recorded conditions of the asset, none of them the episode's."""
+        typical = (result or {}).get("typical_reading_by_level") or {}
+        self.reference = {c: {str(level): dict(values) for level, values in levels.items()} for c, levels in typical.items() if levels}
+
+    def latest_means(self, cycles=5):
+        """{field: mean of its values in the newest cycles read of it, at most cycles of them}, the readings the reference compares."""
+        by_field = {}
+        for row in self.evidence:
+            by_field.setdefault(row["field"], {})[row["t"]] = row["value"]
+        means = {}
+        for name, values in by_field.items():
+            newest = sorted(values)[-cycles:]
+            means[name] = sum(values[t] for t in newest) / len(newest)
+        return means
 
     def reading_newer_than_candidates(self):
         """Whether the board absorbed an observation after the model listed its latest candidates, so a reading is newer than that list."""
@@ -1106,7 +1136,7 @@ class Board:
             return self._render_opening()
         if not self.server:
             parts = [self._render_terms(), self._render_fix_history(), self._render_failure_modes(), self._render_summary(), self._render_evidence(),
-                     self._render_outside(), self._render_candidates(), self._render_schedule(), self._render_refuted(), self._render_timeline(), self._render_orders(),
+                     self._render_outside(), self._render_reference(), self._render_candidates(), self._render_schedule(), self._render_refuted(), self._render_timeline(), self._render_orders(),
                      self._render_differential(),
                      self._render_surprises(), self._render_plan(), self._render_recalled(), self._render_status()]
             return "\n\n".join(p for p in parts if p)
@@ -1343,6 +1373,25 @@ class Board:
                  + (", " + ", ".join(f"{name} {side}" for name, side in c["outside"]) if c["outside"] else "")
                  for group, c in self.latest_cycles.items()]
         return "## Channels outside their normal range (the latest cycle of every sensor group read)\n" + "\n".join(lines)
+
+    def _render_reference(self):
+        """Without the server, the reference of the levels, one table per component: a row per level with the typical mean of each
+        channel that indicates the component, and your latest means of those channels beside them. The board computes no distance
+        and names no level: the comparison is the model's."""
+        if not self.reference:
+            return ""
+        latest = self.latest_means()
+        healthy = (self.profile or {}).get("healthy") or {}
+        tables = []
+        for component, levels in self.reference.items():
+            channels = sorted({ch for values in levels.values() for ch in values})
+            rows = [(f"{level}" + (" (healthy)" if str(healthy.get(component)) == level else ""),
+                     *(text_formatting.fmt(values[ch]) if ch in values else "" for ch in channels)) for level, values in levels.items()]
+            rows.append(("your latest mean", *(text_formatting.fmt(latest[ch]) if ch in latest else "not read" for ch in channels)))
+            tables.append(f"{component}:\n" + text_formatting.table(["level", *channels], rows))
+        return ("## Reference readings by level (typical channel means of each level in past recorded conditions of this asset, none of "
+                "them this episode; the order of the levels says nothing about which is present: for each component pick the level whose "
+                "row is closest to your latest means)\n" + "\n".join(tables))
 
     def _render_candidates(self):
         if not self.model_candidates:

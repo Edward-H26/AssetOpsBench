@@ -197,7 +197,7 @@ class Meter:
         which the two time tools join where the real-time clock lists them and the repair manual where the repair rules run
         on a clock."""
         if server == TASK_SERVER:
-            return self.config.task_tools + (guide.GUIDE_TOOLS if guide.guided(self.config) else ())
+            return self.config.task_tools + (guide.listed_guide_tools() if guide.guided(self.config) else ())
         return TOOLS.get(server, ())
 
     async def listed_tools(self, server, loop=None):
@@ -275,7 +275,7 @@ class Meter:
             # a tool the row does not list is a refused call of the engine, which counts it as a step as the briefing says
             envelope, refusal = await self._step(session, {"type": UNLISTED_ACTION, "server": server, "tool": tool})
             return self._close(session, server, tool, arguments, before, envelope, None, 0, {}, refusal)
-        if server == TASK_SERVER and tool in guide.GUIDE_TOOLS:
+        if server == TASK_SERVER and tool in guide.listed_guide_tools():
             return await self._guide(session, tool, arguments, before)
         if server == TASK_SERVER:
             return await self._task(session, tool, arguments, before)
@@ -420,10 +420,10 @@ class Meter:
         if tool in ("submit_diagnosis", "declare_insufficient_evidence") and isinstance(action.get("evidence_ids"), list):
             if not guide.cites_a_reading(action["evidence_ids"]):
                 return guide.evidence_refusal(_observations(engine), self.config)
-            if tool == "submit_diagnosis" and not guide.situation_after_last_read(engine):
+            if tool == "submit_diagnosis" and guide.hint_enabled() and not guide.situation_after_last_read(engine):
                 return guide.SITUATION_REFUSAL
         if tool == "finish":
-            return guide.FINISH_REFUSAL
+            return guide.finish_refusal()
         return None
 
     async def _guide(self, session, tool, arguments, before):

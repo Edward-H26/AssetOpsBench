@@ -34,8 +34,23 @@ from CausalDiagnosis.datasets.splits.development_split import starts_of_test_set
 def enabled():
     """The switch, read at each call so that a test or a run can set CD_GUIDED_NO_MCP after the import."""
     return os.environ.get("CD_GUIDED_NO_MCP", "1") != "0"
+HINT_SWITCH = "CD_NO_MCP_HINT"
+
+
+def hint_enabled():
+    """The switch of the classifier hint: explain_situation, whose most_likely_level names a level per part, and the rule that a
+    diagnosis waits for it after the latest read. Off by default (CD_NO_MCP_HINT unset or 0), so a row without the MCP gets the
+    reference table of get_worked_examples alone and compares its readings with it itself; CD_NO_MCP_HINT=1 adds the hint."""
+    return os.environ.get(HINT_SWITCH, "0") == "1"
+
+
 SITUATION_TOOL, EXAMPLES_TOOL = "explain_situation", "get_worked_examples"
-GUIDE_TOOLS = (SITUATION_TOOL, EXAMPLES_TOOL)
+GUIDE_TOOLS = (SITUATION_TOOL, EXAMPLES_TOOL)  # every guide tool a row may list; listed_guide_tools() gives those of the switches
+
+
+def listed_guide_tools():
+    """The guide tools a row without the MCP lists: the reference table, and the classifier hint where its switch is on."""
+    return GUIDE_TOOLS if hint_enabled() else (EXAMPLES_TOOL,)
 WORKED_CASES = 4  # the recorded conditions get_worked_examples shows, one per number of faulty parts where it can
 CITED_IDS = 6  # the evidence identifiers explain_situation and a refusal list
 SIGNIFICANT = 4  # the digits of every value the tools show
@@ -67,7 +82,7 @@ def tool_definitions(noun="rig"):
     """The MCP definitions of the two guide tools, which take no argument."""
     worded = descriptions(noun)
     return [Tool(name=name, description=worded[name], inputSchema={"type": "object", "properties": {}},
-                 annotations=ToolAnnotations(readOnlyHint=True)) for name in GUIDE_TOOLS]
+                 annotations=ToolAnnotations(readOnlyHint=True)) for name in listed_guide_tools()]
 
 
 # ----- the development data -----
@@ -220,14 +235,19 @@ def cites_a_reading(rewritten):
 def evidence_refusal(observations, config):
     if not observations:
         return ("a diagnosis must cite at least one reading you read in this episode, and you have read none: read the telemetry "
-                f"with iot history first, then call {SITUATION_TOOL}")
+                "with iot history first" + (f", then call {SITUATION_TOOL}" if hint_enabled() else ""))
     return ("a diagnosis must cite at least one reading you read in this episode, as obs/<timestamp>/<field> exactly as the row "
-            f"shows them, for example {', '.join(citable(observations, config, 3))}; {SITUATION_TOOL} lists more")
+            f"shows them, for example {', '.join(citable(observations, config, 3))}" + (f"; {SITUATION_TOOL} lists more" if hint_enabled() else ""))
 
 
 FINISH_REFUSAL = (f"finish waits for a diagnosis or a declaration of insufficient evidence: compare your readings with "
                   f"{EXAMPLES_TOOL}, submit_diagnosis with one level per part citing your readings, create the work orders, then finish; "
                   f"{SITUATION_TOOL} says what is left")
+
+
+def finish_refusal():
+    """FINISH_REFUSAL, without the pointer to explain_situation where the hint is off."""
+    return FINISH_REFUSAL if hint_enabled() else FINISH_REFUSAL.rsplit(";", 1)[0]
 
 
 SITUATION_REFUSAL = (f"submit_diagnosis waits for {SITUATION_TOOL} after your latest telemetry read: call it, check the "

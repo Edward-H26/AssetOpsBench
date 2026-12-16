@@ -300,11 +300,13 @@ def _task_lines(profile, config):
                      f"{profile['statistics'][0]}s of the sensor groups already read in this episode that left their normal range, "
                      "with the first such cycle, and the work orders closed since then.")
     if guide.enabled() and not config.diagnostics_server:
-        lines.append(f"  {guide.SITUATION_TOOL}() (read, 0, free) explains in plain words the goal, what is done, the next step and every channel "
-                     f"you have read, with the parts it points to and evidence identifiers you can cite. {guide.EXAMPLES_TOOL}() (read, 0, free) "
-                     "returns the typical reading of every condition level of every component and solved past cases with their levels and "
-                     f"work orders. A diagnosis or a declaration must cite at least one reading you read, a diagnosis waits for {guide.SITUATION_TOOL} "
-                     "after your latest read, finish waits for a diagnosis or a declaration, and after a diagnosis for its work orders.")
+        if guide.hint_enabled():
+            lines.append(f"  {guide.SITUATION_TOOL}() (read, 0, free) explains in plain words the goal, what is done, the next step and every channel "
+                         "you have read, with the parts it points to and evidence identifiers you can cite.")
+        lines.append(f"  {guide.EXAMPLES_TOOL}() (read, 0, free) returns the typical reading of every condition level of every component and "
+                     "solved past cases with their levels and work orders. A diagnosis or a declaration must cite at least one reading you read, "
+                     + (f"a diagnosis waits for {guide.SITUATION_TOOL} after your latest read, " if guide.hint_enabled() else "")
+                     + "finish waits for a diagnosis or a declaration, and after a diagnosis for its work orders.")
     diagnosis = " ".join(part for part in (f"submit_diagnosis({components}, evidence_ids) (write, 0, free) records one condition level "
                                            "per component, accepted once and never after a declaration.",
                                            misdiagnosis_sentence(profile["prices"]), *revision_sentences(config)) if part)

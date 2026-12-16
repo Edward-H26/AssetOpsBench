@@ -198,7 +198,9 @@ def test_the_task_agent_shows_and_describes_only_the_tools_it_holds(names, count
     assert ("declaration" in description) == ("declare_insufficient_evidence" in names)
     assert ("clock" in description) == ("get_current_time" in names)
     if count == 7:
-        assert description == sub_agent_registry.CausalDiagnosis_DESCRIPTIONS["TaskAgent"][0] and shown.count("Question:") == len(examples.TASK_TOOLS)
+        from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.guide_tools import GUIDE_TOOLS  # the rows without the MCP alone list them
+        assert (description == sub_agent_registry.CausalDiagnosis_DESCRIPTIONS["TaskAgent"][0]
+                and shown.count("Question:") == len([t for t in examples.TASK_TOOLS if t not in GUIDE_TOOLS]))
 
 
 def test_no_listing_serves_every_tool_and_an_empty_listing_stops_the_episode():

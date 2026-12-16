@@ -17,6 +17,16 @@ ROW = "priced"  # a row with the receipt line, which body() strips
 ASSET = {"site_name": "MAIN", "asset_id": "hyd_1"}
 
 
+@pytest.fixture(autouse=True)
+def _with_the_classifier_hint(monkeypatch, request):
+    """The tests of this file play the guide with its classifier hint on (CD_NO_MCP_HINT=1), the setting of the IBM agents' rows; the
+    tests marked hint_off play the default, the reference table of get_worked_examples alone."""
+    if "hint_off" not in request.keywords:
+        monkeypatch.setenv(guide.HINT_SWITCH, "1")
+    else:
+        monkeypatch.delenv(guide.HINT_SWITCH, raising=False)
+
+
 def guided(world, **overrides):
     return make(world, ROW, diagnostics_server=False, **overrides)
 
@@ -160,3 +170,17 @@ async def test_finish_follows_the_orders_of_the_diagnosis_at_once(world):
     assert guide.missing_orders(engine) == []
     reply = await meter.call(TASK_SERVER, "finish", {"summary": "done"})
     assert not reply.is_error, reply.text
+
+
+@pytest.mark.hint_off
+async def test_without_the_hint_only_the_reference_is_listed_and_a_diagnosis_waits_for_no_situation(world):
+    meter, engine, store, sessions = guided(world)
+    names = {t.name for t in await meter.listed_tools(TASK_SERVER)}
+    assert guide.EXAMPLES_TOOL in names and guide.SITUATION_TOOL not in names
+    assert guide.SITUATION_TOOL not in meter.tools_of(TASK_SERVER)
+    await read_prehistory(meter, store)
+    from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.metering_layer import _observations
+    cited = guide.citable(_observations(engine), meter.config)
+    assert cited
+    reply = await meter.call(TASK_SERVER, "submit_diagnosis", {**HEALTHY, "evidence_ids": ",".join(cited[:2])})
+    assert not reply.is_error and guide.SITUATION_TOOL not in reply.text, reply.text

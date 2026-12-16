@@ -222,6 +222,9 @@ def _task_description(names):
         text += (" It explains the situation in plain words with explain_situation (the goal, what is done, the next step and the "
                  "readings with the parts they point to) and gives worked examples of every condition level with get_worked_examples; "
                  "ask it for both after the telemetry is read and before the diagnosis.")
+    elif "get_worked_examples" in names:  # the classifier hint off (guide_tools.hint_enabled): the reference table alone
+        text += (" It gives worked examples of every condition level with get_worked_examples, the typical reading of each level; "
+                 "ask it for them after the telemetry is read and before the diagnosis.")
     also = (["Where the task has a clock it also reads the clock and waits for notifications"] if all(t in names for t in CLOCK_TOOLS) else [])         + (["where repair rules hold it looks up the repair manual"] if MANUAL_TOOL in names else [])
     if also:
         sentence = ", and ".join(also)

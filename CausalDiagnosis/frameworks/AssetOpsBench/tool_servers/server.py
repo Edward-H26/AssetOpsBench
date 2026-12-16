@@ -163,7 +163,7 @@ class EpisodeServer:
         return types.CallToolResult(content=[types.TextContent(type="text", text=reply.text)], isError=reply.is_error)
 
 
-def build_server(state_path, server, store, service=None, guided=None):
+def build_server(state_path, server, store, service=None, guided=None, hint=None):
     """The low level MCP server of one AssetOpsBench server behind the meter. The tools and their schemas are
     AssetOpsBench's own, the description of history with the paragraph of the span (Meter.listed_tools), and the layer
     checks the arguments as AssetOpsBench does, so the server validates nothing itself.
@@ -171,6 +171,8 @@ def build_server(state_path, server, store, service=None, guided=None):
     guide tools off (guide_tools.enabled) where the launcher says so."""
     if guided is not None:
         os.environ["CD_GUIDED_NO_MCP"] = "1" if guided else "0"
+    if hint is not None:  # the classifier hint of the rows without the MCP (guide_tools.hint_enabled)
+        os.environ["CD_NO_MCP_HINT"] = "1" if hint else "0"
     served = EpisodeServer(state_path, server, store, service=service)
     app = Server(server)
     app.list_tools()(served.list_tools)
@@ -178,14 +180,14 @@ def build_server(state_path, server, store, service=None, guided=None):
     return transcribed(app, Path(state_path).parent, server)
 
 
-def main(state_path, server, store, started=None, guided=None):
+def main(state_path, server, store, started=None, guided=None, hint=None):
     """The server process: the service loop is started before the ready line, so no request can reach the meter before it,
     and the ready line goes out immediately before the stdio loop (CausalDiagnosis/mcp_servers/utils/ready_line.py). started is the launcher's stamp."""
     import anyio
 
 
     service = ServiceLoop()
-    app = build_server(state_path, server, store, service=service, guided=guided)
+    app = build_server(state_path, server, store, service=service, guided=guided, hint=hint)
     ready.announce(Path(state_path).parent, server, started)
 
     async def serve():

@@ -15,6 +15,8 @@ READING_FIRST = "read a sensor group before this step, since a diagnosis needs a
 # precedes, and for a diagnosis by rank on a list older than the latest reading of the board in a plan that lists no candidates
 PLANNED_BEFORE_READING = "plan this step in your next plan, once the board shows the reading, since a diagnosis is planned with a reading on the board"
 LISTED_BEFORE_READING = "list your candidates again after the latest reading, since the candidate you name was listed before it"
+COPIED_LIST = ("; a list that repeats the earlier one counts only when its candidates cite, under cites, the readings (obs/...) that "
+               "support them")  # added where the plan's list repeats the board's (Board.repeats_list)
 # the reasons for a step that the row or the run does not offer, each naming the change first; a reply that a schema bound holds no
 # such step, since the schema of a row leaves it out
 UNSERVED_STEP = "leave this step out, since this row serves no {step_name} step"
@@ -233,8 +235,10 @@ def step_problems(plan, board):
                 elif not server and not board.has_reading():
                     problems.append(f"{name}: {PLANNED_BEFORE_READING}")
                 # a rank that names no candidate has its reason above; a list of the plan is as new as the board it was written on
-                if not server and not own_candidates and planned_candidate(step, candidates) is not None and board.reading_newer_than_candidates():
-                    problems.append(f"{name}: {LISTED_BEFORE_READING}")
+                copied = bool(own_candidates) and board.repeats_list(own_candidates)
+                if (not server and (not own_candidates or copied) and planned_candidate(step, candidates) is not None
+                        and board.reading_newer_than_candidates()):
+                    problems.append(f"{name}: {LISTED_BEFORE_READING}" + (COPIED_LIST if copied else ""))
                 _commit(step, board, walked, committed, planned_candidate(step, candidates), problems, name)
                 committed = True
                 calls += 1

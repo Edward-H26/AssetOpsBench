@@ -59,7 +59,7 @@ class AobToolSurface:
         from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import aob_tool_contract as layer_contract
         if config is not None:
             from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import guide_tools as guide
-            extra = guide.GUIDE_TOOLS if (server == layer_contract.TASK_SERVER and guide.enabled() and not config.diagnostics_server) else ()
+            extra = guide.listed_guide_tools() if (server == layer_contract.TASK_SERVER and guide.enabled() and not config.diagnostics_server) else ()
             return frozenset(layer_contract.tools_for(server, config)) | frozenset(extra)
         return frozenset(layer_contract.tools_of(server, row) if row else layer_contract.tools_of(server))
 
@@ -70,6 +70,8 @@ class AobToolSurface:
         from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import guide_tools as guide
         if server == "task" and not guide.enabled():  # the guide tools turned off (guide_tools.enabled), which the task server's
             options["guided"] = False                 # process cannot read from the run's environment; on by default
+        if server == "task" and guide.hint_enabled():  # the classifier hint (guide_tools.hint_enabled), off by default
+            options["hint"] = True
         return options
 
     @property

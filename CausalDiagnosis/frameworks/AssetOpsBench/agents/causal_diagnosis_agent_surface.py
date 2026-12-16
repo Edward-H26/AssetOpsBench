@@ -5,6 +5,7 @@ module binds the agent's action kinds to these servers and reads their answers, 
 envelope the controller consumes. The surface object of the framework (tool_servers/tool_surface.py) names AobSurface as the
 class of the CausalDiagnosis agent on this surface.
 """
+from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.guide_tools import GUIDE_TOOLS
 from datetime import datetime, timedelta
 
 from dataclasses import replace
@@ -129,6 +130,9 @@ class AobSurface(Surface):
     def _bind_profile(self, board):
         # the level raw, the whole profile that _read_profile reads field by field
         return TASK_SERVER, "get_asset_profile", {"response_format": RAW}
+
+    def _bind_reference(self, board):
+        return TASK_SERVER, "get_worked_examples", {}
 
     def _bind_extent(self, board):
         return IOT_SERVER, "stream_extent", {"site_name": self.site, "asset_id": self.asset_id}
@@ -282,7 +286,9 @@ class AobSurface(Surface):
         self.read_per_cycle = (reply.get("durations") or {}).get("read_per_cycle", 0) or 0
         self.max_steps = reply.get("max_steps")
         profiled = {t.get("name") for t in reply.get("tools") or []}
-        if self.served is not None and profiled != self.served:
+        # the guide tools of a row without the MCP (tool_servers/guide_tools) are listed by the task server but have no row in the
+        # profile's price table, since they are free and take no time, so the comparison leaves them out
+        if self.served is not None and profiled != self.served - set(GUIDE_TOOLS):
             # the profile's table and the opening listing are the one served list of the level; two lists are a fault of this project's code, never of the model
             raise ValueError(f"the profile and the opening listing differ in {sorted(profiled ^ self.served)}")
         return reply

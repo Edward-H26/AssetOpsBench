@@ -554,6 +554,11 @@ class CausalLoopRunner:
                 board.set_profile(env["result"])
                 board.required_opening = list(self.surface.opening_kinds(board))
                 board.clock_runs = self.surface.can_observe_after(board, board.time)
+                if not board.server and board.reference is None and self.surface.serves_reference():
+                    # the reference of the levels, read once and kept on the board, so the model compares its readings with it itself
+                    reference = await self._act("reference")
+                    if "result" in reference:
+                        board.set_reference(reference["result"])
             elif kind == "fix_history":
                 board.set_fix_history(env["result"])
         if kind not in board.opening_done:

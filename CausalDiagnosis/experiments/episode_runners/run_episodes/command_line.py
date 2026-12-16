@@ -102,6 +102,9 @@ def build_parser():
     ap.add_argument("--guidance", type=int, choices=(1, 2, 3), default=None, help="override the preset's guidance level")
     ap.add_argument("--no-diagnostics", action="store_true",
                     help="register the action servers without the CausalDiagnosis MCP, and the causal agent then plans on its own candidates and the normal ranges")
+    ap.add_argument("--no-mcp-hint", action="store_true",
+                    help="with --no-diagnostics on the AssetOpsBench rows, also list explain_situation, the classifier hint of the guide tools "
+                         "(sets CD_NO_MCP_HINT=1, guide_tools.hint_enabled); without it those rows list the reference table get_worked_examples alone")
     ap.add_argument("--servers", choices=("rig", *frameworks.surfaces()), default=None,
                     help="rig: the rig's action server; aob: AssetOpsBench's iot, fmsr and wo servers behind the metering layer; "
                          "without the option aob for a model agent on a row of the environment table or an arm of its rows, rig otherwise")
@@ -204,6 +207,8 @@ def refuse_bound_parts(a, config):
 
 def main(argv):
     a = build_parser().parse_args(argv)
+    if a.no_mcp_hint:  # read by the driver and handed to the task server's launcher (tool_surface.launch_options); run.json records it
+        os.environ["CD_NO_MCP_HINT"] = "1"
     # checked here and not in configure(), which also resolves the lines that pending_grid_lines.py prints, each with its --replicate
     if a.replicate is not None and a.starts != "sampled":
         raise SystemExit("--replicate names a replicate of the evaluation set, so it needs --starts sampled")
