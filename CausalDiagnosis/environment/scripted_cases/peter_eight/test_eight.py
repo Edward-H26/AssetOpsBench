@@ -188,3 +188,61 @@ def test_latest_standard_visit(world, when, failed):
     order(env, "pump")
     finish(env)
     assert bool(events(env, "failure")) == failed
+
+
+@pytest.mark.parametrize("server", [False, True])
+@pytest.mark.parametrize("boundary", ["finish", "read", "cap"])
+@pytest.mark.parametrize("number,parts", [(1, ["pump"]), (2, ["pump", "cooler"]), (7, ["pump"]), (8, ["pump"])])
+def test_static_board_tracks_visit_without_a_clock(world, server, number, parts, boundary):
+    """Use the static AOB response shape and compare the board to the independent engine."""
+    import json
+    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import Plan, Step, step_problems
+    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.situation_board.board import Board
+    from CausalDiagnosis.frameworks.AssetOpsBench.agents.causal_diagnosis_agent_surface import AobSurface
+
+    env = start(world, number, server)
+    diagnose(env)
+    surface = AobSurface()
+    board = Board(clock_runs=False, server=server)
+    board.set_profile(env.public_profile())
+    surface.max_steps = env.config.max_steps
+    surface.calls = env.steps
+    board.diagnosis = {"diagnosis": dict(zip(env.config.components, env.initial)), "evidence_ids": CITE}
+    assert "a work order closes as it is created" not in surface.prompt_tools
+
+    def receive(kind, tool, body, reply, **fields):
+        text = json.dumps(body)
+        if number in (1, 2):
+            text += "\n" + json.dumps(dict(steps_left=reply["steps_left"], budget_left=reply["budget_left"], price=0))
+        data = surface.parse(kind, tool, text, board, **fields)
+        board.note_step(kind, data)
+        board.update_status(data)
+        if kind == "order":
+            board.add_order(data["result"], "")
+        assert [o["id"] for o in board.open_orders()] == [o["id"] for o in reply["open_work_orders"]]
+
+    for component in parts:
+        reply = order(env, component)
+        oid = reply["result"]["work_order"]["id"]
+        receive("order", "generate_work_order", {"wonum": oid, "status": "WAPPR"}, reply,
+                component=component, prediction_id="", evidence=[])
+    receive("no_call", "no_call", {}, act(env, "no_call"))
+    assert not board.closed_orders
+    if number in (1, 2):
+        assert "visit is open" in board._order_lines()[0]
+        assert "wo/wo-1 on the pump closed" not in board._render_timeline()
+    assert not step_problems(Plan(None, "end", [Step("finish")]), board)
+    if boundary == "cap":
+        while not env.done:
+            receive("no_call", "no_call", {}, act(env, "no_call"))
+        assert env.log[-1]["reason"] == "max_steps"
+    else:
+        if boundary == "read":
+            reply = act(env, "read_recorded", tool="history", sensor_group="tier1", fields=[FIELD],
+                        start=-5, end=0, offset=0, limit=5)
+            receive("read", "history", {"observations": []}, reply, sensor_group="tier1", cycles=5)
+            assert not board.open_orders()
+        receive("finish", "finish", {}, act(env, "finish", summary="control"))
+    assert all(o["status"] == "closed" and o["closed_t"] == 0 for o in board.orders.values())
+    assert "wo/wo-1 on the pump closed" in board._render_timeline()
+    assert not board.closed_orders  # no invented notifications or ranking refresh

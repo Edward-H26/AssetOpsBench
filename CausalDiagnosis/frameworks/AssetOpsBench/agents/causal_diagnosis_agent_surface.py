@@ -18,6 +18,7 @@ from CausalDiagnosis.environment.Causal_Diagnosis_Environment.tool_contract impo
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import aob_tool_contract
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.metering_receipts import ended, split_receipt
 from CausalDiagnosis.mcp_servers.utils.response_levels import RAW
+from CausalDiagnosis.utils.public_rules.visits import keeps_run
 
 IOT_SERVER, FMSR_SERVER, WO_SERVER, TASK_SERVER = "iot", "fmsr", "wo", "task"  # the servers of the AssetOpsBench rows, as the drivers register them
 AOB_SERVERS = (IOT_SERVER, FMSR_SERVER, WO_SERVER, TASK_SERVER)
@@ -26,9 +27,10 @@ RECORD_FIELDS = ("asset_id", "timestamp")  # the fields of a telemetry row that 
 # the clock of a row is learned from its answers, so the tool text states the row with a clock and the row without one from the first
 # request on, and the status of the board says which holds: the system prompt is then the same in every request of an episode
 WITHOUT_WAIT = (" Where a clock runs, time passes with your thinking, since this row serves no wait: a history window past the present plays "
-                "the cycles it reaches where reads take time, and a work order closes after its lead time and downtime; where none runs, a "
-                "work order closes as it is created.")
-CLOCK_STATED = " The status of the board says whether a clock runs."
+                "the cycles it reaches where reads take time, and a work order closes after its lead time and downtime.")
+CLOCK_STATED = (" The status of the board says whether a clock runs. With no clock, orders close as stated in the task: "
+                "either on creation or together at the end of a visit. A visit settles before the next non-order call "
+                "or at episode end. An idle turn does not settle it.")
 
 
 class AobSurface(Surface):
@@ -103,7 +105,7 @@ class AobSurface(Surface):
     @property
     def prompt_tools(self):
         clock = (" Where a clock runs, a wait calls wait_for_notification" + (" and the time is read with get_current_time" if self.serves(TIME_TOOL) else "")
-                 + " of the task server; where none runs, no wait is possible and a work order closes as it is created."
+                 + " of the task server."
                  if self.serves(WAIT_TOOL) else WITHOUT_WAIT) + CLOCK_STATED
         return ("\nOn this row the controller calls AssetOpsBench's servers for the tools: read_sensors calls history of the iot server over the "
                 f"newest recorded cycles the group has not paid for, with the group's sensors{self.summary_fields()}; create_work_order calls "
@@ -270,7 +272,18 @@ class AobSurface(Surface):
             data["unrecorded"] = {group: sorted(cycles) for group, cycles in self.unrecorded.items()}
         if data.get("steps_left") == 0:  # the surface's own count of the steps on the base row, which appends no receipt
             data["episode_over"] = True
+        # Static receipts omit the open list. Mirror the published visit boundary
+        # only for calls that reached the engine, never for a transport error.
+        if reply is not None and self._static_visit(board):
+            if data.get("episode_over") or (kind != "order" and not keeps_run(kind)):
+                data["static_visit_settled"] = True
         return data
+
+    def _static_visit(self, board):
+        # Same public predicate as layer_4_repair_rules.repair_card_on.
+        profile = getattr(board, "profile", None) or {}
+        return not self.clock and bool((profile.get("processes") or {}).get("dependencies")
+                                       or (profile.get("prices") or {}).get("visit", 0) > 0)
 
     def _read_profile(self, reply, board, data):
         asset = reply.get("asset") or {}
@@ -334,15 +347,14 @@ class AobSurface(Surface):
         return {"sensor_group": sensor_group, "served": served, "stopped": 0}
 
     def _read_order(self, reply, board, data, component, prediction_id, evidence):
-        """The order as the rig's envelope describes one: its row of the open orders that the receipt lists on the rows with a
-        clock, and else created now, open until its notification where a clock runs, and closed inside its call where none runs,
-        the board then estimating the close of an open order as the environment schedules its visit (board.visit_closes)."""
+        """Prefer the public receipt. Static visits stay open until settlement."""
         row = next((o for o in data.get("open_work_orders") or [] if isinstance(o, dict) and o.get("id") == reply.get("wonum")), None)
         if row is not None:
             return {"work_order": {**row, "source": "agent", "closed_t": None}}
         created = data.get("time", board.time)
+        pending = self.clock or (self._static_visit(board) and data.get("steps_left") != 0)
         return {"work_order": {"id": reply.get("wonum"), "component": component, "created_t": created, "expected_close_t": None if self.clock else created,
-                               "status": "open" if self.clock else "closed", "source": "agent", "closed_t": None if self.clock else created}}
+                               "status": "open" if pending else "closed", "source": "agent", "closed_t": None if pending else created}}
 
     def _read_wait(self, reply, board, data, timeout):
         if "time" in reply:

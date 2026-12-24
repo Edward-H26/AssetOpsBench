@@ -458,6 +458,9 @@ class Board:
 
     # ----- updates from tool answers -----
     def update_status(self, envelope):
+        if envelope.get("static_visit_settled"):
+            for order in self.open_orders():
+                order.update(status="closed", closed_t=self.time)
         for key in ("time", "budget_left", "steps_left", "open_work_orders", "episode_over", "recorded_from", "recorded_until", "unrecorded"):
             if key in envelope:
                 self.status[key] = copy.deepcopy(envelope[key])
@@ -1187,7 +1190,8 @@ class Board:
             return []
         if not self.clock_runs:
             if self.open_orders():
-                return []
+                return ["No clock runs. This visit is open. The next non-order call, including finish, "
+                        "settles it. No post-repair reading is available."]
             return ["No clock runs. The historical readings precede the closed orders. "
                     "No post-repair reading is available or required to finish."]
         if self.open_orders():

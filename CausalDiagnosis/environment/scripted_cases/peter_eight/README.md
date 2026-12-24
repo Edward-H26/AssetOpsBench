@@ -23,3 +23,9 @@ The second command also needs fitted diagnostic models and the label tables. It 
 | S8 | 0 | off | Healthy. A pump order closes inline and counts as unnecessary. |
 
 The idle tests toggle the diagnostic-server flag on the same engine. They check the public step receipts only. The dynamic tests check physical outcomes independently from diagnosis quality. No rule, prompt, clock or score is overridden by these presets beyond the original archived settings.
+
+## Static order feedback
+
+The AOB adapter previously treated every order without a clock as closed immediately. On S1 and S2 the public profile enables visits. The board now keeps consecutive orders open across idle turns and records closure on a non-order environment call or episode end. S7 and S8 still close inline. The environment, WO reply, duplicate guard, ranking freshness and verifier are unchanged. Both diagnostic settings share the correction to the tool description.
+
+The board tests use scripted AOB response shapes and compare them with the recorded engine at each boundary (finish, a real history call, or the step cap). They exercise both diagnostic flags and check that finish is legal while a static visit remains open. They do not measure whether a model chooses to finish.
