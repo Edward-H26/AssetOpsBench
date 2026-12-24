@@ -662,6 +662,10 @@ def test_a_planner_that_never_leaves_the_failed_standing_read_out_ends_at_the_st
     for ep_dir in episodes:
         _assert_the_board_fails_the_ceiling(ep_dir)
         plans = read_json(ep_dir / "plans.json")
+        # A cached read can still stop the plan. Each idle turn consumes a
+        # step, and the final receipt must reach the board even without a write.
+        assert _no_calls(ep_dir)
+        assert plans["board"]["status"]["steps_left"] == 0, ep_dir.name
         tools = [t["tool"] for t in read_json(ep_dir / "trajectory.json")]
         assert plans["end_reason"] != "finish" and "submit_diagnosis" not in tools and "generate_work_order" not in tools, ep_dir.name
 
