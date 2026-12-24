@@ -1,0 +1,34 @@
+{
+  "name": "local_eight_scn2",
+  "description": "Development scenario 2; adapted to native switches of new main. Prior custom environment_mode implementation is not loaded.",
+  "layers": [
+    "priced",
+    "advanced_real_time",
+    "repair_rules",
+    "deterioration"
+  ],
+  "switches": {
+    "deterioration": "none",
+    "time_tools": "off",
+    "failure": "off",
+    "clock_mode": "declared",
+    "read_per_cycle": "off",
+    "lead_time": "off",
+    "repair_downtime": "off",
+    "downtime_rate": "off",
+    "emergency": "off",
+    "collateral": "off"
+  },
+  "guidance_level": 2,
+  "verifier_scope": "writes",
+  "diagnostics_server": true,
+  "fault_rule": {
+    "min_faulty": 1,
+    "max_faulty": 4
+  },
+  "anchors": {
+    "date0": "2022-07-01"
+  },
+  "start": null,
+  "question": null
+}

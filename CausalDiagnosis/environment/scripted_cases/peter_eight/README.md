@@ -1,0 +1,25 @@
+# Eight hydraulic development scenarios
+
+These are the archived local development presets, not a new evaluation split. The controls use the recorded AOB engine and scripted actions. They inspect hidden events only for assertions. They do not benchmark a model or run an MCP transport.
+
+From the repository root in the project Linux environment, with the pinned hyd_1 files and scenarios installed, run
+
+```sh
+python -m pytest -q CausalDiagnosis/environment/scripted_cases/peter_eight
+python -m CausalDiagnosis.environment.scripted_cases.peter_eight.check_s7
+```
+
+The second command also needs fitted diagnostic models and the label tables. It reports a candidate separately without writing an alternative into the original preset.
+
+| ID | Seed | Clock | Control |
+|---|---:|---|---|
+| S1 | 0 | off | Anchor 2007. Pump repair settles at the end of the visit. Idle steps consume steps but leave the visit open. |
+| S2 | 0 | off | Anchor 2004. Pump alone leaves the cooler faulty. Both orders can share one visit. |
+| S3 | 0 | on | Accumulator drops at cycle 1. Fixing the valve alone leaves an unmet pump prerequisite. |
+| S4 | 0 | on | Valve and pump fail at cycle 9 if ignored. Standard orders at 3 beat the deadline, at 4 a failure occurs. |
+| S5 | 1 | on | Cooler drops at 3. Ignoring the pump hits the deadline. Early repair plus a later cooler order can recover the rig. |
+| S6 | 1 | on | No deadline. A cooler close at 13 precedes another drop at 13. |
+| S7 | 0 | off | Archived start [100,100,1,130] was greedy-inseparable but E18-separable in the prior run. Test the gate with explicit label fixtures. |
+| S8 | 0 | off | Healthy. A pump order closes inline and counts as unnecessary. |
+
+The idle tests toggle the diagnostic-server flag on the same engine. They check the public step receipts only. The dynamic tests check physical outcomes independently from diagnosis quality. No rule, prompt, clock or score is overridden by these presets beyond the original archived settings.
