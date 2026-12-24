@@ -37,14 +37,15 @@ LADDER_AGENTS = [PE_MCP, AAT_MCP, CausalDiagnosis_MCP_LABEL]
 BASE_POINTER = "the rows with the CausalDiagnosis MCP of the main table above"
 # the supporting ablations in the order of the leaderboard: the scoring method, the parts of the environment and of the
 # MCP, the small switches of layers 2, 3 and 5 under the ids of their layers, and the switches of the CausalDiagnosis agent
-PAPER_IDS = ["Sc3", "En4", "En5", "En6", "En7", "En9", "L1", "L2", "L3", "L5", *[f"Ag{i}" for i in (1, 2, 3, 7, 9, 10)]]
+PAPER_IDS = ["Sc3", "En4", "En5", "En6", "En7", "En9", "L1", "L2", "L3", "L4r", "L5", *[f"Ag{i}" for i in (1, 2, 3, 7, 9, 10)]]
 ARM_PRESETS = {"deterioration_thinking_off": ("L2", "the thinking time off"),
                "deterioration_thinking_price_double": ("L2", "the thinking time at twice its price"),
                "deterioration_thinking_price_half": ("L2", "the thinking time at half its price"),
                "deterioration_durations_off": ("L3", "the declared action durations off"),
                "deterioration_mode_none": ("L5", "the deterioration off"), "scheduled": ("L5", "the fixed schedule of level drops against the random hazard rates"),
                "deterioration_failure_off": ("L5", "the failure rule off"),
-               "deterioration_misdiagnosis_budget": ("L1", "the misdiagnosis price at the budget")}
+               "deterioration_misdiagnosis_budget": ("L1", "the misdiagnosis price at the budget"),
+               "deterioration_revise_after_repair": ("L4r", "the revision after repair on")}
 UNREPORTED_REASON = "which no table of the page reads since no row and no supporting ablation plays this preset"
 
 
@@ -82,8 +83,9 @@ LEN1_PLACE = design.ABLATION_PLACES["Ag3"][0]
 def _runs(root):
     """The six rows of the main table and what the page reads around them: Plan-Execute without the MCP has no run,
     Plan-Execute with it one run before the cutoff and one after, Agent-As-Tool without the MCP misses one judge verdict,
-    then the oracle, plan length one of Ag3 on its place, a run of Agent-As-Tool with the MCP on the timed preset, which no line
-    reads, and a run with the candidate troubleshooting plans off that has no run.json yet."""
+    then the oracle, the random policy, which passes the first start alone and is the floor of the comparisons of H1 on the same
+    starts, plan length one of Ag3 on its place, a run of Agent-As-Tool with the MCP on the timed preset, which no line reads, and a
+    run with the candidate troubleshooting plans off that has no run.json yet."""
     _run(root, "pe_mcp_old", [_main_row(s, agent="plan_execute_m", **{"pass": True}) for s in range(4)], {**DEVELOPMENT, "started": "2026-11-02T11:00:00"})
     _run(root, "pe_mcp", [_main_row(s, agent="plan_execute_m", **{"pass": s == 0}) for s in range(4)], DEVELOPMENT)
     _run(root, "aat_bare", [_main_row(s, agent="agent_as_tool_m", diagnostics_server=False, judge_pass="" if s == 3 else False) for s in range(4)], DEVELOPMENT)
@@ -91,6 +93,7 @@ def _runs(root):
     _run(root, "causal_bare", [_main_row(s, agent="causal_m", diagnostics_server=False, **{"pass": s < 3}) for s in range(4)], DEVELOPMENT)
     _run(root, "causal_mcp", [_main_row(s, agent="causal_m") for s in range(4)], DEVELOPMENT)
     _run(root, "oracle", [_main_row(s, agent="oracle", model="") for s in range(4)], REFERENCE)
+    _run(root, "random_policy", [_main_row(s, agent="random", model="", **{"pass": s == 0}) for s in range(4)], REFERENCE)
     _run(root, "len1", [_on(LEN1_PLACE, s, agent="causal_len1_m") for s in range(4)], {**DEVELOPMENT, "config_name": LEN1_PLACE})
     _run(root, "aat_timed", [_on("timed", s, agent="agent_as_tool_m") for s in range(4)], {**DEVELOPMENT, "config_name": "timed"})
     _running(root, design.AGENTS_PRESET, "causal_nobranch_m")
@@ -164,6 +167,7 @@ def test_the_main_table_holds_the_six_rows_of_design_on_layer_0_with_the_causal_
     folders = [f"{prefix}_{'mcp' if mcp else 'bare'}" for prefix, mcp, _ in design.AGENT_ROWS]
     for folder, (prefix, mcp, _) in zip(folders, design.AGENT_ROWS):
         _run(runs, folder, [_main_row(s, agent=f"{prefix}_m", diagnostics_server=mcp) for s in range(4)], DEVELOPMENT)
+    _run(runs, "random_policy", [_main_row(s, agent="random", model="", **{"pass": False}) for s in range(4)], REFERENCE)  # the floor of H1
     main, _, _ = _sections(_page(tmp_path, runs))
     rows = _rows(main)
     assert [row[0] for row in rows] == LABELS and {row[2] for row in rows} == {"base"}
@@ -296,7 +300,10 @@ def test_the_presets_follow_the_design_and_the_small_switches_are_presets_of_the
     assert set(design.UNREPORTED) == {"static", "timed", "static_zero_durations"}
     assert [ablation for ablation, _, _ in leaderboard.ABLATIONS] == PAPER_IDS
     assert set(design.ABLATION_PLACES) == set(PAPER_IDS)
-    assert all(design.ABLATION_PLACES[ablation] == (design.TRAINING_PRESET, design.FRAMEWORK_ROWS) for ablation, _ in design.ARM_PRESETS.values())
+    assert all(design.ABLATION_PLACES[ablation] == (design.TRAINING_PRESET, design.FRAMEWORK_ROWS) for ablation, _ in design.ARM_PRESETS.values()
+               if ablation != "L4r")
+    # the two rows of the CausalDiagnosis agent play the revision after repair
+    assert design.ABLATION_PLACES["L4r"] == (design.TRAINING_PRESET, (design.CausalDiagnosis_ROW, design.CausalDiagnosis_MCP_ROW))
     # every preset that a line of the page names is a preset of the configs folder, and a run of any other preset stops the script
     presets = {path.stem for path in preset_files(CONFIGS).values()}
     named = set(design.LADDER) | set(design.ARM_PRESETS) | set(design.OWN_TABLES) | set(design.UNREPORTED) | set(design.TOKEN_PRESETS)
@@ -306,6 +313,19 @@ def test_the_presets_follow_the_design_and_the_small_switches_are_presets_of_the
             leaderboard.classify(_as_run(_on(preset, 0, agent="causal_m")))
     assert leaderboard.level("base", "clock_mode") == "declared" and leaderboard.level("real_time", "clock_mode") == "generation_time"
     assert leaderboard.level("deterioration_thinking_off", "clock_mode") == "declared"
+
+
+def test_a_run_of_the_arm_of_the_revision_after_repair_sits_on_its_line_for_a_row_with_the_mcp(tmp_path):
+    """The two rows of the CausalDiagnosis agent play the arm L4r (design.ABLATION_PLACES), so a run of its preset by the CausalDiagnosis agent with the MCP, a
+    row that no arm of layers 2, 3 and 5 gives, is the arm of L4r on the ablation table, named by the arm alone."""
+    runs = _runs(tmp_path / "runs")
+    preset = "deterioration_revise_after_repair"
+    _run(runs, "causal_mcp_revision", [_on(preset, s, agent="causal_m", diagnostics_server=True) for s in range(4)],
+         {**DEVELOPMENT, "config_name": preset})
+    _, _, ablations = _sections(_page(tmp_path, runs))
+    line = next((line for line in _lines(ablations, "L4r") if line[4] == CausalDiagnosis_MCP_LABEL), None)
+    assert line is not None and line[2:7] == ["the revision after repair of layer 4", "the revision after repair on", CausalDiagnosis_MCP_LABEL, "m", preset]
+    assert line[13] == "`causal_mcp_revision`"
 
 
 def test_a_run_of_an_arm_preset_is_the_arm_of_its_small_switch_and_the_presets_no_arm_plays_are_left_out(tmp_path):
@@ -508,10 +528,9 @@ def test_a_run_of_the_mcp_follower_is_a_reference_that_the_page_leaves_out(tmp_p
 def test_a_run_of_the_random_policy_is_a_reference_that_the_page_leaves_out(tmp_path):
     """The random policy is a reference policy of design.REFERENCE_POLICIES and needs no model. The page shows the oracle and the
     declaring policy under the main table and no other reference, so a run of the random policy, or of the oracle on a row of
-    the ladder after layer 0, sits on no line and INDEX.json gives the reason."""
+    the ladder after layer 0, sits on no line and INDEX.json gives the reason. The run of the random policy is the one of _runs."""
     assert "random" in [label for label, _ in design.REFERENCE_POLICIES] and "random" in leaderboard.REFERENCES
     runs = _runs(tmp_path / "runs")
-    _run(runs, "random_policy", [_main_row(s, agent="random", model="", **{"pass": s == 0}) for s in range(4)], REFERENCE)
     _run(runs, "oracle_deterioration", [_on(design.TRAINING_PRESET, s, agent="oracle", model="") for s in range(4)],
          {**REFERENCE, "config_name": design.TRAINING_PRESET})
     text = _page(tmp_path, runs)
@@ -546,8 +565,8 @@ def test_a_pass_rate_prints_the_digits_of_the_share_and_not_those_of_a_rounded_c
 def test_the_pass_rate_carries_the_interval_clustered_by_start_and_not_one_that_takes_episodes_for_independent(tmp_path):
     """The episodes of one start share its recorded block, so the interval of the pass rate comes from a bootstrap that
     resamples whole blocks (stats.cluster_proportion), here with the 50 resamples that _page gives tables_from_runs/ and its seed 0.
-    The episodes of one block move together, so a run on a single block has an interval of width zero, where an interval that
-    takes the episodes for independent, as Wilson's does, is wide."""
+    The episodes of one block move together, so a run on a single block, one cluster below the structural minimum of two, prints
+    its pass rate with no interval, where an interval that takes the episodes for independent, as Wilson's does, is wide."""
     blocks = [json.dumps(levels) for levels in ([3, 100, 0, 130], [20, 100, 0, 130], [100, 90, 0, 130], [100, 100, 1, 130])]
     passes = [True, True, True, False, False, False, True, False]  # two episodes per block, a share of one half
     runs = tmp_path / "runs"
@@ -559,22 +578,26 @@ def test_the_pass_rate_carries_the_interval_clustered_by_start_and_not_one_that_
     low, high = (f"{round(share[end], 6):.3f}" for end in ("low", "high"))
     assert share["low"] < share["proportion"] < share["high"]
     assert _lines(main, PE_MCP)[0][5] == f"0.500 [{low}, {high}]"
-    assert _lines(main, AAT_MCP)[0][5] == "0.250 [0.250, 0.250]"
+    assert _lines(main, AAT_MCP)[0][5] == "0.250 [none, none]"
 
 
 def test_the_cutoff_and_the_latest_start_choose_within_one_line_and_never_across_the_two_tables(tmp_path):
     """The main row of an agent with the MCP and its lines of the environment table carry one agent label, and the page takes
     the latest start among the counted runs of a line. A later run on a row of the ladder takes no main row and is no candidate
     of it, a run on a row of the ladder fills no main row whose run on layer 0 started before the cutoff, a run on layer 0
-    fills no line of the ladder, and of two counted runs of one line the later start counts and the earlier is its candidate."""
+    fills no line of the ladder, and of two counted runs of one line the later start counts and the earlier is its candidate.
+    The random policy plays the four starts of layer 0, the partners that the floor of the comparison of the priced layer against
+    layer 0 pairs, and the page leaves it out."""
     before, after, later = "2026-11-02T11:00:00", "2026-11-02T13:00:00", "2026-11-02T15:00:00"  # around the cutoff of plan_execute in CUTOFF
     priced_line = f"+ priced reads and writes, {PE_MCP}"
+    random = {"run": "random_policy", "reason": "a reference policy that the page leaves out"}
 
     def page(name, on_base, on_priced, again=None):
         root = tmp_path / name
         _run(root / "runs", "base_run", [_main_row(s, agent="plan_execute_m") for s in range(4)], {**DEVELOPMENT, "started": on_base})
         _run(root / "runs", "priced_run", [_on("priced", s, agent="plan_execute_m", **{"pass": s < 2}) for s in range(4)],
              {**DEVELOPMENT, "config_name": "priced", "started": on_priced})
+        _run(root / "runs", "random_policy", [_main_row(s, agent="random", model="", **{"pass": False}) for s in range(4)], REFERENCE)
         if again:
             _run(root / "runs", "base_again", [_main_row(s, agent="plan_execute_m", **{"pass": s < 3}) for s in range(4)],
                  {**DEVELOPMENT, "started": again})
@@ -585,17 +608,17 @@ def test_the_cutoff_and_the_latest_start_choose_within_one_line_and_never_across
 
     main, priced, candidates, left_out = page("priced_later", after, later)
     assert main[9] == "`base_run`" and main[5].startswith("1.000 [") and priced[10] == "`priced_run`" and priced[6].startswith("0.500 [")
-    assert candidates == {PE_MCP: [], priced_line: []} and left_out == []
+    assert candidates == {PE_MCP: [], priced_line: []} and left_out == [random]
     main, priced, candidates, left_out = page("base_too_early", before, after)
     assert main[4] == "not run" and priced[10] == "`priced_run`"
-    assert left_out == [{"run": "base_run", "reason": f"started {before}, before the cutoff 2026-11-02T12:00:00 of plan_execute"}]
+    assert left_out == [{"run": "base_run", "reason": f"started {before}, before the cutoff 2026-11-02T12:00:00 of plan_execute"}, random]
     main, priced, candidates, left_out = page("priced_too_early", after, before)
     assert main[9] == "`base_run`" and priced[5] == "not run"
-    assert left_out == [{"run": "priced_run", "reason": f"started {before}, before the cutoff 2026-11-02T12:00:00 of plan_execute"}]
+    assert left_out == [{"run": "priced_run", "reason": f"started {before}, before the cutoff 2026-11-02T12:00:00 of plan_execute"}, random]
     main, priced, candidates, left_out = page("base_again", after, after, later)
     assert main[9] == "`base_again`" and main[5].startswith("0.750 [") and priced[10] == "`priced_run`"
     assert candidates == {PE_MCP: ["base_run"], priced_line: []}
-    assert left_out == [{"run": "base_run", "reason": "an earlier start of the same line, base_again counts"}]
+    assert left_out == [{"run": "base_run", "reason": "an earlier start of the same line, base_again counts"}, random]
 
 
 ROW_AGENTS = {prefix for prefix, _, _ in design.AGENT_ROWS}

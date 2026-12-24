@@ -9,6 +9,7 @@ from CausalDiagnosis.datasets.hyd_1.hyd_1_tables import COMPONENTS, HEALTHY, bui
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import HydraulicRigEnv
 
 HAS_DATA = Path(default_facts_path()).exists()
+WAIT_REFUSAL = "timeout must be a positive integer"  # the refusal of a wait whose timeout writes no integer at or above 1
 
 
 @pytest.fixture(scope="session")
@@ -56,8 +57,9 @@ def read(env, group="tier1", cycles=1):
 
 
 def wait(env, timeout=None):
-    """One call of wait_for_notification, which ends at the first notification or after timeout cycles."""
-    return env.step({"type": "wait_for_notification", "timeout": timeout})
+    """One call of wait_for_notification, which ends at the first notification or after timeout cycles, by default every cycle up
+    to the horizon of the configuration, since every wait states its timeout."""
+    return env.step({"type": "wait_for_notification", "timeout": env.config.horizon - env.time if timeout is None else timeout})
 
 
 def advance(env, cycles):
@@ -97,3 +99,20 @@ def keys_of(obj, skip=("action", "parameters", "processes")):
 
 def events(log, name):
     return [e for e in log if e["event"] == name]
+
+
+def assert_episode_budget(log: list[dict], budget: int) -> None:
+    """Reconcile one episode from its events. Only action prices draw on the budget."""
+    end = log[-1]
+    assert end["event"] == "end"
+    prices = penalties = 0
+    for event in log[:-1]:
+        if event.get("step") is None:
+            penalties += event.get("cost", 0)
+        else:
+            prices += event["cost"]
+            assert 0 <= prices <= budget, (event["step"], prices, budget)
+    downtime = sum(cycle["charge"] for cycle in end["downtime_by_cycle"])
+    assert end["downtime_total"] == downtime
+    assert end["ledger"] == {"penalties": penalties, "downtime": downtime}
+    assert end["cost"] == prices + penalties + downtime

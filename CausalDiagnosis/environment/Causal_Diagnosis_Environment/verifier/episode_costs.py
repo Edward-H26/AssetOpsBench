@@ -28,7 +28,9 @@ def misdiagnosis_charge(log, diagnosis):
     configuration of the reset entry when the diagnosis misses the truth at its write in the level of any component, and
     0 when it does not, when there is no diagnosis or when the rules price no misdiagnosis. The engine calls it at the
     write on its own log, and the verdict reads the charge that the log then holds, so the charge and
-    diagnosis_all_correct apply one predicate to one truth."""
+    diagnosis_all_correct apply one predicate to one truth. The charge reads the first write alone: the one revision that the
+    switch revise_after_repair accepts after a close is charged nothing, so the charge and first_write_all_correct of the
+    verdict apply one predicate to one truth there."""
     price = (episode_log._reset_config(log).get("prices") or {}).get("misdiagnosis") or 0
     if price <= 0 or diagnosis is None:
         return 0

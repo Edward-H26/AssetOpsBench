@@ -11,9 +11,10 @@ and no anchor is set (data_span_sentences), the time sentence on the clock rows,
 and, from the repair rules row on, the rig's sentences of the repair rules the episode switches on, with the manual and
 the fix history named by the tools that carry them here. Level 2 adds the tools of every server on
 the row with their prices and durations, the rig's misdiagnosis sentence in the submit_diagnosis entry where the price
-table declares that price, the emergency clause with the scoring of a hold in force at the end where the
+table declares that price, the rig's rule of the revision after repair after it while that switch holds, the emergency clause with the scoring of a hold in force at the end where the
 emergency mode is on, the receipt line from the priced row on, with the rule that an alarm is raised once per channel
-where the receipt lists the notifications, and the limits. Level 3 adds a
+where the receipt lists the notifications, the open work orders that it lists on the rows with a clock, the sentences there
+on a pending order and on the wait, and the limits. Level 3 adds a
 procedure. No level states the fault rule of the starts. A sensor group that holds the fields of a smaller one is named by that
 group and its other fields, so the question lists no field twice. The wording is part of the environment, so BRIEFING_VERSION
 changes with it.
@@ -25,10 +26,12 @@ from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.cycle_timestamps impo
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.briefing import (DECLARATION_RULE, DECLARE_STEP, DIAGNOSTICS_SERVER_SENTENCE, HOLD_SCORING, _finish_line, _limits_paragraph, _lookup_line, _notified_events,
                                             _repair_sentences, alarm_once_sentence, asset_text, deterioration_sentences, level_line,
                                             misdiagnosis_sentence, n_cycles, opening_sentence, question_sentence, readings_sentence,
-                                            repair_cards, repair_sentences, repair_step, scoring_sentence, time_sentence, time_values)
+                                            repair_cards, repair_sentences, repair_step, revision_sentences, scoring_sentence,
+                                            time_sentence, time_values)
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.briefing import listed as _listed
+from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.work_order_progress import DOCUMENT_STATUS
 
-BRIEFING_VERSION = "aob-v1.22"
+BRIEFING_VERSION = "aob-v1.23"
 EVIDENCE_FORMS = ("obs/<timestamp>/<field> for a value of a telemetry row, with the timestamp and the field as the row shows them",
                   "wo/<wonum> for a work order", "fmea/<source>/<code> for a failure mode")
 ALARM_FORM = "alarm/<cycle>/<channel> for the alarm of a notification"
@@ -64,8 +67,8 @@ def span_loop(config, loop):
 
 def _serves(config, tool):
     """Whether the task server of the configuration lists the tool, which on a row without the CausalDiagnosis MCP it does not for the
-    time tools, the manual and the change summary, and on a row with it not for a tool that the declaration of the agent kind of the
-    run withholds (tools_for); the three answer tools are served at both levels."""
+    manual and the change summary, and on a row with it not for a tool that the declaration of the agent kind of the run withholds
+    (tools_for); the three answer tools, and the two time tools where the layers list them, are served at both levels."""
     return tool in layer_contract.tools_for(TASK_SERVER, config)
 
 
@@ -116,7 +119,7 @@ def _time_sentence(config, noun):
     """The clock of the episode, with the two time tools where the configuration lists them."""
     waits = "get_current_time" in layer_contract.tools_for(TASK_SERVER, config)
     if config.has_clock():
-        return time_sentence(noun) if waits else "Every answer lists the notifications of the public events since the previous call."
+        return time_sentence(noun) if waits else "Every answer lists the notifications of the public events since the previous step."
     closes = ("the work orders created one after another close together before the next call that creates none"
               if config.repair_card_on() else "a work order closes as soon as it is created")
     if waits:
@@ -233,12 +236,13 @@ def _wo_lines(profile, config, table):
     price = (f"part price plus the repair charge of {prices['repair_charge']}" + (f", plus a visit charge of {order['visit']} for the "
              "order that opens a visit" if order["visit"] > 0 else "") if priced else "free")
     parts = f" Parts: {', '.join(f'{c} {p}' for c, p in prices['parts'].items())}." if priced else ""
+    refusal = " A refusal leaves the open order as it is." if config.has_clock() else ""
     return (f"- wo, with site_id {site}: {_listed(reads)} (read, 0, free) read the work orders of this episode and the failure code "
             f"catalog. generate_work_order(description, asset_num, site_id, priority, work_type, reported_by, location, notes, wonum, "
             f"aob_source) (write, 0, {price}) asks a technician to restore the component of a child asset to its healthy level, with "
             "work_type CM and an empty wonum, since the environment numbers the orders wo-1 and up, and aob_source an object with the "
             f"prediction_id and the evidence_ids behind the order.{_emergency_clause(config)}{parts} {_order_close(profile, config)} A work order is refused "
-            "before a diagnosis or a declaration, and while an order on the same component is open. An order on a healthy component is "
+            f"before a diagnosis or a declaration, and while an order on the same component is open.{refusal} An order on a healthy component is "
             "executed and counted as unnecessary.")
 
 
@@ -259,11 +263,19 @@ def _order_close(profile, config):
                 if config.repair_card_on() else "It closes as soon as it is created.")
     durations = profile["durations"]
     if not any(durations["lead_time"].values()) and not any(durations["repair_downtime"].values()):
-        return f"It closes at the next cycle the {noun} plays."
+        return f"It closes at the next cycle the {noun} plays. {_pending_sentences(noun)}"
     lead = ", ".join(f"{c} {durations['lead_time'][c]}" for c in profile["components"])
     down = ", ".join(f"{c} {durations['repair_downtime'][c]}" for c in profile["components"])
     return (f"The technician arrives after the lead time and repairs while the {noun} stands still, then the order closes. Lead times: "
-            f"{lead}. Repair downtimes: {down}.")
+            f"{lead}. Repair downtimes: {down}. {_pending_sentences(noun)}")
+
+
+def _pending_sentences(noun):
+    """The progress of an order on a row with a clock: pending is not failed, the expected close in the reply and in every later
+    receipt, and a close that does not by itself show a recovery."""
+    return ("An accepted order is pending until it closes, and pending is not failed. The reply of the order and the JSON line of "
+            "every later answer state the cycle at which it is expected to close. The close of an order ends its repair and does not "
+            f"by itself show that the {noun} recovered, which the readings after the close show.")
 
 
 def _task_lines(profile, config):
@@ -276,8 +288,10 @@ def _task_lines(profile, config):
         lines.append(f"  get_current_time() (read, 0, free) returns the cycle, its datetime in the form of the row timestamps, the horizon"
                      f"{budget}, {time_values(config)} without moving the clock. wait_for_notification(timeout) (read, "
                      "the cycles waited, "
-                     f"free) lets the {noun} run until the next notification or for timeout cycles, the cycles left before the horizon when it "
-                     "is empty, and returns what ended the wait.")
+                     f"free) lets the {noun} run until the next notification or for timeout cycles, a positive integer, and "
+                     "returns what ended the wait." + (f" A wait hands the time to the {noun} and is never required: other calls stay "
+                                                       "allowed while an order is open, and a wait that ends by its timeout means only "
+                                                       "that nothing notified in those cycles." if config.has_clock() else ""))
     if "lookup_fix" in listed:
         lines.append(f"  {_lookup_line(profile['prices'], config)}")
     if "summarize_changes_since" in listed:
@@ -286,7 +300,7 @@ def _task_lines(profile, config):
                      "with the first such cycle, and the work orders closed since then.")
     diagnosis = " ".join(part for part in (f"submit_diagnosis({components}, evidence_ids) (write, 0, free) records one condition level "
                                            "per component, accepted once and never after a declaration.",
-                                           misdiagnosis_sentence(profile["prices"])) if part)
+                                           misdiagnosis_sentence(profile["prices"]), *revision_sentences(config)) if part)
     lines.append(f"  {diagnosis} declare_insufficient_evidence(sensor_group, cycles, evidence_ids) (write, 0, free) records that the "
                  "evidence cannot separate the remaining candidates and names the reading that would, accepted once and never after a "
                  f"diagnosis, and work orders stay allowed afterward. {DECLARATION_RULE} {_finish_line(config, noun)}")
@@ -311,8 +325,12 @@ def _receipt_sentence(config, row):
     if row == "priced":
         return "\nEvery answer ends with one JSON line with the price of the call, the budget left and the steps left."
     wait = ", then the timeout of a wait that reached it and the end" if _serves(config, "wait_for_notification") else ", then the end"
+    (open_word, open_status), (repair_word, repair_status) = DOCUMENT_STATUS.items()
     return ("\nEvery answer ends with one JSON line with the price of the call, the budget left, the steps left, the cycle and the "
-            f"notifications since the previous call of {_notified_events(config)}{wait} of the episode. {ALARM_ONCE}")
+            f"notifications since the previous step of {_notified_events(config)}{wait} of the episode. {ALARM_ONCE} The line also lists "
+            "the open work orders, each with its id, its component, the cycle it was created, the cycle it is expected to close and its "
+            f"status, {open_word} before the technician arrives and {repair_word} during the repair, which the wo server shows as "
+            f"{open_status} and {repair_status}.")
 
 
 def _level3(profile, config):

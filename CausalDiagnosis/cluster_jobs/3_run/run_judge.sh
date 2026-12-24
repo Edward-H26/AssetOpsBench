@@ -136,7 +136,7 @@ main() {
   judge_facts || exit 2
   if [ "${JUDGE_RECORD_ONLY:-}" = 1 ]; then
     echo "JUDGE_RECORD_ONLY the judge endpoint record of this tree is kept in $PLATFORM, and nothing is judged"
-    echo "CD_JUDGE_DONE"
+    echo "CAUSALDIAGNOSIS_JUDGE_DONE"
     exit 0
   fi
   export HYD_JUDGE_ENDPOINT_FILE=$ENDPOINT_FILE
@@ -158,7 +158,7 @@ main() {
     judge_thinking || { echo "the judge answers with thinking under the request of the judge, so the job judges no episode" >&2; exit 2; }
     judge_folders || status=1
   fi
-  echo "CD_JUDGE_DONE"
+  echo "CAUSALDIAGNOSIS_JUDGE_DONE"
   exit "$status"
 }
 

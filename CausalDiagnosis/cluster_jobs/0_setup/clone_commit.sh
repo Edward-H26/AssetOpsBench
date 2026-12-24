@@ -26,7 +26,7 @@ main() {
   [ -f "$HERE/env.sh" ] || { echo "no env.sh in $HERE: copy env.example.sh to env.sh and set ROOT" >&2; exit 2; }
   HPC_DIR=$HERE
   source "$HERE/env.sh"
-  [ -n "${CD_FUNCTIONS:-}" ] || { echo "env.sh in $HERE predates functions.sh: copy env.example.sh to env.sh once more and set your values in it" >&2; exit 2; }
+  [ -n "${CAUSALDIAGNOSIS_FUNCTIONS:-}" ] || { echo "env.sh in $HERE predates functions.sh: copy env.example.sh to env.sh once more and set your values in it" >&2; exit 2; }
   clone_commit "$@"
   exit $?
 }

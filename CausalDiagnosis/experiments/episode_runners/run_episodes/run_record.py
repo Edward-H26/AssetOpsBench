@@ -24,7 +24,7 @@ from CausalDiagnosis.experiments.table_definitions.training_variants import TRAI
 from CausalDiagnosis.experiments.episode_runners.audit_reports import run_summary
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.briefing import BRIEFING_VERSION
 from CausalDiagnosis.utils import frameworks
-from CausalDiagnosis.agents.utils.mcp_sessions import SESSIONS
+from CausalDiagnosis.agents.utils.mcp_sessions import SESSIONS, publish_left_logs
 from . import agent_kinds
 
 
@@ -159,7 +159,7 @@ def agent_settings(a, runner):
     if a.agent in agent_kinds.PAPER_ERA_AGENTS:
         paper = frameworks.code("AGENTS", a.agent)
         settings = paper.request_settings(runner.temperature, runner.servers)
-        limits = paper.settings(runner.servers, runner.temperature)
+        limits = paper.settings(runner.servers, runner.temperature, **getattr(runner, "variant", {}))
     elif a.agent == "causal":
         from CausalDiagnosis.agents.Causal_Diagnosis_Agent.agent_options import CausalLoopOptions
         from CausalDiagnosis.agents.Causal_Diagnosis_Agent.controller import request_settings
@@ -183,14 +183,14 @@ def run_meta(a, runner, config, price_table, plan, judge_options, reasons=None):
         "label": runner.label, "config_name": runner.config_name, "config": config.to_json(),
         "mode": "static" if a.agent == "static" else TRAINING_MODE if a.starts == "training" else "gym",
         "prices": runner.prices_name, "price_table_source": price_table["source"] if price_table else None,
-        "agent": a.agent, "agent_label": runner.agent_label, "servers": list(runner.servers),
+        "agent": a.agent, "agent_label": runner.agent_label, **runner.variant, "servers": list(runner.servers),
         # the runner's own dict, which the listing of the servers in the first episode fills before this record is written
         "tool_listings": runner.tool_listings,
         "backend": {k: v for k, v in runner.store.items() if k in ("kind", "url")} if runner.store else None,
         "model": a.model if a.agent in agent_kinds.MODEL_AGENTS else None,
         "model_id": runner.backend.model_id if runner.backend else (runner.served_model if a.agent in agent_kinds.PAPER_ERA_AGENTS else None),
         # one block per declared port, present with null for every other agent
-        **{name: {**frameworks.code("AGENTS", name).settings(runner.servers, runner.temperature), "diagnosis_example": runner.diagnosis_example}
+        **{name: {**frameworks.code("AGENTS", name).settings(runner.servers, runner.temperature, **runner.variant), "diagnosis_example": runner.diagnosis_example}
            if a.agent == name else None
            for name in sorted(agent_kinds.PAPER_ERA_AGENTS)},
         "endpoint": a.base_url if a.agent in agent_kinds.MODEL_AGENTS else None, "judge": a.judge,
@@ -294,7 +294,8 @@ def intact_rows(run_dir):
 def set_aside_unfinished(run_dir, names, kept):
     """[(episode, folder under ledger.INTERRUPTED)] of every folder of a planned episode that the run does not keep, and of the
     scratch folder of the tool listing, each moved into ledger.INTERRUPTED of the run folder, where a second copy of a name takes
-    the suffix -2, -3 and so on; nothing is deleted."""
+    the suffix -2, -3 and so on; nothing is deleted, and a server start that the stopped job left with its private file alone gets
+    its error log there in public form (mcp_sessions.publish_left_logs)."""
     aside = []
     for name in [*(name for name in names if name not in kept), harness_rule.SERVER_CHECK_FOLDER]:
         folder = Path(run_dir) / name
@@ -305,6 +306,7 @@ def set_aside_unfinished(run_dir, names, kept):
             moved, n = f"{name}-{n}", n + 1
         (Path(run_dir) / ledger.INTERRUPTED).mkdir(exist_ok=True)
         shutil.move(str(folder), str(Path(run_dir) / ledger.INTERRUPTED / moved))
+        publish_left_logs(Path(run_dir) / ledger.INTERRUPTED / moved)
         aside.append((name, moved))
     return aside
 

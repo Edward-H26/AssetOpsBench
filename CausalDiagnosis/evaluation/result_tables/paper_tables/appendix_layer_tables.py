@@ -25,8 +25,9 @@ def layers_table(sheet):
     return table_cells.MainTable("layers", "What each big layer changes",
                      f"The paired difference of Pass between a layer and the layer below it for the three agents with the {MCP}, by test combination "
                      f"and entry offset{table_cells.pairs_clause(pooled)} for the pooled difference, with its 95 percent interval. A layer has an effect when the "
-                     "difference pooled over the three agents differs from zero, Holm over the five layers. A test whose layer below has a pooled Pass that "
-                     "lies below the floor of Pass is uninformative.",
+                     "difference pooled over the three agents differs from zero, Holm over the five layers. A test whose layer below has pooled passes that "
+                     "an exact one-sided binomial test at the level of the registered tests does not separate from those of the random policy on the same "
+                     "episodes is uninformative.",
                      ["Layer added", *(f"{table_cells.DELTA}Pass {name}" for _, _, name in LADDER_ROWS), f"pooled {table_cells.DELTA}Pass", "Holm p"], "lccccc", [lines],
                      tex_header=["Layer added & " + " & ".join([*(table_cells.stacked(f"{table_cells.DELTA}Pass", name) for _, _, name in LADDER_ROWS), table_cells.stacked("pooled", f"{table_cells.DELTA}Pass"), r"Holm p \\"])])
 
@@ -88,8 +89,9 @@ def full_environment_table(sheet):
                      f"For each agent with the {MCP}, the paired difference of Pass between its line without training in the training table, all six big "
                      "layers on, and its line of the agents table on layer 0, on the same test combinations, entry offsets and seeds"
                      f"{table_cells.pairs_clause(found)}, with its 95 percent interval, the exact two-sided sign-flip p value over test combinations, Holm over the "
-                     "tests of this table and the reading, which gives the sign of a difference that holds. A test whose base line lies below the "
-                     "floor of Pass is uninformative.",
+                     "tests of this table and the reading, which gives the sign of a difference that holds. A test whose base line has passes that an "
+                     "exact one-sided binomial test at the level of the registered tests does not separate from those of the random policy on the same "
+                     "episodes is uninformative.",
                      ["", "Agent", f"{table_cells.DELTA}Pass", "p", "Holm p", "Reading"], r"l>{\raggedright\arraybackslash}p{6.4cm}cccc", [lines])
 
 

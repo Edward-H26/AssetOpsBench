@@ -1,9 +1,9 @@
 """The notices that arise while the agent's iteration makes no counted call. The driver takes a no_call step for such an
-iteration, and the environment keeps the notices of its thinking for the next counted call, so a work order that closes
-inside that thinking reaches the board with its cycle, on the AssetOpsBench rows through the receipt of the next call, whose
-answers list no open orders, and on the rig through the next envelope. The token clock of the repair rules row charges one
-cycle per generated token here, and only the idle turn generates tokens, so the close falls inside the no_call step on every
-machine."""
+iteration, whose answer lists the notices of its thinking, and hands that answer to the agent before its next planning turn,
+so a work order that closes inside that thinking reaches the board of the very next turn with its cycle, on the AssetOpsBench
+rows through the receipt of the no_call step, whose answers list no open orders, and on the rig through its envelope; no later
+answer lists the close again. The token clock of the repair rules row charges one cycle per generated token here, and only the
+idle turn generates tokens, so the close falls inside the no_call step on every machine."""
 import dataclasses
 import json
 
@@ -21,6 +21,8 @@ ROW = "repair_rules_token_clock"
 IDLE = "Still weighing the repair."  # the reply of the idle turn, which parses as no plan
 READ = {"tool": "read_sensors", "args": {"sensor_group": "tier3", "cycles": 1}, "expect": {}, "evidence": []}
 FINISH = {"tool": "finish", "args": {}, "expect": {}, "evidence": []}
+WAIT_CYCLES = 2  # the timeout of the wait of the turn after the idle one
+WAIT = {"tool": "wait_for_notification", "args": {"timeout": WAIT_CYCLES}, "expect": {}, "evidence": []}
 
 
 class ThinkingPlanner(ScriptedPlanner):
@@ -37,7 +39,7 @@ class ThinkingPlanner(ScriptedPlanner):
 
 def _plans(component, level, server, seen):
     """Diagnose and order the component, after the reads the board advises or the one reading a diagnosis needs, then one idle turn,
-    then one read, then read and finish; seen collects the boards of the turns after the idle one."""
+    then a wait and one read, then read and finish; seen collects the boards of the turns after the idle one."""
     state = {"idle": False}
 
     def plans(prompt, call):
@@ -55,7 +57,7 @@ def _plans(component, level, server, seen):
             state["idle"] = True
             return IDLE
         seen.append(prompt)
-        return plan_json([READ] if len(seen) == 1 else [READ, FINISH])
+        return plan_json([WAIT, READ] if len(seen) == 1 else [READ, FINISH])
     return plans
 
 
@@ -103,10 +105,10 @@ def _notices(surface, response):
 
 @pytest.mark.parametrize("server", [True, False], ids=["with_mcp", "without_mcp"])
 @pytest.mark.parametrize("surface", ["aob", "rig"])
-def test_a_close_inside_a_no_call_step_reaches_the_next_call_and_the_board(tmp_path, surface, server):
-    """The order closes inside the thinking of the idle turn's no_call step; the answer of the next counted call carries the
-    close with its cycle, the board of the next turn shows the order closed and the close on its timeline, the order keeps
-    the cycle of its close, and the agent finishes."""
+def test_a_close_inside_a_no_call_step_reaches_the_board_of_the_next_turn(tmp_path, surface, server):
+    """The order closes inside the thinking of the idle turn's no_call step; the board of the very next turn shows the order
+    closed and the close on its timeline, the order keeps the cycle of its close, no counted call after it carries the close, the
+    wait of that turn is answered, logged with its timeout and how it ended and runs at least one cycle, and the agent finishes."""
     ep_dir, row, component, seen = _run(tmp_path, surface, server)
     assert row["error"] == "", row["error"]
     log = read_json(ep_dir / HIDDEN / "log.json")
@@ -119,10 +121,14 @@ def test_a_close_inside_a_no_call_step_reaches_the_next_call_and_the_board(tmp_p
     first = next(i for i, t in enumerate(trajectory) if t["tool"] in ("history", "read_sensors") and i > next(
         j for j, t in enumerate(trajectory) if t["tool"] in ("generate_work_order", "create_work_order")))
     carried = [(n.get("id"), n.get("t")) for n in _notices(surface, trajectory[first]["response"]) if n.get("event") == "work_order_closed"]
-    assert carried == [(close["id"], close["t_end"])], trajectory[first]["response"][-600:]
-    board_rows = {r[0]: r[4] for r in ORDER_ROW.findall(_section(seen[1], "## Work orders"))}
+    assert carried == [], trajectory[first]["response"][-600:]
+    listed = [t["tool"] for t in trajectory if any(n.get("event") == "work_order_closed" for n in _notices(surface, t["response"]))]
+    assert listed == [], listed
+    [wait] = [e for e in log if e.get("event") == "wait"]
+    assert wait["timeout"] == WAIT_CYCLES and wait["ended_by"] in ("notification", "timeout") and wait["t_end"] - wait["t_start"] >= 1, wait
+    board_rows = {r[0]: r[4] for r in ORDER_ROW.findall(_section(seen[0], "## Work orders"))}
     assert board_rows == {close["id"]: "closed"}, board_rows
-    assert f"work order wo/{close['id']} on the {component} closed" in _section(seen[1], "## Timeline")
+    assert f"work order wo/{close['id']} on the {component} closed" in _section(seen[0], "## Timeline")
     orders = read_json(ep_dir / "plans.json")["board"]["orders"]
     assert (orders[close["id"]]["status"], orders[close["id"]]["closed_t"]) == ("closed", close["t_end"])
     assert row["end_reason"] == "finish", row["end_reason"]

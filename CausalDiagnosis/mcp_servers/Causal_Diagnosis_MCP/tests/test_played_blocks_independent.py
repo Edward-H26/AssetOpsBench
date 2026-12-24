@@ -845,14 +845,30 @@ def hand_played(world, models, tmp, again=False):
     return play
 
 
-# two first repairs on development starts, each a repaired component without a dependency and an entry seed; check_preconditions asserts what each case needs
-REPAIRS = {"confirms": ((3, 73, 1, 90), "cooler", 0), "guard_refuses": ((3, 73, 2, 115), "accumulator", 0)}
+def first_confirms(first):
+    """Whether the first verification of a first repair confirms it."""
+    return first.get("confirmed") is True
 
 
-def repaired(world, models, tmp, start, component, seed):
-    """An episode of a first repair, two verifications apart from the driver: two reads of the full sensor group, the diagnosis of
-    the start submitted, an estimate of replacing the component, its work order, a wait of the estimate's duration, a read of the
-    full group and the verification, then one more read and the verification again."""
+def first_refused_by_the_ratio(first):
+    """Whether the first verification of a first repair passes on the verdict and the mass while the reading guard refuses it."""
+    return (first.get("consistent") is True and first.get("confirmed") is False and first.get("reading_ratio") is not None
+            and first["predicted_posterior"] >= CONFIRMATION_MASS and first["reading_ratio"] < CONFIRMATION_RATIO)
+
+
+# two first repairs on development starts, each a repaired component without a dependency and an entry seed, found at run time
+# by the rule of its case: of the development starts in the order of development_starts, which is grid order, and of the
+# components off their healthy level without a dependency in component order, at ENTRY_SEED, the first whose first
+# verification confirms and the first that the ratio alone refuses; check_preconditions asserts what each case needs
+REPAIRS = {"confirms": first_confirms, "guard_refuses": first_refused_by_the_ratio}
+ENTRY_SEED = 0  # the entry seed of the first repairs, that of the hand-played episode
+DEPENDENCIES = PROFILE.config_fields()["dependencies"]
+
+
+def repaired(world, models, tmp, start, component, seed, verifications=2):
+    """An episode of a first repair, verifications apart from the driver: two reads of the full sensor group, the diagnosis of
+    the start submitted, an estimate of replacing the component, its work order, a wait of the estimate's duration, then for
+    each verification a read of the full group and the verification."""
     cycles, blocks = world
     episode, play = FixtureEpisode(tmp / "episode", cycles, blocks, start, seed=seed), HandPlayed(start)
     read, call = hand_player(episode, play, models, tmp)
@@ -863,15 +879,42 @@ def repaired(world, models, tmp, start, component, seed):
     estimate = play.records[-1]["result"]
     episode.create_work_order(component, prediction_id=estimate["prediction_id"])
     episode.advance(estimate["duration"])
-    for _ in range(2):
+    for _ in range(verifications):
         read("tier3")
         call("verify_outcome", estimate["prediction_id"])
     return play
 
 
+_FIRST_REPAIRS = {}
+
+
+def first_repairs(world, models, tmp):
+    """{case: (start, component, seed)} of REPAIRS by the rule its comment states, None for a case that no candidate meets: the
+    first verification of each candidate is played in order until every case has its first, once per process."""
+    if not _FIRST_REPAIRS:
+        found = dict.fromkeys(REPAIRS)
+        candidates = [(start, component) for start in development_starts(PROFILE, set(world[1]))
+                      for component, level in zip(COMPONENTS, start) if level != PROFILE.healthy[component] and not DEPENDENCIES.get(component)]
+        for n, (start, component) in enumerate(candidates):
+            play = repaired(world, models, tmp / f"{n:03d}", start, component, ENTRY_SEED, verifications=1)
+            first = next(r["result"] for r in play.records if r["tool"] == "verify_outcome")
+            for case, rule in REPAIRS.items():
+                if found[case] is None and rule(first):
+                    found[case] = (start, component, ENTRY_SEED)
+            if None not in found.values():
+                break
+        _FIRST_REPAIRS.update(found)
+    return _FIRST_REPAIRS
+
+
 def verified_episode(case, world, models, tmp):
-    """The hand-played episode asked twice, or the episode of a first repair of REPAIRS."""
-    return hand_played(world, models, tmp, again=True) if case == "hand" else repaired(world, models, tmp, *REPAIRS[case])
+    """The hand-played episode asked twice, or the episode of the first repair of the case of REPAIRS."""
+    if case == "hand":
+        return hand_played(world, models, tmp, again=True)
+    repair = first_repairs(world, models, tmp / "candidates")[case]
+    assert repair is not None, f"no first repair on a development start meets the rule of {case}"
+    print(f"{case}: the first repair of the {repair[1]} on the development start {repair[0]} at entry seed {repair[2]}")
+    return repaired(world, models, tmp, *repair)
 
 
 def test_a_scored_verification_stays_on_the_fits_without_the_start_and_its_planted_leak_is_caught(world, models, tmp_path):
@@ -1007,11 +1050,8 @@ def check_preconditions(case, records):
     """The first verification of a first repair of REPAIRS decides as its case says: confirmed, or passing on the verdict and the
     mass while the reading guard refuses it."""
     first = next(r["result"] for r in records if r["tool"] == "verify_outcome")
-    if case == "confirms":
-        assert first["confirmed"] is True, first["message"]
-    elif case == "guard_refuses":
-        assert (first["consistent"] is True and first["predicted_posterior"] >= CONFIRMATION_MASS and first["reading_ratio"] is not None
-                and first["reading_ratio"] < CONFIRMATION_RATIO and first["confirmed"] is False), first["message"]
+    if case in REPAIRS:
+        assert REPAIRS[case](first), first["message"]
 
 
 @pytest.mark.parametrize("case", ["hand", "confirms", "guard_refuses", "base"])
@@ -1372,14 +1412,14 @@ def test_one_server_per_episode_answers_as_one_per_call(tmp_path, models, versio
 # the planted variant of the check of state built after the build
 
 def lazy_e6_timed_build(self, source, blocks):
-    """The planted variant of state built after the build: the build as the server made it before the E6 resampled tables were
-    drawn inside it, so that the replay draws them after the build."""
+    """The planted variant of state built after the build: the build with the E6 resampled tables drawn after it, so that the replay
+    draws them after the build."""
     started = causal_tools_module.time.perf_counter()
     backend = diagnostics_backend(EffectDiagnostics(source.without_longest(self.models.start, blocks), block=self.ranking_model != "joint"))
     return backend, causal_tools_module.time.perf_counter() - started
 
 
-# ----- state of the belief's fits built after their build, during a verification -----
+# ----- state of the belief's fits built after their build, during a call of a belief tool -----
 
 ATOMS = (type(None), bool, int, float, complex, str, bytes, np.generic)
 
@@ -1423,7 +1463,7 @@ def built_after_the_build(fits, released_path, served, variant, call, skip):
     signature at the end of the call)] of every object of a build's fits that changed or appeared in between) of call(tools) by a
     fresh CausalTools, with Models.served_blocks returning served and the sleep of the module time of causal_tools a no-op. skip
     holds the ids of the shared objects, the models and the fits without the start's block, which no build makes. Variant lazy_e6
-    builds as the server did before the E6 tables moved into the build."""
+    builds with the E6 tables drawn after the build."""
     builds, resamplers, inside, outside = [], set(), [False], [0]
     timed_build = lazy_e6_timed_build if variant == "lazy_e6" else CausalTools._timed_build
     table = Resampler.table
@@ -1459,10 +1499,11 @@ def built_after_the_build(fits, released_path, served, variant, call, skip):
 
 @pytest.mark.parametrize("case", ["hand", "confirms", "guard_refuses"])
 def test_no_state_of_the_belief_fits_is_built_after_their_build_during_a_verification(world, models, tmp_path, case):
-    """Each verification of the hand-played episode asked twice and of the first repairs of REPAIRS, by a fresh CausalTools at
-    every number of blocks left out in TIMING_SIZES (the start and development blocks the episode never played): the planted
-    variant, whose replay draws the E6 tables after the build, trips both checks at every size, without which a clean
-    verdict carries no information and the test fails; then the server draws no E6 table of the belief's fits outside
+    """Each verification of the hand-played episode asked twice and of the first repairs of REPAIRS, and a ranking on the
+    evidence and the predictions that verification read, by a fresh CausalTools at every number of blocks left out in
+    TIMING_SIZES (the start and development blocks the episode never played): the planted variant, whose replay draws the E6
+    tables after the build, runs first and trips both checks of either call at every size, without which a clean verdict
+    carries no information and the test fails; then the server draws no E6 table of the belief's fits outside
     CausalTools._timed_build, and no object of those fits changes or appears between the end of its build and the end of the
     call."""
     play = verified_episode(case, world, models, tmp_path / "played")
@@ -1474,20 +1515,23 @@ def test_no_state_of_the_belief_fits_is_built_after_their_build_during_a_verific
     skip = set(graph([models, fits], set())[0])
     found = {}
     for v, record in enumerate(verifications):
-        for variant in ("lazy_e6", "server"):
-            for k in TIMING_SIZES:
-                folder = tmp_path / f"{v}_{variant}_{k}"
-                folder.mkdir()
-                (folder / "released.json").write_text(record["released"], encoding="utf-8")
-                (folder / "predictions.json").write_text(record["predictions_before"], encoding="utf-8")
-                found[(v, variant, k)] = built_after_the_build(fits, folder / "released.json", [play.start, *others[:k - 1]], variant,
-                                                               lambda tools: tools.verify_outcome(record["args"][0]), skip)
-                print(f"{case}, verification {v + 1}, {variant}, {k} blocks left out: {found[(v, variant, k)][0]} E6 tables drawn after a "
-                      f"build, {len(found[(v, variant, k)][1])} objects changed or new")
-    planted = [key for key in found if key[1] == "lazy_e6"]
+        calls = {"verify_outcome": lambda tools: tools.verify_outcome(record["args"][0]),
+                 "rank_root_causes": lambda tools: tools.rank_root_causes(**json.loads(RANKING_ARGS))}
+        for tool, call in calls.items():
+            for variant in ("lazy_e6", "server"):
+                for k in TIMING_SIZES:
+                    folder = tmp_path / f"{v}_{tool}_{variant}_{k}"
+                    folder.mkdir()
+                    (folder / "released.json").write_text(record["released"], encoding="utf-8")
+                    (folder / "predictions.json").write_text(record["predictions_before"], encoding="utf-8")
+                    key = (v, tool, variant, k)
+                    found[key] = built_after_the_build(fits, folder / "released.json", [play.start, *others[:k - 1]], variant, call, skip)
+                    print(f"{case}, verification {v + 1}, {tool}, {variant}, {k} blocks left out: {found[key][0]} E6 tables drawn after "
+                          f"a build, {len(found[key][1])} objects changed or new")
+    planted = [key for key in found if key[2] == "lazy_e6"]
     assert all(found[key][0] and found[key][1] for key in planted), ("the planted lazy E6 draw was not caught at every size, so the "
                                                                     "clean verdict is inconclusive", {key: found[key][0] for key in planted})
-    assert all(found[key] == (0, []) for key in found if key[1] == "server"), {key: found[key] for key in found if key[1] == "server"}
+    assert all(found[key] == (0, []) for key in found if key[2] == "server"), {key: found[key] for key in found if key[2] == "server"}
 
 
 def test_no_state_of_the_belief_fits_is_built_after_their_build_during_an_estimate(world, models, tmp_path):

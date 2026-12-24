@@ -227,19 +227,13 @@ def _check_knowledge(data, kind, components, channels):
     if not kind.plays_episodes:
         return []
     problems = []
-    if set(knowledge) != {"fmea_source", "association_source", "indicates", "correlations"}:
-        problems.append("knowledge must hold exactly fmea_source, association_source, indicates and correlations")
+    if set(knowledge) != {"fmea_source", "association_source", "indicates"}:
+        problems.append("knowledge must hold exactly fmea_source, association_source and indicates")
     indicates = knowledge.get("indicates")
     if not isinstance(indicates, dict) or not all(_names(v) for v in indicates.values()) \
             or (channels is not None and set(indicates) - channels) \
             or (components is not None and not all(set(v) <= set(components) for v in indicates.values())):
         problems.append("knowledge.indicates must map declared channels to lists of components")
-    correlations = knowledge.get("correlations")
-    if not isinstance(correlations, dict) or not all(isinstance(v, dict) and all(is_number(x) and -1 <= x <= 1 for x in v.values())
-                                                      for v in correlations.values()) \
-            or (components is not None and set(correlations) - set(components)) \
-            or (channels is not None and not all(set(v) <= channels for v in correlations.values())):
-        problems.append("knowledge.correlations must map components to channel correlations between -1 and 1")
     return problems
 
 

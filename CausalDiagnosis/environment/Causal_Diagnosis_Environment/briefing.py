@@ -4,12 +4,13 @@ The planner, the argument filler and the summarizer of AssetOpsBench's Plan-Exec
 guidance level 2 it carries the legal value of every tool parameter. Level 1 states the asset, the date when the episode
 is anchored and the objective, in the form of an IndustryAssetEQA question, states that a diagnosis is scored at the
 cycle of its write, states that the readings of unchanged condition levels repeat with the length of the live window,
-names the two time tools and the notifications in one sentence, names the scheduled and the random
+names the two time tools and the notifications in one sentence, the time reminder in one more while its switch is on, names the scheduled and the random
 deterioration transitions in one sentence each when the episode switches their card on, names the repair manual, the fix
 history, the emergency mode, the dependency rule and the visit charge in one sentence each when the episode switches that
 rule on, and leaves the rules to get_asset_profile; level 2 states the rules of the cards the episode switches on and no
-rule of a card that is off, such as the downtime of the base row, the rule that an alarm is raised once per channel
-and, where the emergency mode is on, the scoring of a hold in force at the end; level 3 adds a procedure. The wording is part of the environment
+rule of a card that is off, such as the downtime of the base row, the rule that an alarm is raised once per channel,
+where the emergency mode is on, the scoring of a hold in force at the end and, while the revision after repair holds, its rule
+after the line of the diagnosis; level 3 adds a procedure. The wording is part of the environment
 definition, so BRIEFING_VERSION changes with it, since every run records that version. The component names and the nouns
 come from the asset profile, the hydraulic rig's for hyd_1, and every helper that the briefing of the AssetOpsBench rows
 quotes takes the noun of the asset. An asset file may state its own question, opening, scoring sentence, meaning of the
@@ -18,10 +19,11 @@ form, which the rig keeps.
 """
 from CausalDiagnosis.datasets.dataset_loader import evidence_kinds as kinds
 from CausalDiagnosis.datasets.dataset_loader.profile_registry import get_profile
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment import tool_contract as contract
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import DEFAULT_ASSET, STOPPED
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.layers import layer_5_deterioration_and_failure as deterioration, layer_2_real_time as real_time, layer_4_repair_rules as repair_rules
 
-BRIEFING_VERSION = "v2.20"
+BRIEFING_VERSION = "v2.21"
 # the wall limit of the agent's part of an episode, which the driver enforces for every agent and both briefings state among the
 # ends of an episode (CausalDiagnosis/experiments/table_definitions/experiment_tables.py reads it from here, so the rule has one value)
 EPISODE_WALL_LIMIT_S = 1800
@@ -50,16 +52,34 @@ DECLARE_STEP = ("when the evidence cannot separate the remaining candidates, dec
 def time_sentence(noun):
     """The sentence on the two time tools and the notifications, for an asset whose short noun is noun."""
     return (f"get_current_time reads the clock without moving it, wait_for_notification lets the {noun} run until the next "
-            "notification or a timeout, and every answer lists the notifications of the public events since the previous call.")
+            "notification or a timeout, and every answer lists the notifications of the public events since the previous step.")
+
+
+# the sentence of level 1 on the time reminder, in both briefings while its switch is on; levels 2 and 3 add nothing to it
+REMINDER_SENTENCE = ("The end of each request you receive states the cycle, the horizon, the cycles left before the horizon and the "
+                     "steps left, as of the latest answer before the request.")
+
+
+def reminder_sentences(config):
+    """The sentence of the time reminder while the switch time_reminder is on, and none otherwise, so that the briefing of every
+    other configuration keeps its bytes."""
+    return (REMINDER_SENTENCE,) if config.time_reminder else ()
+
+
+def revision_sentences(config):
+    """The rule of the revision after repair, the text of the contract, while the switch revise_after_repair holds for the kind of
+    the asset, and none otherwise, so that the briefing of every other configuration keeps its bytes. Both briefings state it
+    after the line of the diagnosis, at levels 2 and 3, and the description of the diagnosis at every level."""
+    return (contract.revision(config.asset_id),) if config.revision_on() else ()
 
 
 def idle_turn_sentence(noun, diagnostics_server=False):
-    """The step that a turn without a call takes and the end such turns bring, in both briefings beside the step cap and in the
-    words of the system prompt of the CausalDiagnosis agent, for an asset whose short noun is noun. Where the episode registers
+    """The step that a turn without a call takes, the delivery of its answer and the end such turns bring, in both briefings beside
+    the step cap and in the words of the system prompt of the CausalDiagnosis agent, for an asset whose short noun is noun. Where the episode registers
     the diagnostics server the sentence opens with its rule: a call of that server reaches no tool of the asset, so it takes
     no step, and a turn that calls it alone still takes one."""
-    turn = (f"a turn that calls no tool of the {noun} still takes one step, and as many requests in a row without a call as the "
-            "step cap allows end the episode.")
+    turn = (f"a turn that calls no tool of the {noun} still takes one step, whose answer, with its notifications, reaches you before "
+            "your next request, and as many requests in a row without a call as the step cap allows end the episode.")
     if diagnostics_server:
         return f"A call of the diagnostics server is no call of the {noun} and takes no step, but {turn}"
     return f"A{turn[1:]}"
@@ -76,13 +96,13 @@ def repair_step(config, target="", manual=True, waits=True):
     """The repair step of the level 3 procedure in both briefings, true on the row of config: the repair manual of every
     diagnosed fault where the episode serves it, one work order per diagnosed fault on target, created one after another, and
     only where an order outlasts its call one visit for them, after the components each depends on with the dependency card
-    alone, and the wait for the notifications of their closes where the episode serves the wait."""
+    alone, and the wait for the notifications of their closes where the episode serves the wait, only if a read follows them."""
     look = "look up the repair manual of every diagnosed fault, " if manual else ""
     visit = wait = ""
     if outlasts_its_call(config):
         visit = (", so that one visit repairs every component after the components it depends on" if "dependencies" in repair_cards(config)
                  else ", so that one visit repairs them")
-        wait = ", and wait for the notifications of their closes" if waits else ""
+        wait = ", and wait for the notifications of their closes only if you will read after them" if waits else ""
     return f"{look}create one work order per diagnosed fault{target}, one after another, with no other call between them{visit}{wait}"
 
 
@@ -261,8 +281,8 @@ def _level1(profile, config, loop):
     return (f"Asset {profile['asset_id']} ({described}). {opening} {question_sentence(profile, config, unit)} "
             "Answer through the tools: submit exactly one diagnosis, or one declaration of insufficient evidence, "
             f"create the work orders that restore the {unit}, and finish with a summary. "
-            + " ".join((scoring_sentence(profile), readings_sentence(profile, unit, loop), time_sentence(noun), *deterioration_sentences(config),
-                        *_repair_sentences(config, noun))))
+            + " ".join((scoring_sentence(profile), readings_sentence(profile, unit, loop), time_sentence(noun), *reminder_sentences(config),
+                        *deterioration_sentences(config), *_repair_sentences(config, noun))))
 
 
 def _level2(profile, config):
@@ -278,17 +298,17 @@ Tools of the action server (class, duration in cycles, price):
 - read_sensors(sensor_group, cycles) (read, {n_cycles(durations['read_per_cycle'])} per cycle read, price per cycle by group) returns the {statistics} of every channel of the group for each recorded cycle, each value named <channel>_<statistic>:
 {groups}
 - get_current_time() (read, 0, free) returns the cycle, the horizon{', the budget left' if config.budget is not None else ''}, {time_values(config)} without moving the clock.
-- wait_for_notification(timeout) (read, the cycles waited, free) lets the {noun} run until the next notification or for timeout cycles, the cycles left before the horizon when it is empty, and returns what ended the wait{', while the downtime accrues' if config.downtime_on() else ''}.
+- wait_for_notification(timeout) (read, the cycles waited, free) lets the {noun} run until the next notification or for timeout cycles, a positive integer, and returns what ended the wait{', while the downtime accrues' if config.downtime_on() else ''}.
 - summarize_changes_since(cycle) (read, 0, free) returns the cycles elapsed, the channel {plain}s of the sensor groups already read in this episode that left their normal range since that cycle with the first such cycle, and the work orders closed since then.
 - get_failure_modes(component) (read, 0, free) returns the failure mode codes of a component, or of all components for an empty string, with the channels that indicate the component.
 - get_fix_history() (read, 0, free) returns the work orders on this {noun} before the episode started, oldest first, each with its identifier hist/<n>, component, closing cycle (negative, before the start), mode and outcome.
 - {_lookup_line(prices, config)}
-- {_diagnosis_line(prices, profile['components'])}
+- {_diagnosis_line(prices, profile['components'], config)}
 - declare_insufficient_evidence(sensor_group, cycles, evidence_ids) (write, 0, free) records that the evidence cannot separate the remaining candidates and names the reading that would; accepted once, and never after a diagnosis. {DECLARATION_RULE} Reads and work orders stay allowed afterward, a diagnosis does not.
 - {_work_order_line(prices, durations, rate, config, noun)}
 - {_finish_line(config, noun)}
 evidence_ids is a comma separated list of identifiers, possibly empty: {_evidence_forms(config)}. {_prediction_sentence(config)}
-Every answer carries the notifications of {_notified_events(config)} since the previous call, then the timeout of a wait that reached it and the end of the episode. {ALARM_ONCE}
+Every answer carries the notifications of {_notified_events(config)} since the previous step, then the timeout of a wait that reached it and the end of the episode. {ALARM_ONCE}
 
 {_limits_paragraph(profile, config, rates)}"""
     if config.diagnostics_server:
@@ -305,12 +325,12 @@ def misdiagnosis_sentence(prices):
             "price is added to the cost of the episode when the episode is scored and does not fall from the budget.")
 
 
-def _diagnosis_line(prices, components):
+def _diagnosis_line(prices, components, config):
     """The submit_diagnosis entry of the tool list, one parameter per component, with the misdiagnosis sentence while the
-    price is above zero."""
+    price is above zero and the rule of the revision after repair while its switch holds."""
     text = (f"submit_diagnosis({', '.join(components)}, evidence_ids) (write, 0, free) records one condition level per "
             "component; accepted once, and never after a declaration.")
-    return " ".join(part for part in (text, misdiagnosis_sentence(prices)) if part)
+    return " ".join(part for part in (text, misdiagnosis_sentence(prices), *revision_sentences(config)) if part)
 
 
 def _finish_line(config, noun):

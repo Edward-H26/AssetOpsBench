@@ -66,11 +66,14 @@ def thinking_split(episode):
     clock is set and which the charge therefore never holds; and rest_seconds, what remains, serving, the harness and the part of a
     service of the environment beyond its credit. Beside them outside_seconds, the seconds that the clock left out for the waits
     inside calls to tools outside the environment in which no model request of the agent was open (outside_seconds of the state
-    file, zero for an episode whose clock read no ledger of outside calls), which the charge does not hold.
-    A model call across a sleep counts its wall seconds as generation, so the rest of such an episode can fall below zero,
-    which the table shows as it is. Every field is None outside the generation_time mode and for an episode whose files lack
-    a field it needs (one played before the chess clock); generation_seconds and rest_seconds are None when a model call
-    lacks its span while the other two stand."""
+    file, zero for an episode whose clock read no such call, as on a row without a server outside the environment, whose
+    ledger of outside calls holds the writes of the trace alone), which the charge does not hold. The clock also credits whole
+    the writes of the trace of the episode (trace.jsonl, each a span of that ledger), so no write of the trace is part of the
+    charge either. The span of a model call can hold wall seconds that the charge does not, those of a call across a sleep or a
+    step of the wall clock and the write of the call's start line to the trace, which follows started_at, so the rest of such
+    an episode can fall below zero, which the table shows as it is. Every field is None outside the generation_time mode and
+    for an episode whose files lack a field it needs (one played before the chess clock); generation_seconds and rest_seconds
+    are None when a model call lacks its span while the other two stand."""
     split = dict.fromkeys(THINKING_SPLIT)
     folder = episode.get("episode_dir")
     if folder is None or episode.get("clock_mode") != GENERATION_TIME:

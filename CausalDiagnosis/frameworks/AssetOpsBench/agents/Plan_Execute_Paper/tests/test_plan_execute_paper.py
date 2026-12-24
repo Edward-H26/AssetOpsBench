@@ -196,10 +196,13 @@ def test_the_agents_and_their_examples_are_those_of_the_agent_as_tool_port():
 class RecordingAgent:
     """A stand-in for the step agent that keeps the keywords it was built with and answers without a model call."""
     seen: list = []
+    agents: list = []
 
     def __init__(self, **keywords):
         RecordingAgent.seen.append(keywords)
+        RecordingAgent.agents.append(self)
         self.answer, self.per_round_info, self.step_n, self.metric = "The sites are MAIN", [], 1, None
+        self.scratchpad = ""
 
     def run(self):
         return None
@@ -211,7 +214,7 @@ def test_a_step_agent_runs_with_the_settings_of_the_archived_wrapper(tmp_path, m
                        "apply_loop_detection_check": True, "log_structured_messages": True, "early_stop": True}
     # Agent-Ask is not passed, and the engine leaves it off
     assert inspect.signature(ReactReflectAgent.__init__).parameters["enable_agent_ask"].default is False
-    RecordingAgent.seen = []
+    RecordingAgent.seen, RecordingAgent.agents = [], []
     monkeypatch.setattr(runner_module, "ReactReflectAgent", RecordingAgent)
     launchers = stub_servers.write_launchers(tmp_path / "servers", ("iot", "task"))
     _, result, _ = run(launchers, [plan(("List the IoT sites.", "IoT Data Download", "None")), VALID, "MAIN"], tmp_path)
@@ -221,7 +224,12 @@ def test_a_step_agent_runs_with_the_settings_of_the_archived_wrapper(tmp_path, m
     # beside the wrapper's keywords, the switch that ReActXen adds: the step agent stops at its first step after the episode ended
     assert set(keywords) == set(options) | {"question", "key", "cbm_tools", "react_llm_model_id", "reflect_llm_model_id", "react_example",
                                             "stop_when"}
-    assert keywords["stop_when"].__func__ is runner_module.Runtime.episode_ended
+    # the switch is the hook of the runtime, on every run: on this run without the CausalDiagnosis MCP and with an empty inbox it
+    # answers what Runtime.episode_ended answers, call by call, and leaves the scratchpad of its agent as it is
+    answers = []
+    monkeypatch.setattr(runner_module.Runtime, "episode_ended", lambda runtime: answers.append(len(answers) % 2 == 1) or answers[-1])
+    assert [keywords["stop_when"]() for _ in range(4)] == answers == [False, True, False, True]
+    assert RecordingAgent.agents[0].scratchpad == ""
 
 
 def test_the_planner_knows_an_agent_by_the_archive_only_when_it_carries_the_papers_description(tmp_path, monkeypatch):
@@ -363,6 +371,15 @@ def test_the_route_closes_its_client_when_the_run_ends(tmp_path, monkeypatch):
     assert failed.route._client.is_closed
 
 
+# the wall limit of the row in the run of a model that never answers, counted from the entry of the route's first request: a
+# scenario value, since nothing that depends on the load falls inside it, so it only sets how long the request stays open
+ROW_DEADLINE_S = 3.0
+# the stages by which a client ends a stdio server (MCP specification, Transports, stdio, Shutdown): its input closed, then
+# SIGTERM, then SIGKILL, each followed by a wait of at most mcp.client.stdio.PROCESS_TERMINATION_TIMEOUT (the client's own
+# wait, and the two waits of the escalation of CausalDiagnosis.agents.utils.mcp_sessions)
+STAGES = ("input closed", "SIGTERM", "SIGKILL")
+
+
 class Silent:
     """An endpoint that takes every connection and never answers, a hung model service."""
 
@@ -394,44 +411,94 @@ class Silent:
 def test_a_run_whose_model_never_answers_returns_at_the_rows_deadline_and_leaves_no_thread(tmp_path, monkeypatch, request,
                                                                                            record_testsuite_property):
     """No client of the port has a time limit of its own: on a service that never answers the run ends at the row's deadline
-    (CausalDiagnosis.utils.model_request_retry), its client closes and no thread of the run is left running a call. The time is
-    counted from the moment the sessions are open, since nothing here bounds the start of the servers (run_limited does on the
-    path that ships, see test_episode_deadline.py). A start of the servers that outlasts the deadline ends the run before its first
-    request, so whether the endpoint was reached is recorded in the junit file as the suite property named after this test
-    (test name, a dot, silent_endpoint_reached) and not asserted."""
+    (CausalDiagnosis.utils.model_request_retry), its client closes and no thread of the run is left running a call. The deadline
+    counts from the entry of the route's first request, since nothing here bounds the start of the servers or the walk of the
+    run to its first request (run_limited does on the path that ships, see test_episode_deadline.py), so the run reaches the
+    silent endpoint whatever the load, and the test asserts it. Every request handed to the client carries a read bound that is
+    positive, no longer than the span the deadline leaves and reaching the deadline, and none is handed over after it. The time
+    after the deadline is bounded by the declared waits of the close: for each server PROCESS_TERMINATION_TIMEOUT of the MCP
+    client when it left as its input closed, and one such wait per stage of STAGES when it had to be ended by a signal. The
+    steps of the wind-down without a declared wait (the end of the request, the close of the model client, the write of the
+    trajectory) have no number of their own and fall inside that bound. The reach and the return codes of the servers are
+    recorded in the junit file as suite properties named after this test (test name, a dot, silent_endpoint_reached or
+    server_return_codes)."""
     import contextlib
     import threading
     import time
 
+    from mcp.client import stdio
+
     from CausalDiagnosis.utils import model_request_retry as retry
 
-    opened = []
+    opened, block = [], {}
     original = runner_module.open_sessions
 
     @contextlib.asynccontextmanager
     async def noting_the_moment(server_paths):
-        async with original(server_paths) as sessions:
-            opened.append(time.monotonic())  # every server of the run is started and listed
-            yield sessions
+        try:
+            async with original(server_paths) as sessions:
+                block["sessions"] = sessions  # its return codes are filled when the block has ended the processes
+                opened.append(time.monotonic())  # every server of the run is started and listed
+                try:
+                    yield sessions
+                finally:
+                    block["returned"] = time.monotonic()  # the body of the block has returned
+        finally:
+            block["closed"] = time.monotonic()  # the block has ended every server of the run
 
     monkeypatch.setattr(runner_module, "open_sessions", noting_the_moment)  # the name that runner.run looks up
     launchers = stub_servers.write_launchers(tmp_path / "servers", ("iot", "task"))
+    entered, sent = [], []  # the moment the route began its first request; (moment, read bound) of every request handed to the client
+
+    def deadline():
+        """The instant ROW_DEADLINE_S after the entry of the route's first request, and before that entry ROW_DEADLINE_S ahead of now."""
+        return (entered[0] if entered else time.monotonic()) + ROW_DEADLINE_S
+
     silent = Silent()
     try:
         before = {t.ident for t in threading.enumerate()}
-        deadline = time.monotonic() + 3.0
         runner = PlanExecutePaperRunner(launchers, base_url=silent.base_url, api_key="local", model="granite-stand-in",  # pragma: allowlist secret
                                         example_start=EXAMPLE_START)
-        with retry.episode_deadline(lambda: deadline):
+        began, handed = runner.route._request, runner.route._client.request
+
+        def noting_the_entry(*args, **keywords):
+            if not entered:
+                entered.append(time.monotonic())
+            return began(*args, **keywords)
+
+        def noting_each(*args, **keywords):
+            sent.append((time.monotonic(), keywords.get("timeout")))
+            return handed(*args, **keywords)
+
+        monkeypatch.setattr(runner.route, "_request", noting_the_entry)  # every request of the route enters here
+        monkeypatch.setattr(runner.route._client, "request", noting_each)
+        with retry.episode_deadline(deadline):
             result = asyncio.run(runner.run("What IoT sites are available?"))
         ended = time.monotonic()
         reached = silent.reached()
     finally:
         silent.close()
+    fixed = retry.deadline_at(deadline)  # the instant every reader of the deadline got from the first entry on
+    returncodes = block["sessions"].returncodes if "sessions" in block else {}
     record_testsuite_property(f"{request.node.name}.silent_endpoint_reached", reached)
-    assert result.end == "error" and ended >= deadline and ended - opened[0] < 3.0 + 2.0
-    assert runner.route._client.is_closed
-    assert not [t for t in threading.enumerate() if t.ident not in before and t.is_alive() and t.name.startswith("asyncio_")]
+    record_testsuite_property(f"{request.node.name}.server_return_codes", json.dumps(returncodes, sort_keys=True))
+    assert reached, "the run never reached the silent endpoint"
+    assert entered and sent and all(bound is not None and 0 < bound <= fixed - entered[0] for _moment, bound in sent), \
+        f"a request without a bound inside the span the deadline leaves: entered {entered}, deadline {fixed}, sent {sent}"
+    assert all(bound >= fixed - moment for moment, bound in sent), f"a bound that does not reach the deadline {fixed}: {sent}"
+    assert all(moment <= fixed for moment, _bound in sent), f"a request handed over after the deadline {fixed}: {sent}"
+    assert result.end == "error" and ended >= fixed, f"the run ended as {result.end} at {ended}, the deadline {fixed}"
+    assert result.plan_steps is None and result.executed_steps == 0 and result.trajectory == [], \
+        f"a plan, a step or a tool call: {result.plan_steps}, {result.executed_steps}, {result.trajectory}"
+    assert runner.route._client.is_closed, "the client of the route is open"
+    assert not [t for t in threading.enumerate() if t.ident not in before and t.is_alive() and t.name.startswith("asyncio_")], \
+        "a thread of the run is left"
+    assert set(returncodes) == set(launchers) and None not in returncodes.values(), f"a server without a return code: {returncodes}"
+    wait = stdio.PROCESS_TERMINATION_TIMEOUT
+    allowed = sum(wait if code == 0 else len(STAGES) * wait for code in returncodes.values())
+    assert ended - fixed < allowed, (f"the wind-down took {ended - fixed} s, over the {allowed} s of the declared waits of the close: "
+                                     f"{block['returned'] - fixed} s to the return of the block's body, {block['closed'] - block['returned']} s "
+                                     f"to the end of the block, {ended - block['closed']} s to the end of the run")
 
 
 def test_each_planning_round_goes_to_the_drivers_no_call_entry(monkeypatch):

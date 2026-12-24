@@ -470,10 +470,10 @@ def test_a_work_order_written_with_quotes_passes_the_work_order_checks_of_the_me
     assert layer._order_problem(layer._validated("wo", "generate_work_order", got)) == (None if unquoted else "work_type")
 
 
-def _quotes_off_before_peeling(value):
-    """The control of the test below, _unquoted as it stood before the quotes were peeled layer by layer: one pair off when the
-    first and the last character are the same quote, or, when that quote also stands inside and the first and the last comma
-    item each carry a pair of their own, one pair off each item whose quote does not stand inside it."""
+def _one_pair_off(value):
+    """The control of the test below, a rule that takes one pair off and peels no further layer: one pair off when the first and
+    the last character are the same quote, or, when that quote also stands inside and the first and the last comma item each
+    carry a pair of their own, one pair off each item whose quote does not stand inside it."""
     def item_off(item):
         core = item.strip()
         if len(core) >= 2 and core[0] == core[-1] and core[0] in "\"'" and core[0] not in core[1:-1]:
@@ -497,7 +497,7 @@ PEELED = (('""CM""', "CM"), ("\"'CM'\"", "CM"), ("'\"CM\"'", "CM"), ('""""', "")
           ('"replace the seal, "urgent", then test"', '"replace the seal, urgent, then test"'), ('"pump" is "bad", "x"', '"pump" is "bad", x'),
           ("\"replace 'seal', 'gasket'\"", "replace 'seal', gasket"))
 # every text that the peeling sends as written, since a quote of each of its layers also stands inside it in another way, and
-# that the rule before it changed
+# that the rule of one pair off changes
 AS_WRITTEN = ('"pump" is "bad"', "'the pump's seal'", '"replace the "seal", then test "pressure""', "'\"it's\"'", "\"'\"x'y\"'\"")
 # the texts that both rules send alike
 ALIKE = (('"CM"', "CM"), ("'CM'", "CM"), ("CM", "CM"), ('"the pump\'s seal"', "the pump's seal"), ("\"'it's'\"", "'it's'"), ('"a, b"', "a, b"),
@@ -505,7 +505,7 @@ ALIKE = (('"CM"', "CM"), ("'CM'", "CM"), ("CM", "CM"), ('"the pump\'s seal"', "t
          ('"a", "pump" is "bad", "x"', 'a, "pump" is "bad", x'), ('say "hi" now', 'say "hi" now'), ('"', ''), ('"CM', 'CM'))
 
 
-@pytest.mark.parametrize("rule", ["peeled", "before"], ids=["layer by layer", "control: the rule before the peeling"])
+@pytest.mark.parametrize("rule", ["peeled", "one_pair"], ids=["layer by layer", "control: one pair off"])
 def test_a_text_and_each_comma_item_lose_their_quotes_layer_by_layer_unless_the_quote_stands_inside(monkeypatch, rule):
     """The pairs of the same quote that wrap a text one inside the other go layer by layer, as many as leave none of their
     quotes in what is left, so ""CM"" gives CM, and a pair whose quote also stands inside the text in another way stays, as in
@@ -514,8 +514,8 @@ def test_a_text_and_each_comma_item_lose_their_quotes_layer_by_layer_unless_the_
     (Environment_Actions_MCP evidence_list)."""
     from CausalDiagnosis.mcp_servers.Environment_Actions_MCP.main import evidence_list
 
-    if rule == "before":
-        monkeypatch.setattr(react_tool_adapter, "_unquoted", _quotes_off_before_peeling)
+    if rule == "one_pair":
+        monkeypatch.setattr(react_tool_adapter, "_unquoted", _one_pair_off)
     got = {}
     schema = {"properties": {"evidence_ids": {"type": "string"}, "cooler": {"type": "integer"},
                              "diagnosis": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None}},

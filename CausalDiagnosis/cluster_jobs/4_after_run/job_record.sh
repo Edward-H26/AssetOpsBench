@@ -42,7 +42,7 @@ main() {
   [ $# -gt 0 ] || { echo "usage: bash CausalDiagnosis/cluster_jobs/4_after_run/job_record.sh FOLDER ..." >&2; exit 2; }
   HPC_DIR=$HERE
   source "$HERE/env.sh"
-  [ -n "${CD_FUNCTIONS:-}" ] || { echo "env.sh in $HERE predates functions.sh: copy env.example.sh to env.sh once more and set your values in it" >&2; exit 2; }
+  [ -n "${CAUSALDIAGNOSIS_FUNCTIONS:-}" ] || { echo "env.sh in $HERE predates functions.sh: copy env.example.sh to env.sh once more and set your values in it" >&2; exit 2; }
   record_folders "$@"
   exit $?
 }

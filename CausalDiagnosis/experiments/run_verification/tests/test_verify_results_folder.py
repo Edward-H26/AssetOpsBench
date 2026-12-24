@@ -47,7 +47,7 @@ def test_the_results_verify_identical_until_a_cell_is_tampered_with_and_the_repo
     runs, results = _results(tmp_path)
     assert verify_results.main(["--runs", str(runs), "--results", str(results)]) == 0
     text = (results / "VERIFY.md").read_text(encoding="utf-8")
-    assert "| ledger | 9 runs checked, 0 without a ledger | identical |" in text and "| tables | " in text and text.endswith("## Differences\n\nNone.\n")
+    assert "| ledger | 10 runs checked, 0 without a ledger | identical |" in text and "| tables | " in text and text.endswith("## Differences\n\nNone.\n")
     assert "| paper |" not in text  # the index never held a paper cell, so the report has no such check
     assert re.search(r"^Checked on \d{4}-\d{2}-\d{2} by ", text, re.M)  # the date alone, no clock time
     path = results / "tables" / "RUNS.csv"

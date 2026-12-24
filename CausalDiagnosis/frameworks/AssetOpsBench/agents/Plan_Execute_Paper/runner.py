@@ -115,12 +115,12 @@ def step_agent_options(spec):
     return {**STEP_AGENT_OPTIONS, "max_steps": spec.max_steps} if spec.max_steps == sub_agent_registry.NO_STEP_CAP else STEP_AGENT_OPTIONS
 
 
-def run_settings(server_names, surface="rig", temperature=None, limits=None):
+def run_settings(server_names, surface="rig", temperature=None, limits=None, repaired=False):
     """The settings a run folder records for the port on these servers, known before any episode starts: the paper's form, or on
     a run with the CausalDiagnosis MCP the form with its limits, as for Agent-As-Tool (supervisor_runner.run_settings), and, where a
     step agent has no step limit of its own (step_agent_options), the step limit of every step agent, null for such an agent.
     The form, the decoding and the rule of the no_call steps are those the RunLimits of the run record (limits, those of the
-    servers where none are given)."""
+    servers where none are given). A run of the repaired variant records it."""
     servers = tuple(server_names)
     specs = [s for s in sub_agent_registry.registration(servers, surface) if s.kind == "react"]
     recorded = (limits if limits is not None else sub_agent_registry.limits_of(servers)).recorded(temperature)
@@ -129,7 +129,8 @@ def run_settings(server_names, surface="rig", temperature=None, limits=None):
             "plans": workflow.PLANS, "step_agent_max_steps": STEP_AGENT_STEPS,
             **({"step_agent_max_steps_by_agent": caps} if None in caps.values() else {}), "reflections": REFLECTIONS,
             "surface": surface, "agents": [plan_agent(s)[0] for s in specs],
-            "decoding": recorded["decoding"], **{key: value for key, value in recorded.items() if key == "no_call_steps"}}
+            "decoding": recorded["decoding"], **{key: value for key, value in recorded.items() if key == "no_call_steps"},
+            **({"repaired": True, "plan_max_tokens": workflow.REPAIRED_PLAN_TOKENS} if repaired else {})}
 
 
 class PlanExecutePaperRunner:
@@ -138,8 +139,8 @@ class PlanExecutePaperRunner:
     ``calls`` holds one record per model call and ``trajectory`` one per MCP call, both filled while the run goes."""
 
     def __init__(self, server_paths, base_url, api_key, model, surface="rig", temperature=None, log_path=None, example_start=None,
-                 on_idle=None, example_asset=None, example_ranked=None):
-        self._server_paths, self._model, self._surface = dict(server_paths), model, surface
+                 on_idle=None, example_asset=None, example_ranked=None, repaired=False):
+        self._server_paths, self._model, self._surface, self._repaired = dict(server_paths), model, surface, repaired
         self._log_path = Path(log_path) if log_path else None
         self.on_idle = on_idle  # the driver's no_call entry, called after each planning round, which calls no tool of the rig
         self._example_start = example_start  # the registered example start, from which mcp_row writes the McpRow of a run with the MCP
@@ -154,7 +155,7 @@ class PlanExecutePaperRunner:
         self.step_agents: list[dict] = []
 
     def settings(self):
-        return run_settings(tuple(self._server_paths), self._surface, self.route.temperature, self.limits)
+        return run_settings(tuple(self._server_paths), self._surface, self.route.temperature, self.limits, self._repaired)
 
     def steps_reached(self):
         """The plan steps the run started, its step count, also for a run that returned no result. None before a workflow
@@ -177,7 +178,7 @@ class PlanExecutePaperRunner:
             definitions = sessions.tools
             runtime = Runtime(self.route, sessions, definitions, asyncio.get_running_loop(), self._model,
                               example_start=self._example_start, on_idle=self.on_idle, example_asset=self._example_asset,
-                              example_ranked=self._example_ranked)
+                              example_ranked=self._example_ranked, repaired=self._repaired)
             refusal = runtime.prepare(self.specs)
             if refusal is None:
                 self.trajectory = runtime.trajectory
@@ -232,7 +233,8 @@ class PlanExecutePaperRunner:
         step_agents, error = self.step_agents, None
         with activated(self.route):
             flow = self.flow = workflow.Workflow(question, self._agents(runtime, step_agents), self._model, self.route,
-                                                 round_ended=lambda: runtime.iteration_end(False))
+                                                 round_ended=lambda: runtime.iteration_end(False),
+                                                 **({"repaired": True, "tool_calls": runtime.trajectory} if runtime.repaired else {}))
             try:
                 flow.make_plan()
                 planned = runtime.mark()

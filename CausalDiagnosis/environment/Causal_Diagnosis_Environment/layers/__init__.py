@@ -9,7 +9,8 @@ OWNER gives every field of EpisodeConfig, or every key of the two tables that la
 A preset is a composition: the big layers it turns on, the small switches it sets otherwise, and the fields of the base it
 sets. compose starts from the asset's default configuration with every switch of every layer at its off value, turns the
 named layers on, applies the switch settings and the base fields, and validates the result, so a layer a preset leaves out
-stays off whatever the asset's defaults say. A small switch that has no meaning without a switch of a lower layer, such as
+stays off whatever the asset's defaults say. A toggle, such as the time reminder of the real-time clock, stays off when its
+layer is named and is on only where the preset sets it among its switches. A small switch that has no meaning without a switch of a lower layer, such as
 the emergency order without the lead times, makes the loader refuse a composition that turns it on alone, and so does a
 composition whose cost unit does not fit it (unit_problems).
 """
@@ -126,7 +127,7 @@ def compose(spec):
     named = set(spec.get("layers", []))
     for layer in LAYERS[1:]:
         for switch in layer.SWITCHES.values():
-            values = switch.on(profile) if layer.NAME in named else switch.off(profile)
+            values = switch.on(profile) if layer.NAME in named and not switch.toggle else switch.off(profile)
             for path, value in values.items():
                 set_path(data, path, value)
     for name, setting in spec.get("switches", {}).items():

@@ -942,7 +942,7 @@ def test_a_prediction_whose_order_is_created_later_is_verified_for_the_cycle_of_
 
 def test_the_models_file_carries_the_code_that_fitted_it_and_a_read_only_process_fits_nothing(tmp_path, monkeypatch):
     """The models file records the digest of the server's code: models_problems names a missing file and a file of other code,
-    and with CD_TABLES_READ_ONLY=1 ensure_models stops by name before it fits, the file left as it was."""
+    and with CAUSALDIAGNOSIS_TABLES_READ_ONLY=1 ensure_models stops by name before it fits, the file left as it was."""
     from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.offline import fit_models as fit
     from CausalDiagnosis.utils.atomic_writes_and_locks import READ_ONLY_TABLES, GeneratedTableMissing
 

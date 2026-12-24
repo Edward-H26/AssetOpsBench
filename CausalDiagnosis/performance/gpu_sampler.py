@@ -6,7 +6,8 @@ folder after the job. A row carries the local time of the node without its zone,
 episode stamps by the UTC offset of the started line of the endpoint file, which the same job wrote on the same node. One row
 stands for one period, which is coarse against one model call, so the figures are per episode: the rows whose time lies inside
 the episode's span, the mean of utilization.gpu over them as the busy share, and the sum of power.draw over them times the
-period as the energy. The period is the median gap between two rows of the file, the period the job ran the sampler at."""
+period as the energy. The period is the median gap between two rows of the file, the period the job ran the sampler at. The rows
+inside the window of a run, with the memory in use beside the busy share and the power, are the series of the card over that run."""
 import statistics
 from datetime import datetime, timezone
 from pathlib import Path
@@ -14,7 +15,8 @@ from pathlib import Path
 from CausalDiagnosis.experiments.run_verification import run_ledger as ledger
 from . import run_files
 
-TIME, BUSY, POWER = "timestamp", "utilization.gpu", "power.draw"  # the query names of the three fields that the figures read
+# the query names of the fields that the figures and the series read
+TIME, BUSY, MEMORY, POWER = "timestamp", "utilization.gpu", "memory.used", "power.draw"
 TIME_FORMATS = ("%Y/%m/%d %H:%M:%S.%f", "%Y/%m/%d %H:%M:%S")  # the timestamp of nvidia-smi --format=csv, in local time
 
 
@@ -47,9 +49,9 @@ def _epoch(text, zone):
 
 
 def read_rows(path, zone):
-    """(rows, unread): the rows of a sampler file in file order, each {"t": epoch seconds, "busy": percent, "power": watts} with None
-    for a field that the row lacks, its local time placed by zone; and the count of lines that are neither a header line nor a
-    row, such as a line of an error that the sampler printed."""
+    """(rows, unread): the rows of a sampler file in file order, each {"t": epoch seconds, "busy": percent, "memory": MiB in use,
+    "power": watts} with None for a field that the row lacks, its local time placed by zone; and the count of lines that are
+    neither a header line nor a row, such as a line of an error that the sampler printed."""
     names, rows, unread = None, [], 0
     for line in Path(path).read_text(encoding="utf-8", errors="replace").splitlines():
         cells = [cell.strip() for cell in line.split(",")]
@@ -62,6 +64,7 @@ def read_rows(path, zone):
             unread += 1
             continue
         rows.append({"t": t, "busy": _number(values[BUSY]) if BUSY in values else None,
+                     "memory": _number(values[MEMORY]) if MEMORY in values else None,
                      "power": _number(values[POWER]) if POWER in values else None})
     return rows, unread
 
@@ -80,6 +83,13 @@ def episode_figures(rows, start, end, step):
     power = [row["power"] for row in inside if row["power"] is not None]
     return {"sampler_rows": len(inside), "gpu_busy_share": statistics.mean(busy) / 100 if busy else None,
             "gpu_energy_j": sum(power) * step if power and step is not None else None, "gpu_period_s": step}
+
+
+def series(rows, start, end):
+    """The readings of the rows whose time lies in [start, end], in file order, each with its seconds since start, its
+    utilization.gpu in percent, its memory.used in MiB and its power.draw in watts, None for a field that the row lacks."""
+    return [{"seconds": row["t"] - start, "busy": row["busy"], "memory": row["memory"], "power": row["power"]}
+            for row in rows if start <= row["t"] <= end]
 
 
 def run_sampler(run_dir, meta):

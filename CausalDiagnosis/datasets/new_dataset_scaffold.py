@@ -21,7 +21,7 @@ from CausalDiagnosis.datasets.dataset_loader.profile_data import FORMAT
 KIND = "recorded_levels"  # the evidence kind of the draft
 OPEN = "TO FILL: "  # the mark of an open field, with the path of the field after it
 PER_COMPONENT = {("prices", "parts"), ("prices", "fix_kind"), ("durations", "lead_time"), ("durations", "repair_downtime")}
-KNOWLEDGE_KEYS = ("fmea_source", "association_source", "indicates", "correlations")
+KNOWLEDGE_KEYS = ("fmea_source", "association_source", "indicates")
 
 
 def fill(path):

@@ -3,22 +3,11 @@ an answer shows it, read by every agent that plays these servers (the surface of
 Agent-As-Tool port).
 
 From the priced rows on, the layer appends to every answer one line holding a JSON object with the steps left, the budget left
-and, on the rows with a clock, the cycle and the notifications. An answer shows that the environment ended the episode in three
+and, on the rows with a clock, the cycle, the notifications and the open work orders. An answer shows that the environment ended the episode in three
 ways: the refusal every server answers after the end, an accepted finish, and a receipt with no step left or with the end event
 among its notifications.
 """
-from CausalDiagnosis.agents.utils.tool_answers import EPISODE_OVER, json_object
-
-
-def split_receipt(text):
-    """(body, receipt) of an answer: the receipt is the JSON object of the last line when it holds steps_left, and None for an
-    answer without one, whose body is then the whole text."""
-    parts = (text or "").rstrip("\n").rsplit("\n", 1)
-    if len(parts) == 2:
-        receipt = json_object(parts[1])
-        if receipt is not None and "steps_left" in receipt:
-            return parts[0], receipt
-    return text, None
+from CausalDiagnosis.agents.utils.tool_answers import EPISODE_OVER, json_object, split_receipt
 
 
 def ended(tool, body, receipt, is_error):

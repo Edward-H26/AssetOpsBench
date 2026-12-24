@@ -198,7 +198,6 @@ def _two_components(tiny_data):
     data["sampler"]["fault_rule"] = {"min_faulty": 1, "max_faulty": 2}
     data["failure_modes"] = [m for m in data["failure_modes"] if m["component"] != "bearing" and m["level"] != 50]
     data["knowledge"]["indicates"] = {"T1": ["fan"], "V1": ["belt"], "I1": ["fan", "belt"]}
-    del data["knowledge"]["correlations"]["bearing"]
     del data["records"]["label_keys"]["bearing"]
     return data
 

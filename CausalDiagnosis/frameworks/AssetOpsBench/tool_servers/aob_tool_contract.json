@@ -7,7 +7,7 @@
     "iot": "AssetOpsBench's IoT server over the asset registry and the telemetry of the episode",
     "fmsr": "AssetOpsBench's failure mode server over the failure mode documents of the episode",
     "wo": "AssetOpsBench's work order server over the work orders of the episode and the failure code catalog",
-    "task": "the actions of the rig's action server that AssetOpsBench's tools do not carry: on a row with the tools of CausalDiagnosis the asset profile, the change summary, which the declaration of an agent kind may withhold from its runs (withheld_tools), one diagnosis or one declaration, finish, from the real time clock row the two time tools, and from the repair rules row the repair manual lookup_fix, which has no AssetOpsBench counterpart; on a row without the tools of CausalDiagnosis the asset profile, the diagnosis and finish"
+    "task": "the actions of the rig's action server that AssetOpsBench's tools do not carry: on every row the asset profile, one diagnosis or one declaration, finish and, from the real time clock row, the two time tools; on a row with the tools of CausalDiagnosis also the change summary, which the declaration of an agent kind may withhold from its runs (withheld_tools), and from the repair rules row the repair manual lookup_fix, which has no AssetOpsBench counterpart"
   },
   "roles": {"iot": "observe", "fmsr": "knowledge", "wo": "act", "task": "task"},
   "actions": {
@@ -15,7 +15,7 @@
     "aob_read": {"class": "read", "rule": "a free read of an AssetOpsBench tool that sells no telemetry, logged so that the call counts toward the step cap and pays its thinking time"}
   },
   "clock": {
-    "notifications": "from the real time clock row on, the receipt line that ends every answer lists the public events since the previous call, then the timeout of a wait that reached it and the end of the episode, in the message types of ARE's notification system"
+    "notifications": "from the real time clock row on, the receipt line that ends every answer lists the public events since the previous step, then the timeout of a wait that reached it and the end of the episode, in the message types of ARE's notification system"
   },
   "layers": {
     "base": "AssetOpsBench's own tools over the record of the episode, iot's registry reads, history and latest_reading, fmsr's get_failure_modes, wo's work order reads and generate_work_order, with the task server's get_asset_profile, submit_diagnosis, declare_insufficient_evidence and finish",

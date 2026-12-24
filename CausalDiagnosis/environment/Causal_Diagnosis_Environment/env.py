@@ -7,7 +7,7 @@ failure modes, the fix history of the rig and the repair manual up, submits one 
 insufficient evidence, creates standard or emergency work orders that a technician executes in visits, and finishes. The
 two time tools follow the System app of ARE (time_tools.py, notifications.py): get_current_time never
 moves the clock and wait_for_notification lets it run until the next public event or a timeout, so no tool sets the
-time, and every answer lists the public events since the previous call as notifications. The deterioration and the failure
+time, and every answer lists the public events since the previous step as notifications. The deterioration and the failure
 card run on the clock (episode_clock.py, CausalDiagnosis/environment/Causal_Diagnosis_Environment/layers). A declared rule gives every change of the combination, and every
 reading after it is a recorded cycle of the new combination, so no reading is simulated.
 
@@ -58,6 +58,8 @@ HIDDEN_EVENTS = ("scheduled_drop", "hazard_drop", "order_ineffective", "emergenc
 # the public system events that notify, the alarms only of the sensor groups the agent has paid for
 NOTIFYING_EVENTS = ("work_order_executed", "work_order_closed", "failure", "alarm")
 WRITE_LOCK_REASON = "a diagnosis or a declaration was already submitted"
+# the reason of a further diagnosis after the one revision that the switch revise_after_repair accepts
+REVISED_REASON = "the diagnosis was already revised once"
 ORDER_BEFORE_WRITE_REASON = "a diagnosis or a declaration must precede a work order"
 # the reasons of a malformed argument, worded by the parameters the tools take, one table for both surfaces
 DIAGNOSIS_COMPONENTS_REASON = "each component must be given one condition level"
@@ -79,7 +81,9 @@ def clock_block(config):
     """The clock as the manifest states it: the contract's modes, order of one cycle and notifying events,
     with the episode's mode, seconds_per_cycle, think_seconds_per_cycle and the declared duration of every action tool in
     cycles per unit. On a generation_time configuration that lists a server outside the environment the generation_time mode
-    names the waits for its calls among the credits, by the noun of its contract entry (time_tools.outside_nouns)."""
+    names the waits for its calls among the credits, by the noun of its contract entry (time_tools.outside_nouns). While the
+    time reminder is on, the block states it last, in the words of the contract's time_reminder entry, so that the block of
+    every other configuration keeps its bytes."""
     block = copy.deepcopy(contract.clock(config.asset_id))
     block.update(mode=config.clock_mode, seconds_per_cycle=config.seconds_per_cycle, think_seconds_per_cycle=config.think_seconds_per_cycle,
                  durations={name: config.tool_duration(name) for name in contract.tools_of(contract.ACTION_SERVER)})
@@ -90,6 +94,8 @@ def clock_block(config):
     if config.clock_mode == real_time.TOKEN_MODE:
         block["modes"][real_time.TOKEN_MODE] = contract.token_clock(config.asset_id)["mode"]
         block["seconds_per_token"] = config.seconds_per_token
+    if config.time_reminder:
+        block["time_reminder"] = contract.time_reminder(config.asset_id)
     return block
 
 
@@ -176,6 +182,7 @@ class HydraulicRigEnv:
         self.steps = 0
         self.diagnosed = False
         self.declared = False
+        self.revised = False  # the one revision after a close that the switch revise_after_repair accepts was made
         self.done = False
         self._observations = 0
         self._strict_failure = False
@@ -275,7 +282,8 @@ class HydraulicRigEnv:
             "seconds_per_cycle": c.seconds_per_cycle,
             "think_seconds_per_cycle": c.think_seconds_per_cycle,
             "clock": clock_block(c),
-            "tools": [{**row, "price_value": c.tool_price(row["name"]), "duration_value": c.tool_duration(row["name"])}
+            "tools": [{**row, "price_value": c.tool_price(row["name"]), "duration_value": c.tool_duration(row["name"]),
+                       **({contract.REVISION_KEY: contract.REVISION_AFTER} if row["name"] == contract.DIAGNOSIS_TOOL and c.revision_on() else {})}
                       for row in contract.public_table(servers, c.asset_id, () if c.emergency_on() else ("emergency",))],
             "normal_ranges": copy.deepcopy(self.normal_ranges),
         }
@@ -312,16 +320,19 @@ class HydraulicRigEnv:
         return [o.public() for o in self.clock.orders if o.status == "closed" and o.closed_t >= closed_since]
 
     def envelope(self, result=None, refused=None, notifications=()):
-        """The answer of a call: the clock, the counters, the open work orders, the notifications since the previous call
-        and the result, or a refusal without result. Without a budget there is no budget counter to show."""
+        """The answer of a call: the clock, the counters, the open work orders, the notifications since the previous step
+        and the result, or a refusal without result. Without a budget there is no budget counter to show. While the time reminder
+        is on, cycles_left, the cycles before the horizon, follows steps_left."""
         envelope = {} if refused is None else {"refused": refused}
         envelope["time"] = self.time
         if self.config.anchors is not None:
             envelope["day"] = self.config.date_of(self.time)
         if self.config.budget is not None:
             envelope["budget_left"] = self.budget_left()
-        envelope.update({"steps_left": self.config.max_steps - self.steps, "open_work_orders": self.public_work_orders(),
-                         "episode_over": self.done, "notifications": list(notifications)})
+        envelope["steps_left"] = self.config.max_steps - self.steps
+        if self.config.time_reminder:
+            envelope["cycles_left"] = self.config.horizon - self.time
+        envelope.update({"open_work_orders": self.public_work_orders(), "episode_over": self.done, "notifications": list(notifications)})
         if refused is None:
             envelope["result"] = copy.deepcopy(result)
         return envelope
@@ -331,7 +342,7 @@ class HydraulicRigEnv:
         return self.config.budget - self.prices_paid
 
     def notifications(self):
-        """The messages of the public events logged since the previous call, in log order, then the timeout of a wait that
+        """The messages of the public events logged since the previous step, in log order, then the timeout of a wait that
         reached it and the stop of an episode that ended (the message types of ARE's notification system). Hidden events
         and the agent's own actions never notify."""
         messages = [self._notification(e) for e in self.log[self._notified:] if e["step"] is None and e["event"] in NOTIFYING_EVENTS]
@@ -408,9 +419,7 @@ class HydraulicRigEnv:
         if self.done:
             info.update(log=self.log, reason=self.log[-1]["reason"])
         notifications = self.notifications()
-        if action.get("type") != NO_CALL_ACTION:
-            # a no_call step answers no agent, so its notifications stay pending for the next counted call
-            self._notified = len(self.log)
+        self._notified = len(self.log)
         return self.envelope(result, refusal, notifications), self._step_charges, self.done, info
 
     def _cut_short(self):
@@ -662,15 +671,10 @@ class HydraulicRigEnv:
 
     def _wait_for_notification(self, action, think):
         """Let the rig run, one cycle at a time, until a notification is pending, the timeout is reached or the episode can
-        run no further. A missing or empty timeout waits up to the horizon. In the instant clock mode the wait takes its one
-        cycle like every other call."""
-        timeout = action.get("timeout")
-        if timeout is None or timeout == "":
-            timeout = self.config.horizon - self.time
-        elif _count(timeout, 1) is None:
-            return self._refuse(action, "timeout must be a positive integer, or empty for the cycles left before the horizon", think)
-        else:
-            timeout = _count(timeout, 1)
+        run no further. In the instant clock mode the wait takes its one cycle like every other call."""
+        timeout = _count(action.get("timeout"), 1)
+        if timeout is None:
+            return self._refuse(action, "timeout must be a positive integer", think)
         t_start = self.time
         wait = WaitForNotificationTimeout(time_created=t_start, timeout=real_time.wait_timeout(self.config, timeout))
         ended_by = wait_for_next_notification(wait, lambda: self.time, self._run_cycle, self._notification_pending)
@@ -747,8 +751,17 @@ class HydraulicRigEnv:
         self._entry("fix_lookup", t_start, think, 0, component=component)
         return result, None
 
+    def _revision_open(self):
+        """Whether a diagnosis now is the one revision of the switch revise_after_repair: a diagnosis stands, no declaration was
+        made, the switch holds for the kind of the asset, one of the agent's work orders has closed, and no revision was made."""
+        return (self.diagnosed and not self.declared and not self.revised and self.config.revision_on()
+                and any(o.status == "closed" for o in self.clock.orders))
+
     def _submit_diagnosis(self, action, think):
-        if self.diagnosed or self.declared:
+        revision = self._revision_open()
+        if self.revised:
+            return self._refuse(action, REVISED_REASON, think)
+        if (self.diagnosed or self.declared) and not revision:
             return self._refuse(action, WRITE_LOCK_REASON, think)
         diagnosis, evidence = action.get("diagnosis"), action.get("evidence_ids")
         if not isinstance(diagnosis, dict) or set(diagnosis) != set(self.config.components):
@@ -760,6 +773,8 @@ class HydraulicRigEnv:
         if not _is_evidence(evidence):
             return self._refuse(action, EVIDENCE_IDS_REASON, think)
         t_start = self.time
+        if revision:
+            return self._revise_diagnosis(levels, evidence, t_start, think)
         self.diagnosed = True
         stored = levels
         # a diagnosis is scored against the state at the cycle it is submitted in every clock mode, so its
@@ -772,6 +787,21 @@ class HydraulicRigEnv:
         self._advance(self._duration(0, 0))
         entry["t_end"] = self.time
         return {"diagnosis": stored, "evidence_ids": list(evidence)}, None
+
+    def _revise_diagnosis(self, levels, evidence, t_start, think):
+        """The one revision after a close: every component with an agent work order keeps the level that stood when its order was
+        created, which is the level of the first diagnosis, since every order follows it and no other revision precedes this one,
+        whatever the call states for it; the answer names those components. The misdiagnosis price is charged at the first write
+        alone, so the revision charges none."""
+        first = next(e for e in self.log if e["event"] == "submit_diagnosis")["diagnosis"]
+        ordered = {o.component for o in self.clock.orders}
+        kept = [c for c in self.config.components if c in ordered]
+        stored = {c: first[c] if c in ordered else levels[c] for c in self.config.components}
+        self.revised = True
+        entry = self._entry("submit_diagnosis", t_start, think, 0, diagnosis=stored, evidence_ids=list(evidence), kept=kept)
+        self._advance(self._duration(0, 0))
+        entry["t_end"] = self.time
+        return {"diagnosis": stored, "evidence_ids": list(evidence), "kept": kept}, None
 
     def _declare_insufficient_evidence(self, action, think):
         if self.diagnosed or self.declared:

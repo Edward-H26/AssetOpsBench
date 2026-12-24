@@ -69,7 +69,7 @@ def _step(row, forms, options):
         args_required = bool(ranked["required"])
         args = {"anyOf": [args, ranked]}
     properties = {"tool": {"const": row.name}, "args": args}
-    if options.expectations:
+    if options.predictions:
         expected = {}
         for name, form in forms.get(row.name, {}).items():
             schema = getattr(form, "schema", None)
@@ -90,7 +90,7 @@ def plan_schema_of(table, forms, options):
         args = _object({"observations": {"type": "array", "items": {"type": "integer", "minimum": 1},
                                           "minItems": 2, "maxItems": 2}, "series": _text()}, ("observations",))
         properties = {"tool": {"const": "recall"}, "args": args}
-        if options.expectations:
+        if options.predictions:
             properties["expect"] = _object({})
         variants.append(_object(properties, ("tool", "args")))
     steps = {"type": "array", "minItems": 1, "items": {"anyOf": variants}}

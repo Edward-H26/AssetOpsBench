@@ -8,8 +8,9 @@ them under the recorded clock, and compares every answer, the files the episode 
 scores.csv with those of the run (replay_check/). The table check runs tables_from_runs/
 and leaderboard.py again on a scratch root of links to the runs, with the parameters, the cutoffs and the runs in
 progress that the index recorded and the published subsets of the results folder, and compares every CSV file byte for
-byte, every Markdown file apart from its date line, the LaTeX form of the main tables, and the index apart from the folders left unread, which the scratch
-root does not hold. VERIFY.md names runs, files, rows and columns and never a value, so it may sit beside the tables.
+byte, every Markdown file apart from the folder of the runs and the runs that the leaderboard leaves out, the LaTeX form of the
+main tables, and the index apart from the folders left unread, which the scratch root does not hold. VERIFY.md names runs, files,
+rows and columns and never a value, so it may sit beside the tables.
 --certify replays one run folder alone, with no results folder, and writes its replay certificate into it when the replay
 passes on the store kind and the platform that the run recorded, on a clean tree that holds the run's identity files, a clone of a
 commit that replay_check match names (replay_check/ certify). The record check (--record) asks of every run of record of the
@@ -178,14 +179,13 @@ def csv_differences(name, expected, actual):
 
 
 def markdown_lines(path, kind):
-    """The lines of a Markdown file that must match: aggregate.md without its title line, which carries the date, and with
-    the folder of the runs blanked, and LEADERBOARD.md without the line that carries the date."""
+    """The lines of a Markdown file that must match: aggregate.md with the folder of the runs blanked, and LEADERBOARD.md without
+    the runs left out. No page carries a date, so two builds from the same inputs write the same lines."""
     lines = Path(path).read_text(encoding="utf-8").splitlines()
-    if kind == "aggregate.md":  # the title follows the lines that open every page of a development or a registered root
-        title = next((i for i, line in enumerate(lines) if line.startswith("# ")), 0)
-        return [re.sub(r"^Run folders under `[^`]*`", "Run folders under `ROOT`", line) for line in lines[:title] + lines[title + 1:]]
-    if kind == "LEADERBOARD.md":  # the date, and the runs left out, which the rebuild on the index's inputs alone cannot list
-        return [line for line in lines if not line.startswith(("- Written on ", "- Left out of every table: "))]
+    if kind == "aggregate.md":
+        return [re.sub(r"^Run folders under `[^`]*`", "Run folders under `ROOT`", line) for line in lines]
+    if kind == "LEADERBOARD.md":  # the runs left out, which the rebuild on the index's inputs alone cannot list
+        return [line for line in lines if not line.startswith("- Left out of every table: ")]
     return lines
 
 

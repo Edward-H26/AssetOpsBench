@@ -1,6 +1,7 @@
 import asyncio
 import json
 import time
+from pathlib import Path
 from CausalDiagnosis.experiments.table_definitions.experiment_tables import EPISODE_WALL_LIMIT_S, HEALTH_TIMEOUT_S, INFRASTRUCTURE_REPLAYS, STOP_AFTER_FAILURES
 from CausalDiagnosis.experiments.episode_runners import attempt_error_classes as failures
 from CausalDiagnosis.utils import model_request_retry as retry
@@ -16,6 +17,9 @@ RUNNER_ENDS = {"finish": "finish", "max_steps": "own_limit", "loop": "own_limit"
 ATTEMPT_FOLDER = "attempt1"  # the attempt that the infrastructure broke, set aside inside its episode folder
 SERVER_CHECK_FOLDER = "server_check"  # the scratch folder of the tool listing before the first episode of a run
 HARNESS_FILE = "harness.json"  # what the harness did to an episode
+# the facts of a cut that wall_cut.cut_end reads, which harness.json keeps for each attempt so that a service end by the model
+# service can be told from one by an open tool call
+CUT_FACTS = ("failed_span_open", "tool_call_open", "model_request_open")
 
 
 def run_limited(make_coroutine, limit_s=None):
@@ -151,9 +155,20 @@ def harness_record(attempts, aside):
     def part(a):
         return {"class": a["class"], "kinds": a["kinds"], "health": a["health"], "error": a["harness_error"] or a["error"],
                 "finish_by": a["finish_by"], "finish": a["finish"], "runner_end": a["runner_end"], "wall_limit": a["cut"],
-                "cut_end": a.get("cut_end", ""), "cut_probe": a.get("cut_probe"), "cache_flush": a.get("cache_flush")}
+                "cut_end": a.get("cut_end", ""), "cut_probe": a.get("cut_probe"), "cut_facts": a.get("cut_facts"),
+                "cache_flush": a.get("cache_flush")}
     return {"attempts": len(attempts), "set_aside": None if aside is None else {**part(attempts[0]), "folder": aside},
             "standing": part(attempts[-1])}
+
+
+def attempt_folders(episode_dir):
+    """[(attempt, folder)] of an episode folder: the attempt set aside first, as attempt 0 in its folder ATTEMPT_FOLDER, when the
+    folder holds it, then the attempt that stands, in the episode folder itself, numbered after it. The order is the order in
+    which the attempts were played."""
+    episode_dir = Path(episode_dir)
+    aside = episode_dir / ATTEMPT_FOLDER
+    folders = [aside] if aside.is_dir() else []
+    return list(enumerate([*folders, episode_dir]))
 
 
 def harness_settings():

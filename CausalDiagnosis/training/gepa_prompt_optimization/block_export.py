@@ -11,8 +11,9 @@ def export(argv):
     """Writes the final block of a finished loop to blocks/<name>.txt of the training folder with its record, the block that the
     gepa, gepa_score_only or ft_gepa variant of run_episodes/ plays on the loop's fold, the score-only card only from a loop
     on the base weights and under a name of its own, and refuses to replace a
-    different block. The record names the fold, the adapter the loop played on and the counts of the loop that the table of what
-    each agent trained on prints."""
+    different block. The record names the fold, the adapter the loop played on, the counts of the loop that the table of what
+    each agent trained on prints and the code identity that run.json of the loop records, which the start check of a run on the
+    block compares with the run's own."""
     ap = argparse.ArgumentParser(description="the final block of a finished online loop of GEPA, for the variants of the training table")
     ap.add_argument("run", help="the run folder of gepa_prompt_optimization.py")
     ap.add_argument("--training-root", default=None, help="the training folder, HYD_TRAINING by default")
@@ -48,7 +49,8 @@ def export(argv):
               "run": run_dir.name,
               "candidate": final, "characters": len(block),
               "sha256": hashlib.sha256(block.encode("utf-8")).hexdigest(), "adapter": meta.get("adapter"), **loop_counts(result),
-              "stamp": meta.get("stamp"), "built_from": [run_reference(run_dir), *built_from(meta.get("adapter"))],
+              "stamp": meta.get("stamp"), "code_identity": (meta.get("code") or {}).get("identity"),
+              "built_from": [run_reference(run_dir), *built_from(meta.get("adapter"))],
               "exported": datetime.now().isoformat(timespec="seconds")}
     write_json(target.with_suffix(".json"), record)
     print(f"wrote {target}: the block of candidate {final}, {len(block)} characters")

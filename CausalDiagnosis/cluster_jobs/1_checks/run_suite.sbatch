@@ -77,7 +77,7 @@ run_suite() {
     clean_run python -m pytest "$test_id" -q -p no:cacheprovider < /dev/null >> "$out/rerun.log" 2>&1
     echo "RERUN $? $test_id"
   done < "$out/failed.txt"
-  echo "CD_SUITE_DONE $out"
+  echo "CAUSALDIAGNOSIS_SUITE_DONE $out"
   return "$status"
 }
 

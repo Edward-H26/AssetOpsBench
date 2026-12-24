@@ -215,7 +215,7 @@ DECLARATION_TOOL, CLOCK_TOOLS, MANUAL_TOOL = "declare_insufficient_evidence", ("
 def _task_description(names):
     """TaskAgent's description from the names of the tools it holds (a text names only what the row serves): the
     declaration, the clock and the repair manual each where its tool is held, so that with every task tool it is the text of CausalDiagnosis_DESCRIPTIONS
-    and on the level without the CausalDiagnosis MCP it names the profile, the diagnosis and the end of the task alone."""
+    and on the level without the CausalDiagnosis MCP it names every one but the repair manual, the clock where the row lists it."""
     text = ("The TaskAgent works on the task itself. It reads the asset profile with the rules of the task, records a diagnosis of the asset"
             + (" or a declaration that the evidence is insufficient" if DECLARATION_TOOL in names else "") + ", and ends the task.")
     also = (["Where the task has a clock it also reads the clock and waits for notifications"] if all(t in names for t in CLOCK_TOOLS) else [])         + (["where repair rules hold it looks up the repair manual"] if MANUAL_TOOL in names else [])

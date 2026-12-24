@@ -135,8 +135,8 @@ async def test_a_recorded_clock_gives_both_surfaces_the_recorded_wall_time(world
 async def test_a_repeated_profile_opens_with_the_call_that_first_returned_it_and_raw_never_does(world, tmp_path, row):
     """The transcript keeps the hash of a shorter profile without its key unchanged, so a profile process per call finds the
     first call that returned the same profile, counting every call of the episode, also where a receipt that differs on every
-    call follows it; raw is written as before. The control: a profile that hashes its whole text with the receipt is never
-    found again on the priced row."""
+    call follows it; raw is written whole on every call, and its line keeps no hash. The control: a profile that hashes its
+    whole text with the receipt is never found again on the priced row."""
     path = start(tmp_path, row)
     calls = [(TASK_SERVER, "get_asset_profile", {}), ("iot", "sites", {}), (TASK_SERVER, "get_asset_profile", {}),
              (TASK_SERVER, "get_asset_profile", {"response_format": "raw"}), (TASK_SERVER, "get_asset_profile", {"response_format": "raw"})]

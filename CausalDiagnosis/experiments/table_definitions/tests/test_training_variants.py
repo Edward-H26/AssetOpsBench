@@ -3,12 +3,15 @@ variant and its fold, the block of a GEPA variant reaches the three agents at on
 a fine tuned variant sends the model with its adapter's name while the run keeps the base model and the agent's label, a variant
 whose adapter or block is missing or belongs to another agent, arm or fold stops before any episode, a trained run plays the
 test episodes of the fold its model holds out alone, and the training starts play the training seeds of that model at the sampling temperature in
-the mode training. Stand-in endpoints and fake runners take the place of every model, and the run folders and the training
-folders go under tmp_path."""
-from CausalDiagnosis.utils.paths import CONFIGS, preset_files
+the mode training. The start check gives a trained variant one more reason when the code identity behind its adapter or its block
+is not the run's own, and a loop of GEPA on such an adapter does not start on the registered split. Stand-in endpoints and fake
+runners take the place of every model, and the run folders and the training folders go under tmp_path."""
+from CausalDiagnosis.utils.paths import CONFIGS, GRIDS, preset_files
 import hashlib
 import importlib.util
+import itertools
 import json
+import random
 import types
 from pathlib import Path
 
@@ -17,6 +20,7 @@ import pytest
 from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import CAUSAL_SERVER, RIG_SERVER
 from CausalDiagnosis.experiments.episode_runners.run_folder_layout import episode_name, read_rows
 from CausalDiagnosis.experiments.episode_runners.run_configuration import load_config, load_world
+from CausalDiagnosis.experiments.table_definitions.experiment_tables import TRAINING_PRESET
 from CausalDiagnosis.utils.json_files import read_json, write_json
 from CausalDiagnosis.utils.atomic_writes_and_locks import READ_ONLY_TABLES
 from CausalDiagnosis.datasets.hyd_1.hyd_1_tables import default_facts_path
@@ -368,7 +372,7 @@ def test_the_training_starts_play_the_training_seeds_at_the_sampling_temperature
     assert meta["mode"] == training.TRAINING_MODE and meta["starts"] == "training" and meta["training_sample"] == 2
     assert meta[training.TRAINING_FOLD_KEY] == 2 and meta[training.TRAINING_SPLIT_KEY] == training.DEVELOPMENT
     assert meta["seeds"] == expected and meta["master_seed"] == 42 and not any("pool" in key for key in meta)
-    assert meta["sampling_temperature"] == training.numbers(RIG).sampling_temperature == 0.7 and meta["training_variant"] == training.AS_RELEASED
+    assert meta["sampling_temperature"] == training.numbers(RIG).sampling_temperature == 1.0 and meta["training_variant"] == training.AS_RELEASED
     assert FakePlanExecute.seen["temperature"] == training.numbers(RIG).sampling_temperature
 
 
@@ -631,3 +635,244 @@ def test_the_adapter_and_the_block_records_name_the_runs_they_were_built_from(tm
     write_json(record_path, {**read_json(record_path), "built_from": loop, "stamp": "development"})
     _text, block = training.block_of("causal", "gepa", 1, RIG, root)
     assert training.built_from(block) == loop and block["stamp"] == "development" and training.built_from(None) == []
+
+
+def _identities(seed, count):
+    """count code identities drawn from a generator of their own, 64 hex digits each as the hash that run.json records."""
+    rng = random.Random(seed)
+    return [f"{rng.getrandbits(256):064x}" for _ in range(count)]
+
+
+def _with_identity(record, identity):
+    """A training record with the code identity behind it, and without the field for None, as a record written before it."""
+    return record if identity is None else {**record, "code_identity": identity}
+
+
+def _identity_folder(root, agent, fold, data_identity, block_identity, marker=False):
+    """A training folder of one agent and fold for every trained variant: the data manifest with data_identity, the adapters of
+    both arms or, on a marker fold, a gate below the minimum, and the block of every variant that plays one, each record with
+    block_identity."""
+    data_sha = _data(root, agent, fold, _with_identity({**DATA, "gate": BELOW} if marker else DATA, data_identity))
+    weights = {} if marker else {arm: _adapter(root, agent, arm, fold, weights=arm.encode(), data_sha=data_sha)
+                                 for arm in (training.FILTERED, training.UNFILTERED)}
+    for base, card in training.BLOCK_OF.values():
+        _block(root, agent, base, fold, card=card, adapter_weights=weights.get(training.ARM_OF.get(base)))
+        path = root / "blocks" / f"{training.block_name(agent, base, fold, RIG, card)}.json"
+        write_json(path, _with_identity(read_json(path), block_identity))
+
+
+def _other_rules_of_record(monkeypatch):
+    """Stands as of record the rules of the start check that a tree of the tests cannot pass, the tree and the files the driver
+    loaded, the data and the open values, with the endpoints of a model agent and one run in flight for a preset with a clock, as
+    the wiring check of the registered order of test_cluster_jobs.py does, so that a reason of a trained variant stands alone."""
+    def no_reason(*args, **kwargs):
+        return []
+
+    monkeypatch.setattr(run_episodes.start_check, "tree_reasons", no_reason)
+    monkeypatch.setattr(run_episodes.agent_kinds, "MODEL_AGENTS", frozenset())
+    for name in ("untracked_loaded", "data_reasons", "open_reasons"):
+        monkeypatch.setattr(run_episodes.ledger.code_identity, name, no_reason)
+    monkeypatch.setenv("GRID_PARALLEL", str(run_episodes.RUNS_IN_FLIGHT))
+
+
+def test_the_start_check_names_the_code_identity_exactly_when_the_one_behind_a_trained_variant_is_missing_or_another(tmp_path, monkeypatch):
+    """For generated identities of a run, of the data of an agent and fold and of the loops of its blocks, the start check of every
+    variant of the training table, on a fold with adapters and on a fold whose gate left it without one, gives one reason that holds
+    the words code identity exactly when an input the variant plays has an identity that is missing or not the run's own, and the
+    reason names the run's identity and each such input with the identity behind it: the data manifest stands behind an adapter and
+    behind a marker, the record of its loop behind a block. The variant without training plays neither and never gets the reason,
+    and with the other rules of record the check gives no other reason."""
+    _other_rules_of_record(monkeypatch)
+    run = {}
+    monkeypatch.setattr(run_episodes.ledger, "code_record", lambda agent, root=None: {"identity": run["identity"]})
+    config_name, config = load_config(TRAINING_PRESET)
+    parser, agent, fold = run_episodes.build_parser(), training.TRAINED_AGENTS[-1], training.TRAINING_FOLDS[0]
+    kinds = ("own", "other", "missing")
+    checked = set()
+    for case, (data_kind, block_kind) in enumerate(itertools.product(kinds, kinds)):
+        own, other_data, other_block = _identities(case, 3)
+        identities = {"own": own, "missing": None}
+        data_identity, block_identity = identities.get(data_kind, other_data), identities.get(block_kind, other_block)
+        for marker in (False, True):
+            root = tmp_path / f"case{case}_{'marker' if marker else 'trained'}"
+            _identity_folder(root, agent, fold, data_identity, block_identity, marker)
+            monkeypatch.setenv("HYD_TRAINING", str(root))
+            run["identity"] = own
+            for variant in training.TRAINING_VARIANTS:
+                adapter = variant in training.ARM_OF
+                block = variant in training.BLOCK_OF and not (marker and adapter)  # a marker fold has no adapter for a loop to play on
+                expected = [identity for played, identity in ((adapter, data_identity), (block, block_identity)) if played and identity != own]
+                args = ["--config", config_name, "--agent", agent, "--starts", "sampled", "--training-variant", variant,
+                        *([] if variant == training.AS_RELEASED else ["--training-fold", str(fold)])]
+                reasons = run_episodes.start_check.registration(parser.parse_args(args), config, config_name, None)
+                found = [reason for reason in reasons if "code identity" in reason]
+                assert [reason for reason in reasons if reason not in found] == [], (variant, marker, reasons)
+                assert len(found) == (1 if expected else 0), (variant, marker, data_kind, block_kind, found)
+                for reason in found:
+                    assert own in reason and all((identity or "no code identity") in reason for identity in expected), (variant, reason)
+                    # the reason names the input whose identity differs, and no input whose identity is the run's own
+                    assert ("the data of" in reason, "the loop of the block" in reason) == (
+                        adapter and data_identity != own, block and block_identity != own), (variant, marker, reason)
+                checked.add((variant, marker, bool(expected)))
+    # every variant was checked with and without a difference behind it, but the variant without training, which plays no input
+    assert {(variant, marker) for variant, marker, differs in checked if differs} == {
+        (variant, marker) for variant in training.TRAINING_VARIANTS if variant != training.AS_RELEASED for marker in (False, True)}
+    assert {(variant, marker) for variant, marker, differs in checked if not differs} == {
+        (variant, marker) for variant in training.TRAINING_VARIANTS for marker in (False, True)}
+
+
+def test_every_evaluation_line_of_the_training_table_keeps_its_reasons_and_gets_one_more_on_an_input_of_another_identity(tmp_path, monkeypatch):
+    """The differential of the comparison of the code identity on the same inputs: every line of grid_training_evaluation.txt, as
+    its job plays it, against a training folder of every agent and fold whose records carry the run's own identity, gets the
+    reasons of the start check without the comparison (foreign_code standing as none), and against a folder whose records carry
+    another identity or none, those reasons and one more on every line of a trained variant and none more on the line without
+    training. The run's own identity is the one that ledger.code_record gives the agent, read once per agent, and the other rules
+    stand as of record."""
+    _other_rules_of_record(monkeypatch)
+    own = {agent: run_episodes.ledger.code_record(agent)["identity"] for agent in training.TRAINED_AGENTS}
+    monkeypatch.setattr(run_episodes.ledger, "code_record", lambda agent, root=None: {"identity": own[agent]})
+    [other] = _identities(3, 1)
+    folders = {}
+    for kind in ("own", "other", "missing"):
+        folders[kind] = tmp_path / kind
+        for agent in training.TRAINED_AGENTS:
+            identity = {"own": own[agent], "other": other, "missing": None}[kind]
+            for fold in training.TRAINING_FOLDS:
+                _identity_folder(folders[kind], agent, fold, identity, identity)
+    lines = [line for line in (GRIDS / "grid_training_evaluation.txt").read_text(encoding="utf-8").splitlines() if line and not line.startswith("#")]
+    parser, played = run_episodes.build_parser(), set()
+    for line in lines:
+        a = parser.parse_args([*line.split(), "--model", MODEL, "--base-url", "http://127.0.0.1:9/v1", "--starts", "sampled", "--replicate", "1"])
+        config_name, config, _prices = run_episodes.configure(a)
+        found = {}
+        for kind, root in folders.items():
+            monkeypatch.setenv("HYD_TRAINING", str(root))
+            with monkeypatch.context() as without:
+                without.setattr(run_episodes.start_check, "foreign_code", lambda a, config: [])
+                found[kind] = [run_episodes.start_check.registration(a, config, config_name, None)]
+            found[kind].append(run_episodes.start_check.registration(a, config, config_name, None))
+        # the identity of the records moves no other reason, and the run's own identity adds none
+        unchecked = found["own"][0]
+        assert found["other"][0] == found["missing"][0] == found["own"][1] == unchecked, (line, found)
+        for kind, held in (("other", other), ("missing", "no code identity")):
+            checked = found[kind][1]
+            added = checked[len(unchecked):]
+            assert checked[:len(unchecked)] == unchecked, (line, kind, checked)
+            assert len(added) == (0 if a.training_variant == training.AS_RELEASED else 1), (line, kind, added)
+            assert all("code identity" in reason and own[a.agent] in reason and held in reason for reason in added), (line, kind, added)
+        played.add((a.agent, a.training_variant))
+    assert played == {(agent, variant) for agent in training.TRAINED_AGENTS for variant in training.TRAINING_VARIANTS}
+
+
+def test_a_run_whose_adapter_was_trained_on_data_of_another_code_identity_records_the_reason_in_run_json(tmp_path, monkeypatch):
+    """A fine tuned run of a trial on the development split records under adapter the code identity of the data its adapter
+    trained on. On data of another identity than its own it carries the stamp development with one reason among stamp_reasons that
+    holds the words code identity and names the data of the adapter and both identities, the reason that the trial reads from
+    run.json, and on data of the identity that its run.json records it carries no such reason. The run plans no episode, since a
+    trained variant plays the test set and run.json holds what the reason is checked on."""
+    monkeypatch.setenv("API_KEY", "stand-in-key")
+    monkeypatch.setattr(agent_runs, "agent_as_tool_runner_class", lambda: FakeAgentAsTool)
+    _served(monkeypatch)
+    monkeypatch.setattr(run_episodes.start_states, "fold_replicate_seeds", lambda *args, **kwargs: [])
+    adapter, trial = training.adapter_name("agent_as_tool", "ft", 1, RIG), {training.TRAINING_SPLIT_KEY: training.DEVELOPMENT}
+
+    def played_on(name, identity):
+        root = tmp_path / name / "training"
+        _adapter(root, "agent_as_tool", training.FILTERED, 1, data_sha=_data(root, "agent_as_tool", 1, {**DATA, **trial, "code_identity": identity}))
+        manifest = root / "adapters" / adapter / training.ADAPTER_MANIFEST
+        write_json(manifest, {**read_json(manifest), **trial})
+        monkeypatch.setenv("HYD_TRAINING", str(root))
+        run_episodes.main(["--config", "base", "--agent", "agent_as_tool", "--model", MODEL, "--base-url", "http://127.0.0.1:9/v1", "--seeds", "1",
+                           "--starts", "sampled", "--training-variant", "ft", "--training-fold", "1", "--training-split", training.DEVELOPMENT,
+                           "--out", str(tmp_path / name / "runs")])
+        run_dir = _run_dir(tmp_path / name / "runs")
+        meta = read_json(run_dir / "run.json")
+        assert meta["episodes_planned"] == 0 and read_rows(run_dir) == []
+        assert meta["adapter"]["name"] == adapter and meta["adapter"]["code_identity"] == identity
+        return meta, [reason for reason in meta.get("stamp_reasons") or [] if "code identity" in reason]
+
+    [other] = _identities(0, 1)
+    meta, found = played_on("other", other)
+    own = meta["code"]["identity"]
+    assert own != other and meta["stamp"] == "development"
+    assert len(found) == 1 and all(word in found[0] for word in (adapter, other, own)), found
+    meta, found = played_on("own", own)
+    assert meta["code"]["identity"] == own and found == []
+
+
+def test_a_loop_of_gepa_on_an_adapter_of_another_code_identity_is_refused_on_the_registered_split(tmp_path, monkeypatch):
+    """The rule applied to the loop: a loop of GEPA on the registered split starts only when the start check gives no reason, so a
+    loop on the adapter whose data was sampled on another code identity than the loop's own is refused by name before its run folder
+    exists, while the same loop on data of its own identity passes to its run.json, in a tree whose other rules are of record."""
+    from CausalDiagnosis.training import gepa_prompt_optimization as gepa_online
+
+    def reached(*args, **kwargs):
+        raise Reached
+
+    _other_rules_of_record(monkeypatch)
+    monkeypatch.setattr(run_episodes, "run_meta", reached)
+    own, other = _identities(1, 2)
+    monkeypatch.setattr(run_episodes.ledger, "code_record", lambda agent, root=None: {"identity": own})
+    out = tmp_path / "runs"
+    a = gepa_online.build_parser().parse_args(["--model", MODEL, "--reflection-model", "r", "--reflection-base-url", "http://127.0.0.1:9/v1",
+                                              "--training-variant", "ft", "--training-fold", "1", "--out", str(out)])
+    config_name, config = load_config(a.config)
+    runner = types.SimpleNamespace(config_name=config_name, facts_path=None)
+    adapter = training.adapter_name(a.agent, a.training_variant, a.training_fold, RIG)
+
+    def online(identity):
+        root = tmp_path / identity / "training"
+        _adapter(root, a.agent, training.FILTERED, a.training_fold,
+                 data_sha=_data(root, a.agent, a.training_fold, {**DATA, "code_identity": identity}))
+        monkeypatch.setenv("HYD_TRAINING", str(root))
+        gepa_online.run_loop.run_online(a, ["gepa_online.py"], gepa_online.driver_settings(a), runner, config, None, [], None)
+
+    with pytest.raises(SystemExit, match=f"a loop of GEPA on the registered split .*the data of the adapter {adapter} has the code identity {other}"):
+        online(other)
+    with pytest.raises(Reached):
+        online(own)
+    assert not out.exists()
+
+
+def _loop_of_identity(root, fold, identity):
+    """A finished loop of GEPA under the verifier's card on the CausalDiagnosis agent without training, with one stream episode and
+    one answered proposal, whose run.json records the code identity identity, and none for None."""
+    from CausalDiagnosis.training import gepa_prompt_optimization as gepa_online
+
+    run = root / f"loop_f{fold}"
+    write_json(run / "run.json", {"mode": gepa_online.MODE, "training_fold": fold, "adapter": None,
+                                  "gepa": {"card": "verifier", "agent": "causal", "training_variant": training.AS_RELEASED, "training_fold": fold,
+                                           training.FOLD_CONVENTION_KEY: training.FOLD_CONVENTION},
+                                  **({} if identity is None else {"code": {"identity": identity}})})
+    episode = {"call": 1, "episode": episode_name(1, call=1), "candidate": "c001", "phase": "stream", "left_out": False}
+    write_json(run / gepa_online.RESULT, {"status": "finished", "final_candidate": "c001", "episodes": [episode], "episodes_played": 1,
+                                          "proposals": 1, "proposals_answered": 1})
+    (run / "candidates").mkdir()
+    (run / "candidates" / f"c001_{gepa_online.BLOCK}.txt").write_text(BLOCK, encoding="utf-8")
+    return run
+
+
+def test_the_export_writes_the_code_identity_of_the_loop_that_the_start_check_compares_with_the_run(tmp_path, monkeypatch):
+    """The record of an exported block carries the code identity that run.json of its loop records, none for a loop that records
+    none, block_of carries it into the record of the run, and the start check of a run of gepa on that block gives the reason of the
+    code identity, naming the block and both identities, exactly when the run plays another identity."""
+    from CausalDiagnosis.training import gepa_prompt_optimization as gepa_online
+
+    loop_identity, run_identity = _identities(2, 2)
+    root = tmp_path / "training"
+    target = gepa_online.main(["export", str(_loop_of_identity(tmp_path / "loops", 1, loop_identity)), "--training-root", str(root)])
+    assert read_json(target.with_suffix(".json"))["code_identity"] == loop_identity
+    _text, record = training.block_of("causal", "gepa", 1, RIG, root)
+    assert record["code_identity"] == loop_identity
+    unrecorded = gepa_online.main(["export", str(_loop_of_identity(tmp_path / "loops", 2, None)), "--training-root", str(root)])
+    assert read_json(unrecorded.with_suffix(".json"))["code_identity"] is None
+    _other_rules_of_record(monkeypatch)
+    monkeypatch.setenv("HYD_TRAINING", str(root))
+    config_name, config = load_config(TRAINING_PRESET)
+    line = run_episodes.build_parser().parse_args(["--config", config_name, "--agent", "causal", "--starts", "sampled",
+                                                   "--training-variant", "gepa", "--training-fold", "1"])
+    for identity, count in ((loop_identity, 0), (run_identity, 1)):
+        monkeypatch.setattr(run_episodes.ledger, "code_record", lambda agent, root=None, identity=identity: {"identity": identity})
+        reasons = run_episodes.start_check.registration(line, config, config_name, None)
+        assert len(reasons) == count and all(all(word in reason for word in ("code identity", record["name"], loop_identity, run_identity))
+                                             for reason in reasons), reasons

@@ -7,6 +7,7 @@ import asyncio
 import json
 import os
 import time
+from fractions import Fraction
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -18,6 +19,8 @@ from CausalDiagnosis.evaluation.result_tables import leaderboard
 from CausalDiagnosis.experiments.run_verification import run_ledger as ledger
 from CausalDiagnosis.experiments.cluster_runs import pending_grid_lines as pending_lines
 from CausalDiagnosis.experiments.episode_runners import run_episodes
+from CausalDiagnosis.experiments.episode_runners.run_episodes import harness_rule
+from CausalDiagnosis.experiments.table_definitions import experiment_tables as design
 from CausalDiagnosis.experiments.episode_runners import wall_cut
 from CausalDiagnosis.experiments.episode_runners.run_folder_layout import HIDDEN, STATE_FILE, read_rows
 from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import RIG_SERVER
@@ -185,6 +188,30 @@ def test_three_episodes_in_a_row_stop_the_run_with_status_75_without_run_json_an
     assert any(e["what"] == failures.STOP_EVENT for e in ledger.load(run_dir)["events"])
     assert list(pending_lines.finished_runs([tmp_path / "runs"])) == []
     assert leaderboard.progress_state(run_dir) == "stopped"
+
+
+def test_stop_count_fits_the_reserve_of_a_job_on_a_grid():
+    """The stop count is the most harness error rows in a row that the reserve of one job holds, the share of its time limit
+    that the pilot leaves unprojected, when each row lasts as long as a harness error row can before credits, its attempt and
+    the replays of the infrastructure under the wall limit each, and 1 when the reserve holds none: on a grid of the four
+    quantities, the declared ones among them, the count times that row fits the reserve and one row more does not. The declared
+    count is the count of the declared quantities, and the harness block of run.json states it."""
+    jobs = sorted({design.JOB_LIMIT_S, 600, 3600, 6 * 3600, 48 * 3600})
+    shares = sorted({design.PROJECTION_SHARE, Fraction(0), Fraction(1, 4), Fraction(1, 2), Fraction(9, 10), Fraction(1)})
+    replays = sorted({design.INFRASTRUCTURE_REPLAYS, 0, 2, 5})
+    walls = sorted({design.EPISODE_WALL_LIMIT_S, 60, 900, 7200})
+    for job in jobs:
+        for share in shares:
+            for replay in replays:
+                for wall in walls:
+                    count = design.stop_after_failures(job, share, replay, wall)
+                    reserve, row = job * (1 - share), (1 + replay) * wall
+                    assert isinstance(count, int) and count >= 1
+                    assert count * row <= reserve or count == 1, (job, share, replay, wall)
+                    assert (count + 1) * row > reserve, (job, share, replay, wall)
+    declared = design.stop_after_failures(design.JOB_LIMIT_S, design.PROJECTION_SHARE, design.INFRASTRUCTURE_REPLAYS,
+                                          design.EPISODE_WALL_LIMIT_S)
+    assert design.STOP_AFTER_FAILURES == declared == harness_rule.harness_settings()["stop_after_failures"]
 
 
 def test_cut_replies_counts_the_calls_that_ended_at_the_token_cap():
@@ -475,3 +502,24 @@ def test_the_cached_tokens_of_an_episode_sum_the_counts_of_its_answered_calls_an
     assert [harness_rule.cached_tokens(counted, flag) for flag in (None, False, True)] == [40, 40, 40]
     assert [harness_rule.cached_tokens(missing, flag) for flag in (None, False, True)] == ["", "", 40]
     assert harness_rule.cached_tokens([], None) == 0
+
+
+def test_harness_json_keeps_the_facts_of_a_cut_for_each_attempt(tmp_path, monkeypatch):
+    """The part of harness.json of an attempt cut at the wall limit holds the three facts that cut_end read, and the part of an
+    attempt that was not cut holds none; the facts are those the stub of the runner left at the cut."""
+    stub = _causal(errors=("WallLimit: the episode passed 1800 s", None), ends=("cancelled", "max_steps"), cut=REQUEST_OPEN)
+    monkeypatch.setattr(run_episodes.agent_runs, "run_causal", stub)
+    run_dir = _main(tmp_path, monkeypatch, healthy=False)
+    record = read_json(run_dir / "seed000000" / run_episodes.HARNESS_FILE)
+    assert record["set_aside"]["cut_facts"] == {name: REQUEST_OPEN[name] for name in harness_rule.CUT_FACTS}
+    assert record["standing"]["cut_facts"] is None and not record["standing"]["wall_limit"]  # the control: the second attempt was not cut
+
+
+def test_the_attempt_folders_of_an_episode_put_the_attempt_set_aside_first(tmp_path):
+    """An episode folder with the folder of an attempt set aside gives that attempt first and the episode folder after it; one
+    without gives the episode folder alone, as attempt 0."""
+    episode_dir = tmp_path / "seed000000"
+    episode_dir.mkdir()
+    assert harness_rule.attempt_folders(episode_dir) == [(0, episode_dir)]
+    (episode_dir / harness_rule.ATTEMPT_FOLDER).mkdir()
+    assert harness_rule.attempt_folders(episode_dir) == [(0, episode_dir / harness_rule.ATTEMPT_FOLDER), (1, episode_dir)]

@@ -4,7 +4,9 @@ Every digest is the SHA-256 of a canonical JSON text whose keys keep the order t
 counts as a change. The digests are keyed by the SHA-256 of the facts file, since most of the values they cover depend on
 it, and they hold no value computed from the data, which is why the digest file may enter the repository. The digest
 presets are every preset file of configs/, composed as the drivers compose it and read from the folder when the digests
-are computed, so a new preset file is covered without an edit. The families are config (EpisodeConfig() field by field
+are computed, so a new preset file is covered without an edit. The texts and the scripted families hold every preset at both
+levels of the diagnostics server: the level without it is composed by the driver's own switch (WITHOUT_SERVER) and its keys
+carry the switch's marker after the family. The families are config (EpisodeConfig() field by field
 and every preset), starts (the start, schedule, hazard table and fix history of seeds 0 to 199 per preset), logs and
 verdicts (the reference policies on the development seeds of every preset), scripted (the files of the scripted wiring
 episode through both servers on every preset that replays byte for byte through server processes, and one episode of the
@@ -51,7 +53,17 @@ from CausalDiagnosis.utils import numeric_configuration  # noqa: E402
 
 FORMAT = 1
 FAMILIES = ("config", "starts", "logs", "scripted", "texts", "models")
-RESERVED_PRESET_NAMES = ("default", "rows")  # the keys config.default, scripted.rows and texts.rows hold these beside the presets
+WITHOUT_SERVER = ("--no-diagnostics",)  # the driver arguments of a row without the diagnostics server (run_episodes/command_line.py)
+
+
+def marker(flags):
+    """The word that marks the keys of a level: the argparse destination of its driver arguments, no_diagnostics for
+    WITHOUT_SERVER."""
+    return "_".join(flag.lstrip("-").replace("-", "_") for flag in flags)
+
+
+# the keys config.default, scripted.rows, texts.rows and those of the level without the server hold these beside the presets
+RESERVED_PRESET_NAMES = ("default", "rows", marker(WITHOUT_SERVER))
 START_SEEDS = tuple(range(200))
 SCRIPTED_SEEDS = 2
 SCRIPTED_FILES = ("hidden/log.json", "released.json", "predictions.json", "episode.json")
@@ -81,9 +93,18 @@ def presets():
     return names
 
 
-def preset(name):
-    """The EpisodeConfig of a preset of configs/, composed as the drivers compose it."""
-    return load_config(name)[1]
+def preset(name, flags=()):
+    """The EpisodeConfig of a preset of configs/, composed as the drivers compose it, and under driver arguments the same preset
+    with the fields that those arguments change in the driver's own composition. A field that the driver writes into every
+    composition, with the arguments or without them, does not enter."""
+    config = load_config(name)[1]
+    if not flags:
+        return config
+    from CausalDiagnosis.experiments.episode_runners.run_episodes import command_line
+
+    plain, level = (command_line.configure(command_line.build_parser().parse_args(["--config", name, *extra]))[1] for extra in ((), flags))
+    changed = {field.name: getattr(level, field.name) for field in dataclasses.fields(level) if getattr(level, field.name) != getattr(plain, field.name)}
+    return type(config).from_json(dataclasses.replace(config, **changed).to_json())
 
 
 def process_presets():
@@ -164,17 +185,26 @@ def scripted_digests(world, detail, facts):
     """The files of the scripted wiring episode through both server processes on every preset of process_presets, without
     the wall clock and the path of the checkout, and one episode of the AssetOpsBench rows per digest preset and seed
     (a declared digest family). predictions.json is the diagnostics server's own file, so it changes with the server and the models."""
-    from CausalDiagnosis.experiments.episode_runners import run_episodes
     from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.offline.fit_models import MODELS_PATH, ensure_models
 
     ensure_models(facts_path=facts)
     out = {"scripted.models_used": digest(undated(json.loads(MODELS_PATH.read_text(encoding="utf-8"))))}
+    out.update(scripted_episodes(facts))
+    return out
+
+
+def scripted_episodes(facts, flags=()):
+    """The episodes of the scripted family under the driver arguments of a level: the wiring episode through the server processes
+    on every preset of process_presets and the episodes of the declared digest families."""
+    from CausalDiagnosis.experiments.episode_runners import run_episodes
+
+    out = {}
     with tempfile.TemporaryDirectory() as tmp:
         for name in process_presets():
             target = Path(tmp) / f"scripted_{name}"
             with contextlib.redirect_stdout(io.StringIO()):
                 run_episodes.main(["--config", name, "--agent", "scripted", "--seeds", str(SCRIPTED_SEEDS), "--no-grade",
-                                   "--facts", str(facts), "--out", str(target)])
+                                   "--facts", str(facts), "--out", str(target), *flags])
             run_dir = next(p for p in sorted(target.iterdir()) if p.is_dir())
             for episode in sorted(p for p in run_dir.iterdir() if p.is_dir()):
                 for rel in SCRIPTED_FILES:
@@ -185,27 +215,36 @@ def scripted_digests(world, detail, facts):
                             data.pop(key, None)
                         out[f"scripted.{name}.{episode.name}.{rel}"] = digest(data)
     for family in digest_families():
-        out.update(family.scripted(facts))
+        out.update(family.scripted(facts, flags))
     return out
 
 
 def text_digests(world, detail, facts):
-    from CausalDiagnosis.experiments.episode_runners import run_episodes  # builds the agent's surface
-    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.situation_board import Board
-    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.prompts import orientation_turn, planning_turn, summary_turn, system_prompt
-    from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import HydraulicRigEnv
     from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.main import build_server as diagnostics_server
-    from CausalDiagnosis.environment.Causal_Diagnosis_Environment.briefing import briefing
     from CausalDiagnosis.mcp_servers.Environment_Actions_MCP.main import build_server as action_server
 
-    cycles, blocks = world
     with tempfile.TemporaryDirectory() as tmp:
         action = asyncio.run(action_server(Path(tmp) / "episode.json").list_tools())
     diagnostics = asyncio.run(diagnostics_server(None).list_tools())
     out = {"texts.tools.hydraulic_rig": digest([t.model_dump(mode="json") for t in action]),
            "texts.tools.causal_diagnosis": digest([t.model_dump(mode="json") for t in diagnostics])}
+    out.update(level_texts(world, detail, facts))
+    return out
+
+
+def level_texts(world, detail, facts, flags=()):
+    """The texts of the presets and of the agent under the driver arguments of a level: the profile and the briefing at every
+    guidance level of every preset, the texts of the declared digest families, and the agent's prompts on a fixed board."""
+    from CausalDiagnosis.experiments.episode_runners import run_episodes  # builds the agent's surface
+    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.situation_board import Board
+    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.prompts import orientation_turn, planning_turn, summary_turn, system_prompt
+    from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import HydraulicRigEnv
+    from CausalDiagnosis.environment.Causal_Diagnosis_Environment.briefing import briefing
+
+    cycles, blocks = world
+    out = {}
     for name in presets():
-        config = preset(name)
+        config = preset(name, flags)
         env = HydraulicRigEnv(cycles, blocks, config)
         profile = env.reset(0)["result"]
         out[f"texts.profile.{name}"] = digest(profile)
@@ -213,23 +252,34 @@ def text_digests(world, detail, facts):
             out[f"texts.briefing.{name}.{level}"] = digest(briefing(profile, dataclasses.replace(config, guidance_level=level), env.readings_loop()))
         for family in digest_families():
             out.update(family.texts(world, name, config, facts))
-    config = preset("static")
+    config = preset("static", flags)
     env = HydraulicRigEnv(cycles, blocks, config)
     profile = env.reset(0)["result"]
     envelope = env.step({"type": "get_failure_modes", "component": ""})[0]
     question = briefing(profile, config, env.readings_loop())
     # the agent's texts as the driver builds them on the action server of the asset: its surface and the question of the episode
     surface = run_episodes.causal_surface(config.asset_id)
-    board = Board(evidence_form=surface.evidence_form, reads_take_time=surface.reads_take_time, noun=surface.noun, question=question)
+    board = Board(evidence_form=surface.evidence_form, reads_take_time=surface.reads_take_time, noun=surface.noun, question=question,
+                  server=config.diagnostics_server)
     board.set_profile(profile)
     board.set_failure_modes(envelope["result"])
     board.update_status(envelope)
-    out["texts.agent.system"] = digest(system_prompt(PLAN_LENGTH, surface))
-    out["texts.agent.orientation"] = digest(orientation_turn(question, profile, board.failure_modes, PLAN_LENGTH, surface=surface))
+    out["texts.agent.system"] = digest(system_prompt(PLAN_LENGTH, surface, config.diagnostics_server))
+    out["texts.agent.orientation"] = digest(orientation_turn(question, profile, board.failure_modes, PLAN_LENGTH, surface=surface,
+                                                             server=config.diagnostics_server))
     out["texts.agent.planning"] = digest(planning_turn(board, PLAN_LENGTH, surface=surface))
     out["texts.agent.summary"] = digest(summary_turn(board, PLAN_LENGTH, surface=surface))
     for family in digest_families():
-        out.update(family.agent_texts(question, profile, envelope, facts, detail))
+        out.update(family.agent_texts(question, profile, envelope, facts, detail, flags))
+    return out
+
+
+def marked(digests, flags):
+    """The digests of a level under the keys of that level: the marker of the level after the family."""
+    out = {}
+    for key, value in digests.items():
+        family, rest = key.split(".", 1)
+        out[f"{family}.{marker(flags)}.{rest}"] = value
     return out
 
 
@@ -267,8 +317,12 @@ def compute(facts, families=FAMILIES):
             out.update(log_digests(world, detail))
         elif family == "scripted":
             out.update(scripted_digests(world, detail, facts))
+            out.update(marked(scripted_episodes(facts, WITHOUT_SERVER), WITHOUT_SERVER))
         elif family == "texts":
             out.update(text_digests(world, detail, facts))
+            level_detail = {}
+            out.update(marked(level_texts(world, level_detail, facts, WITHOUT_SERVER), WITHOUT_SERVER))
+            detail.update(marked(level_detail, WITHOUT_SERVER))
         elif family == "models":
             out.update(model_digests(world, detail, facts))
         else:

@@ -294,19 +294,6 @@
     "fan",
     "belt"
    ]
-  },
-  "correlations": {
-   "fan": {
-    "T1": 0.9,
-    "I1": 0.5
-   },
-   "belt": {
-    "V1": 0.8,
-    "I1": 0.4
-   },
-   "bearing": {
-    "V1": 0.7
-   }
   }
  },
  "records": {

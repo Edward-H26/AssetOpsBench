@@ -24,7 +24,7 @@ BOOKKEEPING_COLUMNS = ("tool_calls", "refusals", "causal_calls", "llm_calls", "i
                        "cached_tokens",  # the cached prompt tokens of the episode's model calls, empty where a count is not known
                        "plan_steps",
                        "plans", "surprises", "revisions", "fallbacks",
-                       "standing_steps",  # the steps of the CausalDiagnosis agent whose effect already stood and made no call, empty for every other agent
+                       "saved_steps",  # the steps of the CausalDiagnosis agent whose effect already stood and made no call, empty for every other agent
                        "first_plan_mode", "replay_matches", "gepa_call",
                        "react_steps",  # the ReAct counter of the Agent-As-Tool supervisor, empty for every other agent
                        # the harness rule of every agent: who finished the episode, how the runner ended, a cut at the wall limit, the class
@@ -39,6 +39,44 @@ BOOKKEEPING_COLUMNS = ("tool_calls", "refusals", "causal_calls", "llm_calls", "i
                        # flush failed, empty on another clock
                        "server_cache_flushed")
 COLUMNS = (*META_COLUMNS, *SCORE_COLUMNS, *BOOKKEEPING_COLUMNS)
+# The class of every column of scores.csv, declared here once, the one place that decides what of a row a reader may show or send.
+# Each reader derives its list from the classes, less exclusions of its own: the public side of the episode explorer shows the
+# bookkeeping (CausalDiagnosis/episode_viewer/explorer/data.py), and the tracking export sends the columns of the verifier that
+# are no hidden fact (CausalDiagnosis/performance/tracking_export.py). A column that no class names is shown and sent by neither,
+# and a test fails until it has one (CausalDiagnosis/experiments/episode_runners/tests/test_column_classes.py), so that a column
+# added above is decided where it is added.
+# A hidden fact states a fact of the hidden state of the episode, of its scenario or of the oracle, or gives one back alone, and
+# no reader shows or sends it. An outcome is a score of the verifier, judged against the hidden state, that states none of it
+# alone. Bookkeeping is the identity of the run and the episode, the factors of the ablations, and what the harness counted and
+# timed or the public end of the episode states.
+HIDDEN_FACT, OUTCOME, BOOKKEEPING = "hidden fact", "outcome", "bookkeeping"
+COLUMN_CLASSES = {
+    # the initial combination, the entry offset of its window and its number of faulty components; the graded pass and the
+    # graded Top-1, shares whose fractions give that number back, each beside the number of components it counts
+    # (episode_checks.py); the separability of the start, the two columns that are true on an inseparable start alone and the
+    # class of a failure, two of whose classes name an abstention on a separable start (failure_class.py); the cost of the
+    # oracle's answer; and the grade of the start, which holds its separability
+    HIDDEN_FACT: ("block", "entry_offset", "n_faulty", "graded_pass", "graded_pass_n", "graded_top1", "graded_top1_n", "separable",
+                  "commitment_on_inseparable", "abstention_correct", "failure_class", "cost_oracle", "grade"),
+    OUTCOME: ("pass", "success", "diagnosis_all_correct", "faulty_set_right", "recovered", "unnecessary", "false_alarms", "cost",
+              "cost_normalized", "downtime_total", "detection_delay", "repair_delay", "turns_to_correct_diagnosis", "abstained",
+              "abstention_cites_reading", "prediction_verdict", "provenance_ok", "write_count_ok", "timing_ok", "ordering_ok",
+              "worst_level_timing_ok", "read_gate", "reward", "judge_pass", "static_faulty_set_correct", "static_repairs_match_oracle"),
+    BOOKKEEPING: ("run", "seed", "scenario_id", "date", "config", "agent", "model", "clock_mode", "guidance_level", "diagnostics_server",
+                  "prices", "verifier_scope", "ranking_model", "wall_s", "error",
+                  # the end reason, the time used and the steps of the verifier, which the public end of the episode states
+                  "end_reason", "time_used", "steps",
+                  "tool_calls", "refusals", "causal_calls", "llm_calls", "input_tokens", "output_tokens", "cached_tokens", "plan_steps",
+                  "plans", "surprises", "revisions", "fallbacks", "saved_steps", "first_plan_mode", "replay_matches", "gepa_call",
+                  "react_steps", "finish_by", "runner_end", "wall_limit", "error_class", "replays", "failed_calls", "cut_replies",
+                  "diagnosis_refusals", "credited_s", "uncredited_s", "failed_model_s", "failed_model_attempts",
+                  "uncharged_after_last_s", "cut_end", "clock_skew", "server_cache_flushed"),
+}
+
+
+def class_of(column):
+    """The class of a column of scores.csv in COLUMN_CLASSES, None for a column that no class names."""
+    return next((name for name, columns in COLUMN_CLASSES.items() if column in columns), None)
 
 
 def episode_reward(verdict, horizon, stream=False):

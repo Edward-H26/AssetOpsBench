@@ -52,6 +52,8 @@ def test_the_rows_from_the_contracts_equal_the_rows_of_the_page_that_the_freeze_
     # one table, one schema: the present agent's and the freeze's give the generator the same schema
     assert (reply_schema.plan_schema_of(actual, readers.expectation_forms(actual, ()), OPTIONS)
             == reply_schema.plan_schema_of(expected, readers.expectation_forms(expected, ()), OPTIONS))
+    # the stopping events that the fixture types beside its events are those that the contract declares
+    assert actual.declaration.stopping_events == expected.declaration.stopping_events
 
 
 def test_a_run_whose_sessions_list_nothing_joins_with_the_listing_of_the_contracts():

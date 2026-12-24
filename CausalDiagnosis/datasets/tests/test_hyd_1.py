@@ -23,6 +23,7 @@ from CausalDiagnosis.datasets.hyd_1.tests import knowledge_tables as knowledge
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment import verifier, environment_factory as world
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.layers.layer_5_deterioration_and_failure import degradation_order
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import OMITTED_AT_NONE, EpisodeConfig
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment import episode_config
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment import tool_contract as contract
 from CausalDiagnosis.datasets.hyd_1 import former_field_names as names
 
@@ -46,7 +47,7 @@ BASELINE_TABLES = {
     "names.ASSET_ID": "1ddc5c5f92dc58ff", "names.HYD1_FIELDS": "e1588cc4fda7988d",
     "knowledge.ASSOCIATION_SOURCE": "de54e6c07b7d1ae5", "knowledge.FMEA_SOURCE": "9414ad6b8510eb3e",
     "knowledge.STATISTICS": "898956f820fee22e", "knowledge.INDICATES": "ee5046972b255b5e",
-    "knowledge.HELWIG_CORRELATIONS": "0eae10bcd2e61549", "knowledge.FAILURE_CODES": "9f144eae8aae42e0",
+    "knowledge.FAILURE_CODES": "9f144eae8aae42e0",
     "knowledge.CODES": "9673d3630c907bff", "knowledge.CODE_OF_LEVEL": "e387f579d6a716cb", "knowledge.FAULT_CODES": "052aeebebc9d85a6",
     "knowledge.PREFIX_TO_SENSOR": "78361e452476387e", "knowledge.ASSET_PROFILE": "0eb936c867ea2509",
     "classifiers.COMBOS": "e7efe13c1ab5381d", "classifiers.COMBO_INDEX": "097c1228c8232ac1",
@@ -73,7 +74,7 @@ def test_the_served_tables_keep_the_values_orders_and_types_of_the_baseline(monk
               "data.DATA_DIR": data.DATA_DIR.relative_to(ROOT), "names.ASSET_ID": names.ASSET_ID, "names.HYD1_FIELDS": names.HYD1_FIELDS,
               "knowledge.ASSOCIATION_SOURCE": knowledge.ASSOCIATION_SOURCE, "knowledge.FMEA_SOURCE": knowledge.FMEA_SOURCE,
               "knowledge.STATISTICS": knowledge.STATISTICS, "knowledge.INDICATES": knowledge.INDICATES,
-              "knowledge.HELWIG_CORRELATIONS": knowledge.HELWIG_CORRELATIONS, "knowledge.FAILURE_CODES": knowledge.FAILURE_CODES,
+              "knowledge.FAILURE_CODES": knowledge.FAILURE_CODES,
               "knowledge.CODES": knowledge.CODES, "knowledge.CODE_OF_LEVEL": knowledge.CODE_OF_LEVEL,
               "knowledge.FAULT_CODES": knowledge.FAULT_CODES, "knowledge.PREFIX_TO_SENSOR": knowledge.PREFIX_TO_SENSOR,
               "knowledge.ASSET_PROFILE": knowledge.ASSET_PROFILE.relative_to(ROOT), "classifiers.COMBOS": classifiers.COMBOS,
@@ -109,8 +110,7 @@ def test_the_knowledge_and_the_texts_equal_the_rig_modules():
     profile = get_profile("hyd_1")
     assert profile.failure_modes == knowledge.FAILURE_CODES and profile.fault_modes() == knowledge.FAULT_CODES
     assert profile.knowledge == {"fmea_source": knowledge.FMEA_SOURCE, "association_source": knowledge.ASSOCIATION_SOURCE,
-                                 "indicates": {k: list(v) for k, v in knowledge.INDICATES.items()},
-                                 "correlations": knowledge.HELWIG_CORRELATIONS}
+                                 "indicates": {k: list(v) for k, v in knowledge.INDICATES.items()}}
     assert ROOT / profile.text["registry_file"] == knowledge.ASSET_PROFILE
     whole_asset = verifier._asset_claims(profile.components, tuple(profile.text["whole_asset_patterns"]))[0]
     # the pattern that the verifier held as a module constant before the asset layer
@@ -170,7 +170,7 @@ def test_the_history_card_carries_the_windows_of_the_engine_configuration(baseli
 def test_the_engine_configuration_gains_no_field_and_differs_from_the_asset_only_where_the_engine_changed(baseline_digests):
     built = get_profile("hyd_1").default_config().to_json()
     engine = EpisodeConfig().to_json()
-    assert list(built) == list(engine) == [f.name for f in dataclasses.fields(EpisodeConfig) if f.name not in OMITTED_AT_NONE]
+    assert list(built) == list(engine) == [f.name for f in dataclasses.fields(EpisodeConfig) if f.name not in OMITTED_AT_NONE + episode_config.OMITTED_AT_OFF]
     baseline = {field for field in engine if field not in ADDED_SINCE_BASELINE}
     assert {f"config.default.{field}" for field in baseline | REMOVED_SINCE_BASELINE} == {
         key for key in baseline_digests if key.startswith("config.default.")}

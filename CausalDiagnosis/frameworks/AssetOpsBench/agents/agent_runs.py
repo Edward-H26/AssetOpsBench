@@ -47,12 +47,12 @@ def agent_as_tool_runner_class():
     return MetaAgentRunner
 
 
-def agent_as_tool_settings(servers, temperature=None):
+def agent_as_tool_settings(servers, temperature=None, repaired=False):
     """What run.json records of the port on the servers of a run: its form, limits, sub-agents and decoding, at the temperature
-    of the run (None for the paper's)."""
+    of the run (None for the paper's), and whether it plays the repaired variant."""
     from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.supervisor_runner import run_settings
 
-    return run_settings(servers, "rig", temperature)
+    return run_settings(servers, "rig", temperature, repaired=repaired)
 
 
 def plan_execute_runner_class():
@@ -62,29 +62,30 @@ def plan_execute_runner_class():
     return PlanExecutePaperRunner
 
 
-def plan_execute_settings(servers, temperature=None):
+def plan_execute_settings(servers, temperature=None, repaired=False):
     """What run.json records of the Plan-Execute port on the servers of a run: its form, limits, agents and decoding, at the
-    temperature of the run (None for the paper's)."""
+    temperature of the run (None for the paper's), and whether it plays the repaired variant."""
     from CausalDiagnosis.frameworks.AssetOpsBench.agents.Plan_Execute_Paper.runner import run_settings
 
-    return run_settings(servers, "rig", temperature)
+    return run_settings(servers, "rig", temperature, repaired=repaired)
 
 
 def run_agent_as_tool(launchers, question, run_id, ep_dir, base_url, api_key, model, temperature=None, example_start=None,
-                      example_asset=None, example_ranked=None):
+                      example_asset=None, example_ranked=None, **variant):
     """One run of the paper-era Agent-As-Tool over the driver's launchers, ReActXen's printout in react_log.txt. A run that raised, or
     that ended on an error inside the agents (an API error that outlasts the client's retries), records the error as
     Plan-Execute does, and the model calls and tool calls made before it stay with the runner. A sampling run passes its
     temperature, every other run none, which keeps the paper's 0.0. example_start is the run's example start, {component: level},
     example_asset the asset of the run, which the examples of the CausalDiagnosisAgent show on a run with the CausalDiagnosis MCP, and
     example_ranked the development starts nearest the example start, which the candidates of the estimate example of such a run hold after it.
+    variant is that of the run (EpisodeRunner.variant).
     A supervisor step whose subtree made no counted call takes the episode's no_call step through CausalDiagnosis.agents.utils.idle_hook, as a turn without a
     call does for every design."""
     set_run_context(run_id=run_id, scenario_id=ep_dir.name)
     os.environ["AGENT_TRAJECTORY_DIR"] = str(ep_dir)
     runner = agent_as_tool_runner_class()(server_paths=dict(launchers), base_url=base_url, api_key=api_key, model=model,
                                           temperature=temperature, log_path=ep_dir / "react_log.txt", example_start=example_start,
-                                          on_idle=idle.no_call, example_asset=example_asset, example_ranked=example_ranked)
+                                          on_idle=idle.no_call, example_asset=example_asset, example_ranked=example_ranked, **variant)
     return (*run_limited(lambda: runner.run(question)), runner)
 
 
@@ -111,11 +112,11 @@ def record_agent_as_tool(ep_dir, result, calls, trajectory):
 
 
 def run_plan_execute_paper(launchers, question, run_id, ep_dir, base_url, api_key, model, temperature=None, example_start=None,
-                           example_asset=None, example_ranked=None):
+                           example_asset=None, example_ranked=None, **variant):
     """One run of the paper-era Plan-Execute over the driver's launchers, ReActXen's printout of the step agents in react_log.txt. A run
     that raised, or that ended on an error inside the workflow, records the error as Agent-As-Tool does, and is not retried
     (CausalDiagnosis/frameworks/AssetOpsBench/agents/Plan_Execute_Paper/runner.py). A sampling run passes its temperature, every other run none, which keeps 0.0.
-    example_start is the run's example start, {component: level}, and example_asset and example_ranked as for Agent-As-Tool.
+    example_start is the run's example start, {component: level}, and example_asset, example_ranked and variant as for Agent-As-Tool.
     A planning round, which calls no tool of the row, and a pass of the
     step agents without a counted call take the episode's no_call step through CausalDiagnosis.agents.utils.idle_hook, as a turn without a call does for every
     design."""
@@ -123,7 +124,7 @@ def run_plan_execute_paper(launchers, question, run_id, ep_dir, base_url, api_ke
     os.environ["AGENT_TRAJECTORY_DIR"] = str(ep_dir)
     runner = plan_execute_runner_class()(server_paths=dict(launchers), base_url=base_url, api_key=api_key, model=model,
                                          temperature=temperature, log_path=ep_dir / "react_log.txt", example_start=example_start,
-                                         on_idle=idle.no_call, example_asset=example_asset, example_ranked=example_ranked)
+                                         on_idle=idle.no_call, example_asset=example_asset, example_ranked=example_ranked, **variant)
     return (*run_limited(lambda: runner.run(question)), runner)
 
 
@@ -166,8 +167,8 @@ class PaperAgent:
         """(result, error, extra, calls, tool calls) of one episode, as EpisodeRunner.run_agent returns them."""
         return self._play(runner, launchers, task, run_id, ep_dir)
 
-    def settings(self, servers, temperature=None):
-        return self._settings(servers, temperature)
+    def settings(self, servers, temperature=None, repaired=False):
+        return self._settings(servers, temperature, repaired)
 
     def request_settings(self, temperature=None, servers=()):
         """The decoding and transport blocks of run.json, the one completion route both paper-era agents take, on the servers of the run."""
@@ -194,14 +195,14 @@ class PaperAgent:
 def play_agent_as_tool(runner, launchers, task, run_id, ep_dir):
     result, error, _, agent = run_agent_as_tool(launchers, task, run_id, ep_dir, runner.base_url, os.environ.get("API_KEY", ""),
                                                 runner.served_model, runner.temperature, runner.diagnosis_example["levels"],
-                                                runner.config.asset_id, runner.diagnosis_example["ranked"])
+                                                runner.config.asset_id, runner.diagnosis_example["ranked"], **runner.variant)
     return result, error, record_agent_as_tool(ep_dir, result, agent.calls, agent.trajectory), agent.calls, agent.trajectory
 
 
 def play_plan_execute(runner, launchers, task, run_id, ep_dir):
     result, error, _, agent = run_plan_execute_paper(launchers, task, run_id, ep_dir, runner.base_url, os.environ.get("API_KEY", ""),
                                                      runner.served_model, runner.temperature, runner.diagnosis_example["levels"],
-                                                     runner.config.asset_id, runner.diagnosis_example["ranked"])
+                                                     runner.config.asset_id, runner.diagnosis_example["ranked"], **runner.variant)
     return result, error, record_plan_execute_paper(ep_dir, result, agent), agent.calls, agent.trajectory
 
 

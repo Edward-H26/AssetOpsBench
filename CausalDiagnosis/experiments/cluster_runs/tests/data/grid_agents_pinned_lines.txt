@@ -1,0 +1,100 @@
+--config base --servers aob --store couchdb --agent plan_execute --no-diagnostics
+--config base --servers aob --store couchdb --agent plan_execute
+--config base --servers aob --store couchdb --agent agent_as_tool --no-diagnostics
+--config base --servers aob --store couchdb --agent agent_as_tool
+--config base --servers aob --store couchdb --agent causal --no-diagnostics
+--config base --servers aob --store couchdb --agent causal
+--config healthy_control --servers aob --store couchdb --agent plan_execute --no-diagnostics
+--config healthy_control --servers aob --store couchdb --agent plan_execute
+--config healthy_control --servers aob --store couchdb --agent agent_as_tool --no-diagnostics
+--config healthy_control --servers aob --store couchdb --agent agent_as_tool
+--config healthy_control --servers aob --store couchdb --agent causal --no-diagnostics
+--config healthy_control --servers aob --store couchdb --agent causal
+--config base --servers aob --store couchdb --agent plan_execute --ranking-model discriminant_urn
+--config base --servers aob --store couchdb --agent agent_as_tool --ranking-model discriminant_urn
+--config base --servers aob --store couchdb --agent causal --ranking-model discriminant_urn
+--config priced --servers aob --store couchdb --agent plan_execute
+--config priced --servers aob --store couchdb --agent agent_as_tool
+--config priced --servers aob --store couchdb --agent causal
+--config real_time --servers aob --store couchdb --agent plan_execute
+--config real_time --servers aob --store couchdb --agent agent_as_tool
+--config real_time --servers aob --store couchdb --agent causal
+--config advanced_real_time --servers aob --store couchdb --agent plan_execute
+--config advanced_real_time --servers aob --store couchdb --agent agent_as_tool
+--config advanced_real_time --servers aob --store couchdb --agent causal
+--config repair_rules --servers aob --store couchdb --agent plan_execute
+--config repair_rules --servers aob --store couchdb --agent agent_as_tool
+--config repair_rules --servers aob --store couchdb --agent causal
+--config deterioration --servers aob --store couchdb --agent plan_execute --no-diagnostics
+--config deterioration --servers aob --store couchdb --agent agent_as_tool --no-diagnostics
+--config deterioration --servers aob --store couchdb --agent causal --no-diagnostics
+--config base --servers aob --store couchdb --agent causal --causal-no-branches
+--config base --servers aob --store couchdb --agent causal --causal-single-hypothesis
+--config base --servers aob --store couchdb --agent causal --causal-plan-length 1
+--config priced --servers aob --store couchdb --agent causal --causal-e10-reads
+--config priced --servers aob --store couchdb --agent causal --causal-ec2-reads
+--config deterioration --servers aob --store couchdb --agent causal --causal-sequential
+--config base --servers aob --store couchdb --agent plan_execute --abstention-rule fixed_cut
+--config base --servers aob --store couchdb --agent agent_as_tool --abstention-rule fixed_cut
+--config base --servers aob --store couchdb --agent causal --abstention-rule fixed_cut
+--config base --servers aob --store couchdb --agent plan_execute --ranking-model joint
+--config base --servers aob --store couchdb --agent agent_as_tool --ranking-model joint
+--config base --servers aob --store couchdb --agent causal --ranking-model joint
+--config base --servers aob --store couchdb --agent plan_execute --no-diagnostics --guidance 1
+--config base --servers aob --store couchdb --agent plan_execute --guidance 1
+--config base --servers aob --store couchdb --agent agent_as_tool --no-diagnostics --guidance 1
+--config base --servers aob --store couchdb --agent agent_as_tool --guidance 1
+--config base --servers aob --store couchdb --agent causal --no-diagnostics --guidance 1
+--config base --servers aob --store couchdb --agent causal --guidance 1
+--config base --servers aob --store couchdb --agent plan_execute --no-diagnostics --guidance 3
+--config base --servers aob --store couchdb --agent plan_execute --guidance 3
+--config base --servers aob --store couchdb --agent agent_as_tool --no-diagnostics --guidance 3
+--config base --servers aob --store couchdb --agent agent_as_tool --guidance 3
+--config base --servers aob --store couchdb --agent causal --no-diagnostics --guidance 3
+--config base --servers aob --store couchdb --agent causal --guidance 3
+--config deterioration --servers aob --store couchdb --agent plan_execute --no-diagnostics --prices full_tier_high
+--config deterioration --servers aob --store couchdb --agent agent_as_tool --no-diagnostics --prices full_tier_high
+--config deterioration --servers aob --store couchdb --agent causal --no-diagnostics --prices full_tier_high
+--config deterioration_thinking_off --servers aob --store couchdb --agent plan_execute --no-diagnostics
+--config deterioration_thinking_off --servers aob --store couchdb --agent agent_as_tool --no-diagnostics
+--config deterioration_thinking_off --servers aob --store couchdb --agent causal --no-diagnostics
+--config deterioration_thinking_price_double --servers aob --store couchdb --agent plan_execute --no-diagnostics
+--config deterioration_thinking_price_double --servers aob --store couchdb --agent agent_as_tool --no-diagnostics
+--config deterioration_thinking_price_double --servers aob --store couchdb --agent causal --no-diagnostics
+--config deterioration_thinking_price_half --servers aob --store couchdb --agent plan_execute --no-diagnostics
+--config deterioration_thinking_price_half --servers aob --store couchdb --agent agent_as_tool --no-diagnostics
+--config deterioration_thinking_price_half --servers aob --store couchdb --agent causal --no-diagnostics
+--config deterioration_durations_off --servers aob --store couchdb --agent plan_execute --no-diagnostics
+--config deterioration_durations_off --servers aob --store couchdb --agent agent_as_tool --no-diagnostics
+--config deterioration_durations_off --servers aob --store couchdb --agent causal --no-diagnostics
+--config deterioration_mode_none --servers aob --store couchdb --agent plan_execute --no-diagnostics
+--config deterioration_mode_none --servers aob --store couchdb --agent agent_as_tool --no-diagnostics
+--config deterioration_mode_none --servers aob --store couchdb --agent causal --no-diagnostics
+--config scheduled --servers aob --store couchdb --agent plan_execute --no-diagnostics
+--config scheduled --servers aob --store couchdb --agent agent_as_tool --no-diagnostics
+--config scheduled --servers aob --store couchdb --agent causal --no-diagnostics
+--config deterioration_failure_off --servers aob --store couchdb --agent plan_execute --no-diagnostics
+--config deterioration_failure_off --servers aob --store couchdb --agent agent_as_tool --no-diagnostics
+--config deterioration_failure_off --servers aob --store couchdb --agent causal --no-diagnostics
+--config base --servers aob --store couchdb --agent static
+--config deterioration_token_clock --servers aob --store couchdb --agent plan_execute --no-diagnostics
+--config deterioration_token_clock --servers aob --store couchdb --agent plan_execute
+--config deterioration_token_clock --servers aob --store couchdb --agent agent_as_tool --no-diagnostics
+--config deterioration_token_clock --servers aob --store couchdb --agent agent_as_tool
+--config deterioration_token_clock --servers aob --store couchdb --agent causal --no-diagnostics
+--config deterioration_token_clock --servers aob --store couchdb --agent causal
+--config real_time_token_clock --servers aob --store couchdb --agent plan_execute
+--config real_time_token_clock --servers aob --store couchdb --agent agent_as_tool
+--config real_time_token_clock --servers aob --store couchdb --agent causal
+--config advanced_real_time_token_clock --servers aob --store couchdb --agent plan_execute
+--config advanced_real_time_token_clock --servers aob --store couchdb --agent agent_as_tool
+--config advanced_real_time_token_clock --servers aob --store couchdb --agent causal
+--config repair_rules_token_clock --servers aob --store couchdb --agent plan_execute
+--config repair_rules_token_clock --servers aob --store couchdb --agent agent_as_tool
+--config repair_rules_token_clock --servers aob --store couchdb --agent causal
+--config deterioration_misdiagnosis_budget --servers aob --store couchdb --agent plan_execute --no-diagnostics
+--config deterioration_misdiagnosis_budget --servers aob --store couchdb --agent agent_as_tool --no-diagnostics
+--config deterioration_misdiagnosis_budget --servers aob --store couchdb --agent causal --no-diagnostics
+--config deterioration --servers aob --store couchdb --agent plan_execute
+--config deterioration --servers aob --store couchdb --agent agent_as_tool
+--config deterioration --servers aob --store couchdb --agent causal

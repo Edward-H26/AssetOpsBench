@@ -1,7 +1,8 @@
 """The tests of the prompt (CausalDiagnosis/docs/general-agent-tasks.md, Task 6): the core texts as the plan page writes them, the
-rendered clauses, the four turns, the variants of the switches, the sections of the steps that did not run and of the standing
-steps, identifier_forms, the prompts of the fixture declarations kept as files, and the tests of the map under prompt. The board
-is the board of working_memory/board.py, over the ledger double of doubles.py; the turns are those of kept_prompts.py.
+rendered clauses, the four turns, the variants of the switches, the states with a part of the expectations off, the sections of
+the steps that did not run and of the standing steps, identifier_forms, the prompts of the fixture declarations kept as files,
+and the tests of the map under prompt. The board is the board of working_memory/board.py, over the ledger double of doubles.py;
+the turns are those of kept_prompts.py.
 
 Each test names its control in its docstring: the change that makes it fail. A control that a test can run itself is run by a
 test of its own whose name says what it plants."""
@@ -11,7 +12,7 @@ import re
 
 import pytest
 
-from CausalDiagnosis.agents.Causal_Diagnosis_Agent_next.agent_options import Options
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent_next.agent_options import SWITCHES, Options
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent_next.plan import messages
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent_next.plan.preparation import MISSING, fact_value
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent_next.prompt import assembler
@@ -215,8 +216,7 @@ def test_with_a_switch_off_its_block_or_sentence_is_absent_and_no_other_text_cha
     """Each block of the system prompt with a switch off or set is the block with the switch at its default, but for the part
     of that switch: recall off takes out RECALL and the sentence of the rule recall_rows, parallel off takes out BATCH,
     summary_turn off takes out the clause of the summary of earlier turns from BOARD, and plan_length set changes the count of
-    PLAN into the count of the plan page. expectations off changes more than one block, so for it the test holds the blocks
-    that do not depend on it, ROLE, EVIDENCE, CANDIDATES, BOARD and RECALL, unchanged and the first sentence of LOOP changed.
+    PLAN into the count of the plan page; the two switches of the expectations are held by the tests of the off states below.
     Control: a switch that changes another block."""
     table, facts = _table(name)
     board = _board(table, facts)
@@ -236,10 +236,6 @@ def test_with_a_switch_off_its_block_or_sentence_is_absent_and_no_other_text_cha
     paid = _template(paid_count).findall(texts["PLAN"])
     assert len(paid) == 1, paid
     assert _blocks(table, board, Options(plan_length=6)) == expected(PLAN=texts["PLAN"].replace(paid[0], set_count.format(n=6)))
-    off = dict(_blocks(table, board, Options(expectations=False)))
-    for key in ("ROLE", "EVIDENCE", "CANDIDATES", "BOARD", "RECALL"):
-        assert off[key] == texts[key], key
-    assert off["LOOP"].split(". ", 1)[0] != texts["LOOP"].split(". ", 1)[0]
 
 
 @pytest.mark.parametrize("name", NAMES)
@@ -250,6 +246,345 @@ def test_with_the_switch_structured_output_off_no_text_changes(name):
     on = kept_prompts.turns(name, Options())
     for switch in ("structured_output", "backtracking", "binding"):
         assert kept_prompts.turns(name, Options(**{switch: False})) == on, switch
+
+
+# ----- the states with a part of the expectations off -----
+
+P, S = "predictions", "expectations"  # the switch of each part: P the prediction requirement, S the stop on a surprise
+STOPPING_SLOT = "{stopping events}"
+PLAN_LENGTH = 6  # the count that the tests of the switches set
+# The clauses of the prompt that name an expectation, a surprise or the stop, each (name, block, owner, clause, instead). owner
+# holds the parts that own the clause, none where neither does; instead is the clause that stands in its place where its part is
+# off, "" where it is left out, and for the first sentence of LOOP, which both parts own, the sentence of each set of parts off. A
+# clause is written as the prompt prints it, its slots standing for any run of characters within one line, and a clause of one
+# part holds the clauses of the other that stand inside it. The blocks MODULE are those of the ranking module.
+OWNERSHIP = (
+    ("E0", "EXPECTATIONS", (P,), "Expectations. ", ""),
+    ("E1a", "EXPECTATIONS", (P,), 'A step may carry an expectation under "expect", a statement about its answer, or about what holds '
+     "when its write is made, that you are willing to be stopped by. ", ""),
+    ("E1b", "EXPECTATIONS", (S,), ", that you are willing to be stopped by", ""),
+    ("E2a", "EXPECTATIONS", (P,), "The controller checks a statement about the answer when the answer arrives and a statement about "
+     "the write before the write is made, and an expectation that fails is a surprise; a surprise before the write stops the "
+     "write. ", ""),
+    ("E2b", "EXPECTATIONS", (S,), "; a surprise before the write stops the write", "; a surprise before the write does not stop the write"),
+    ("E3a", "EXPECTATIONS", (), "A call that the {short_noun} refuses is a surprise", None),
+    ("E3b", "EXPECTATIONS", (P,), " whatever the step expects", ""),
+    ("E4", "EXPECTATIONS", (P,), " The line of a {step_key} names the expectations its steps can state, and a step without one is "
+     "judged by its refusal alone.", ""),
+    ("EV", "EXPECTATIONS", (P,), ' Any step may also state {"no_event": [<names>]}, with names among {names}: a notification of one '
+     "of these events during the step is a surprise.", " A notification of one of these events during a step is a surprise: "
+     + STOPPING_SLOT + "."),
+    ("T1", "TOOLS", (P,), ' expect {"outside": [<fields>]}: a listed field that the answer serves inside its normal range is a '
+     "surprise; a name stands for the field of that name or for every field whose name begins with it and an underscore{example}, "
+     "and a field that the answer did not serve is not judged.", ""),
+    ("T2", "TOOLS", (P,), ' expect {"word": <one of its words>}: holds when the answer holds exactly that one of its words.', ""),
+    ("T3", "TOOLS", (P,), " Other declared expectations: {shapes}.", ""),
+    ("PL", "PLAN", (P,), ', "expect": {...}', ""),
+    ("RU", "RULES", (P,), ";\n" + dict(messages.RULE_SENTENCES)["expectation"], ""),
+    ("RC", "RECALL", (P,), ", with no expectation", ""),
+    ("B1", "BATCH", (P,), " and checks every expectation after the last", ""),
+    ("B2", "BATCH", (), ", so a batch pays for all of its calls before it sees any of them", None),
+    ("L1", "LOOP", (P, S), "The controller runs your steps while every expectation holds and calls you again when one fails, with the "
+     "surprise written on the board, and when the steps of your plan have run, so plan several steps and attach an expectation you "
+     "are willing to be stopped by.", {
+         frozenset({P}): "The controller runs your steps while every check of the controller holds and calls you again when one "
+                         "fails, with the surprise written on the board, and when the steps of your plan have run, so plan several steps.",
+         frozenset({S}): "The controller runs every step of your plan and calls you again when its steps have run, with every "
+                         "surprise written on the board as a failed step, so plan several steps and attach an expectation.",
+         frozenset({P, S}): "The controller runs every step of your plan and calls you again when its steps have run, with every "
+                            "surprise written on the board as a failed step, so plan several steps."}),
+    ("L1b", "LOOP", (), "so plan several steps", None),
+    ("ST2", "STANDING", (P,), " An expectation on such a step is held against the board as it stands, and one that fails is a "
+     "surprise.", ""),
+    ("BD", "BOARD", (), "the surprises", None),
+    ("M1", "MODULE", (P,), ' A step of the role observe can expect {"top_rank": <rank in the current ranking>, "top_mass_at_least": '
+     "<mass>}: after the observation, the set of faulty {targets} of the candidate at that rank should be the set on top of the new "
+     "ranking, with at least that mass.", ""),
+    ("M2", "MODULE", (P,), ' A step of {commit} can expect {"top_rank": <the rank of the candidate on top when the write is made>}.', ""),
+)
+
+
+def _row(name):
+    return next(row for row in OWNERSHIP if row[0] == name)
+
+
+def _text_of(row, off, stopping=(), rows=OWNERSHIP):
+    """The text of a row in the state whose parts in off are off: where its parts are on, its clause with the rows inside it as the
+    state prints them; else the clause that stands in its place, whose slot of the stopping events holds the names of stopping, left
+    out where stopping is empty."""
+    _name, _block, owner, clause, instead = row
+    if not set(owner) & off:
+        for inner in rows:
+            if inner is not row and inner[3] in clause:
+                clause = clause.replace(inner[3], _text_of(inner, off, stopping, rows))
+        return clause
+    text = instead[frozenset(owner) & off] if isinstance(instead, dict) else instead
+    if STOPPING_SLOT in text:
+        return text.replace(STOPPING_SLOT, ", ".join(stopping)) if stopping else ""
+    return text
+
+
+def _clause_pattern(text):
+    """The pattern of a clause whose slots each stand for any run of characters within one line; a clause that ends a sentence ends
+    where a space, a line break or the end of the text follows, so that a slot before its last period cannot end early."""
+    return re.compile(_template(text).pattern + (r"(?=\s|\Z)" if text.endswith(".") else ""))
+
+
+def _in_block(row, block):
+    return block == row[1] or block.startswith(row[1] + "_")
+
+
+def _moved(blocks, source, target, stopping=()):
+    """The blocks of a prompt of the state whose parts in source are off, moved into the state whose parts in target are off: each
+    row, as the first state prints it, replaced in its block by the row as the second prints it."""
+    out = []
+    for block, text in blocks:
+        for row in OWNERSHIP:
+            before, after = _text_of(row, source, stopping), _text_of(row, target, stopping)
+            if _in_block(row, block) and before != after:
+                assert before and not SLOT.search(after), row[0]
+                text = _clause_pattern(before).sub(lambda _match: after, text)
+        out.append((block, text))
+    return out
+
+
+def _state(state):
+    """The options of a state with a part off and the parts it turns off; the options are built first, so that a tree without the
+    switch fails here by its name, and the name of the state is the suffix that its label adds to the default label."""
+    options = Options(**kept_prompts.OFF_STATES[state])
+    assert options.label() == f"{Options().label()}_{state}"
+    return options, frozenset(kept_prompts.OFF_STATES[state])
+
+
+def _each_prompt(options):
+    """(key, declaration, blocks) of the system prompt with the options of every declaration, before and after the facts, without a
+    module and with the ranking module built with the same options where the table lists its tool."""
+    for name, (declaration, listing, facts) in doubles.declarations().items():
+        table = declaration.table(listing)
+        for known in (None, facts):
+            for modules in doubles.module_sets(table, options):
+                key = (name, "after the facts" if known is not None else "before the facts", len(modules))
+                yield key, declaration, _blocks(table, _board(table, known, options, modules), options, modules)
+
+
+def _differences(state, **moved):
+    """The prompts of a state with a part off and the other switches as moved whose blocks are not the blocks of the prompt with
+    those switches alone after the rows of the parts off are moved off."""
+    parts = kept_prompts.OFF_STATES[state]
+    off_options, on_options, off = Options(**moved, **parts), Options(**moved), frozenset(parts)
+    found = []
+    for (key, declaration, on), (_key, _declaration, printed) in zip(_each_prompt(on_options), _each_prompt(off_options)):
+        stopping = declaration.stopping_events if P in off else ()
+        if printed != _moved(on, frozenset(), off, stopping):
+            found.append(key)
+    return found
+
+
+def _replaced_in(block_name, old, new, when):
+    """A stand-in for core.blocks that prints old as new in the block block_name of the options for which when holds."""
+    blocks = core.blocks
+    return lambda table, options: [(name, text.replace(old, new) if name == block_name and when(options) else text)
+                                   for name, text in blocks(table, options)]
+
+
+@pytest.mark.parametrize("state", tuple(kept_prompts.OFF_STATES))
+def test_the_prompt_of_an_off_state_is_the_default_prompt_with_the_clauses_of_its_off_parts_removed_or_replaced(state):
+    """Every block of the system prompt of a state with a part off, before and after the facts, with the ranking module and
+    without, is the block of the default prompt with every clause of the parts off removed or replaced by the clause that stands
+    in its place, so a block with no such clause is the default block. Control: one word of the second sentence of LOOP changed
+    with the predictions off (test_a_changed_word_of_a_sentence_of_neither_part_with_the_predictions_off_is_found)."""
+    _state(state)
+    assert not _differences(state)
+
+
+def test_a_changed_word_of_a_sentence_of_neither_part_with_the_predictions_off_is_found(monkeypatch):
+    """The control of the test of the off states, run: a word of the second sentence of LOOP changed with the predictions off."""
+    _state("nopred")
+    monkeypatch.setattr(core, "blocks", _replaced_in("LOOP", "cannot use", "can use", lambda options: not options.predictions))
+    assert _differences("nopred")
+
+
+def _dead(rows):
+    """The names of the rows whose clause stands in no block of its name of a default system prompt, over every declaration before
+    and after the facts, with the ranking module, which prints the clauses that a module adds to TOOLS and MODULE, and without."""
+    printed = [block for _key, _declaration, blocks in _each_prompt(Options()) for block in blocks]
+    return [row[0] for row in rows if not any(_in_block(row, name) and _clause_pattern(_text_of(row, frozenset(), rows=rows)).search(text)
+                                              for name, text in printed)]
+
+
+def test_every_clause_of_the_ownership_table_stands_in_a_default_prompt():
+    """No clause of the ownership table is dead, so an edit of an on text that drops a clause of the table shows here. Control: a
+    clause of the table misspelled (test_a_misspelled_clause_of_the_ownership_table_is_found)."""
+    assert not _dead(OWNERSHIP)
+
+
+def test_a_misspelled_clause_of_the_ownership_table_is_found():
+    """The control of the test of the dead clauses, run on a copy of the table with one clause misspelled."""
+    misspelled = tuple((*row[:3], row[3].replace("refuses", "refused"), row[4]) for row in OWNERSHIP)
+    assert _dead(misspelled) == ["E3a"]
+
+
+def _off_clauses(text, off):
+    """The names of the rows of the parts in off whose clause, as the state would print it with that part on, stands in text."""
+    return [row[0] for row in OWNERSHIP if set(row[2]) & off and _clause_pattern(_text_of(row, off - set(row[2]))).search(text)]
+
+
+@pytest.mark.parametrize("state", tuple(kept_prompts.OFF_STATES))
+def test_no_clause_of_an_off_part_stands_in_the_prompt_of_its_state(state):
+    """No clause of a part that is off stands in a system prompt of its state, before or after the facts, with the ranking module
+    or without. Control: a clause of the predictions planted in a text (test_a_clause_of_the_predictions_planted_in_a_text_is_found)."""
+    options, off = _state(state)
+    found = {key: _off_clauses("\n\n".join(text for _name, text in blocks), off) for key, _declaration, blocks in _each_prompt(options)}
+    assert not any(found.values()), found
+
+
+def test_a_clause_of_the_predictions_planted_in_a_text_is_found():
+    """The control of the test of the clauses of a part off, run on a text that holds the clause of RECALL that the predictions own."""
+    assert _off_clauses(f"A plan of recalls{_row('RC')[3]}.", frozenset({P})) == ["RC"]
+
+
+def _not_commuting():
+    """The prompts whose blocks with both parts off are not the blocks with the stop off after the rows of the predictions are moved
+    off, or not the blocks with the predictions off after the rows of the stop are moved off."""
+    both = Options(**kept_prompts.OFF_STATES["nopred_noexp"])
+    stop_off, predictions_off = Options(**kept_prompts.OFF_STATES["noexp"]), Options(**kept_prompts.OFF_STATES["nopred"])
+    found = []
+    for (key, declaration, printed), (_k, _d, without_stop), (_key, _declaration, without_predictions) in zip(
+            _each_prompt(both), _each_prompt(stop_off), _each_prompt(predictions_off)):
+        stopping = declaration.stopping_events
+        if not (printed == _moved(without_stop, frozenset({S}), frozenset({P, S}), stopping)
+                == _moved(without_predictions, frozenset({P}), frozenset({P, S}), stopping)):
+            found.append(key)
+    return found
+
+
+def test_the_changes_of_the_two_parts_commute():
+    """The prompt with both parts off is the prompt with the stop off after the clauses of the predictions are moved off, and the
+    prompt with the predictions off after the clauses of the stop are moved off. Control: the opener of LOOP with the stop off
+    printed with both parts off (test_the_opener_of_the_stop_off_printed_with_both_parts_off_is_found)."""
+    assert not _not_commuting()
+
+
+def test_the_opener_of_the_stop_off_printed_with_both_parts_off_is_found(monkeypatch):
+    """The control of the test of the two parts, run: with both parts off, LOOP opens with the opener of the stop off alone."""
+    _state("nopred_noexp")
+    openers = _row("L1")[4]
+    monkeypatch.setattr(core, "blocks", _replaced_in("LOOP", openers[frozenset({P, S})], openers[frozenset({S})],
+                                                     lambda options: not options.predictions and not options.expectations))
+    assert _not_commuting()
+
+
+def _term_problems(text, declaration, off):
+    """What a system prompt of the state whose parts in off are off says against its terms: a surprise without the sentence that
+    defines it; "expect" or no_event printed where the state does not print them, or missing where it does; and, with the
+    predictions off, the sentence on the stopping events where the declaration lists none, missing where it lists some, or with
+    their names in another order."""
+    problems = []
+    if "surprise" in text and not _clause_pattern(_row("E3a")[3]).search(text):
+        problems.append("surprise")
+    if ('"expect"' in text) != (P not in off):
+        problems.append("expect")
+    if ('"no_event"' in text) != (P not in off and bool(declaration.events)):
+        problems.append("no_event")
+    if P in off:
+        stopping = _text_of(_row("EV"), off, declaration.stopping_events)
+        if _clause_pattern(_row("EV")[4]).findall(text) != ([stopping] if stopping else []):
+            problems.append("stopping")
+    return problems
+
+
+@pytest.mark.parametrize("state", tuple(kept_prompts.OFF_STATES))
+def test_an_off_prompt_defines_its_terms_and_names_expect_and_the_events_as_its_state_says(state):
+    """Terms, in each state with a part off, before and after the facts, with the ranking module and without: a prompt that speaks
+    of a surprise defines it by the sentence on a refused call; it holds "expect" exactly when the predictions are on and no_event
+    exactly when they are on and the declaration lists events; with the predictions off it holds the sentence on the stopping
+    events exactly when the declaration lists some, with their names in the declared order, and none for a declaration with events
+    and no stopping event. Controls: a surprise without its definition, and the sentence on the stopping events printed for a
+    declaration that lists none (test_a_surprise_without_the_sentence_that_defines_it_is_found,
+    test_a_sentence_on_the_stopping_events_without_a_stopping_event_is_found)."""
+    options, off = _state(state)
+    found = {key: _term_problems("\n\n".join(text for _name, text in blocks), declaration, off)
+             for key, declaration, blocks in _each_prompt(options)}
+    if P in off:
+        for name, (declaration, listing, facts) in doubles.declarations().items():
+            if declaration.events:
+                silent = dataclasses.replace(declaration, stopping_events=())
+                table = silent.table(listing)
+                text = assembler.system_prompt(table, _board(table, facts, options), options, [])
+                found[(name, "no stopping event")] = _term_problems(text, silent, off)
+    assert not any(found.values()), found
+
+
+def test_a_surprise_without_the_sentence_that_defines_it_is_found():
+    """The control of the test of the terms, run on a text with the predictions off that speaks of a surprise and does not define it."""
+    declaration = doubles.declarations()["port"][0]
+    assert _term_problems("The board shows the surprises.", declaration, frozenset({P})) == ["surprise"]
+
+
+def test_a_sentence_on_the_stopping_events_without_a_stopping_event_is_found():
+    """The control of the test of the terms, run: a declaration with events and no stopping event, built here, and a text with the
+    predictions off that still states the sentence on the stopping events."""
+    declaration = dataclasses.replace(doubles.declarations()[FULL][0], stopping_events=())
+    text = (_row("E3a")[3].format(short_noun=declaration.vocabulary.short_noun) + "."
+            + _text_of(_row("EV"), frozenset({P}), declaration.events[-1:]))
+    assert _term_problems(text, declaration, frozenset({P})) == ["stopping"]
+
+
+def _moved_switches():
+    """(switch, value) of every switch but the two of the expectations, moved from its default where its record declares the other
+    value: a boolean to its negation and a switch of named values to each name; plan_length takes the count of the tests of the
+    switches, and expectation_tolerance, whose value no text prints, is not moved."""
+    counts = {"plan_length": (PLAN_LENGTH,)}
+    for switch in SWITCHES:
+        if switch.name in (P, S):
+            continue
+        if isinstance(switch.default, bool):
+            yield switch.name, not switch.default
+        elif isinstance(switch.suffix, tuple):
+            yield from ((switch.name, named) for named, _suffix in switch.suffix)
+        else:
+            yield from ((switch.name, value) for value in counts.get(switch.name, ()))
+
+
+@pytest.mark.parametrize("state", tuple(kept_prompts.OFF_STATES))
+def test_an_off_state_changes_the_same_clauses_with_every_other_switch_moved(state):
+    """The prompt of a state with a part off is the prompt of the default state with its clauses moved off also where another
+    switch is moved from its default, one at a time. Control: a switch whose text depends on the predictions
+    (test_a_switch_whose_text_depends_on_the_predictions_is_found)."""
+    _state(state)
+    found = {f"{name}={value}": _differences(state, **{name: value}) for name, value in _moved_switches()}
+    assert found and not any(found.values()), found
+
+
+def test_a_switch_whose_text_depends_on_the_predictions_is_found(monkeypatch):
+    """The control of the test of the other switches, run: with parallel off and the predictions off, a word of LOOP changes."""
+    _state("nopred")
+    monkeypatch.setattr(core, "blocks", _replaced_in("LOOP", "cannot use", "can use",
+                                                     lambda options: not options.parallel and not options.predictions))
+    assert _differences("nopred", parallel=False)
+
+
+def _in_place():
+    """Every clause of the ownership table that stands in place of another."""
+    return [text for row in OWNERSHIP for text in (row[4].values() if isinstance(row[4], dict) else [row[4]]) if text]
+
+
+def _unquoted(section):
+    """The clauses that stand in place of another and that section does not quote word for word, a slot read as any run of
+    characters within one line."""
+    return [text for text in _in_place() if not _template(text.lstrip("; ")).search(section)]
+
+
+def test_the_plan_page_quotes_every_clause_that_stands_in_place_of_another():
+    """The section The prompt of the plan page quotes every clause that stands in place of another in a state with a part off.
+    Control: one word of such a clause changed in a text built here (test_a_changed_word_of_a_clause_in_place_of_another_is_found)."""
+    assert not _unquoted(_page_section())
+
+
+def test_a_changed_word_of_a_clause_in_place_of_another_is_found():
+    """The control of the test of the page, run on a text that quotes every clause in place of another, one with a word changed."""
+    text = "\n".join(f'"{clause.lstrip("; ")}"' for clause in _in_place()).replace("does not stop", "need not stop")
+    assert _unquoted(text) == [_row("E2b")[4]]
 
 
 # ----- the rendered texts -----

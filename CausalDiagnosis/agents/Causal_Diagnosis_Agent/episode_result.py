@@ -41,6 +41,10 @@ class PlanRecord:
     # a plan cut at its first step that the controller cannot use: {"step": that step, "steps": the tools of it and of every step
     # after it, which did not run, "reasons": why}; None for a plan that ran whole or not at all
     cut: dict = None
+    # a turn whose two turns before were idle: {"steps": the offered steps in their order, each {"step": its JSON form, "follow": the rank
+    # it follows or None}, "picked": the number of the step the reply picked, None for a reply that was not usable or an empty list};
+    # None for every other turn (plan/offered_steps.py)
+    offered: dict = None
 
 
 @dataclass

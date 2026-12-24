@@ -2,7 +2,9 @@
 program of the core (CausalDiagnosis/experiments/run_verification/invariant_digests.py) runs beside its own: one episode of the
 AssetOpsBench rows per digest preset and seed played in process through the metering layer on the memory store (the keys
 scripted.rows.*), the texts an agent of the rows reads before its first call (texts.rows.*), and the texts of the
-CausalDiagnosis agent on this surface (texts.agent.*.aob). The functions below moved here unchanged from the digest program.
+CausalDiagnosis agent on this surface (texts.agent.*.aob). The functions below moved here unchanged from the digest program. The
+program asks each family function once per level of the diagnostics server and keeps the keys of the level without the server
+under its marker.
 """
 import asyncio
 import dataclasses
@@ -22,12 +24,13 @@ WAIT_CYCLES = 5  # the timeout of the wait that the episode of the rows adds, th
 TOKEN_CLOCK_MODE = "generated_tokens"  # the clock mode of a preset that charges the tokens the harness of the agent reports
 
 
-def aob_agent_texts(question, profile, envelope, facts, detail):
+def aob_agent_texts(question, profile, envelope, facts, detail, flags=()):
     """The texts of the CausalDiagnosis agent on the surface of the AssetOpsBench rows (the keys texts.agent.*.aob), which the
     keys texts.agent.* do not see, since they are built on the action server of the asset: the system prompt of the surface as
     the driver builds it for a row with a store, before the profile is read and after the opening of an episode on every preset
     of aob_presets, and on each such preset the orientation, the planning turn and the summary on the board of texts.agent.*,
-    and the tool arguments the surface writes for every kind it binds, which reach the judge through the trajectory."""
+    and the tool arguments the surface writes for every kind it binds, which reach the judge through the trajectory. Every preset
+    is composed under the driver arguments of a level."""
     from CausalDiagnosis.experiments.episode_runners import run_episodes
     from CausalDiagnosis.agents.Causal_Diagnosis_Agent.situation_board import Board
     from CausalDiagnosis.agents.Causal_Diagnosis_Agent.prompts import orientation_turn, planning_turn, summary_turn, system_prompt
@@ -35,19 +38,21 @@ def aob_agent_texts(question, profile, envelope, facts, detail):
     def prompts_of(surface):
         return [system_prompt(PLAN_LENGTH, surface, True), system_prompt(PLAN_LENGTH, surface, False)]
 
-    systems = [prompts_of(run_episodes.causal_surface(preset("static").asset_id, MEMORY_STORE))]
+    systems = [prompts_of(run_episodes.causal_surface(preset("static", flags).asset_id, MEMORY_STORE))]
     parts = {"orientation": {}, "planning": {}, "summary": {}, "bindings": {}}
     with tempfile.TemporaryDirectory() as tmp:
         for name in aob_presets():
-            config = preset(name)
+            config = preset(name, flags)
             surface = run_episodes.causal_surface(config.asset_id, MEMORY_STORE)
-            board = Board(evidence_form=surface.evidence_form, reads_take_time=surface.reads_take_time, noun=surface.noun, question=question)
+            board = Board(evidence_form=surface.evidence_form, reads_take_time=surface.reads_take_time, noun=surface.noun, question=question,
+                          server=config.diagnostics_server)
             board.set_profile(profile)
             board.set_failure_modes(envelope["result"])
             board.update_status(envelope)
             aob_opening(config, facts, Path(tmp) / name, surface, board)
             systems.append(prompts_of(surface))
-            parts["orientation"][name] = orientation_turn(question, profile, board.failure_modes, PLAN_LENGTH, surface=surface)
+            parts["orientation"][name] = orientation_turn(question, profile, board.failure_modes, PLAN_LENGTH, surface=surface,
+                                                          server=config.diagnostics_server)
             parts["planning"][name] = planning_turn(board, PLAN_LENGTH, surface=surface)
             parts["summary"][name] = summary_turn(board, PLAN_LENGTH, surface=surface)
             parts["bindings"][name] = aob_bindings(config, surface, board)
@@ -199,14 +204,15 @@ def play_rows(config, seed, facts, folder):
     return dict(zip(ROWS_FILES, (state, log, released, documents, replies)))
 
 
-def rows_digests(facts):
-    """The family scripted.rows: play_rows on every digest preset under the seeds of the scripted family."""
+def rows_digests(facts, flags=()):
+    """The family scripted.rows: play_rows on every digest preset under the seeds of the scripted family and the driver
+    arguments of a level."""
     from CausalDiagnosis.experiments.episode_runners.run_folder_layout import episode_name
 
     out = {}
     with tempfile.TemporaryDirectory() as tmp:
         for name in presets():
-            config = preset(name)
+            config = preset(name, flags)
             for seed in range(SCRIPTED_SEEDS):
                 values = play_rows(config, seed, facts, Path(tmp) / name / episode_name(seed))
                 out.update({f"scripted.rows.{name}.{episode_name(seed)}.{rel}": digest(value) for rel, value in values.items()})
@@ -242,6 +248,7 @@ def rows_texts(world, name, config, facts):
     return out
 
 
-# the family as the digest program asks for it: scripted(facts), texts(world, name, config, facts) for a preset, agent_texts(question,
-# profile, envelope, facts, detail) on the board of texts.agent.*
+# the family as the digest program asks for it, once per level: scripted(facts, flags), texts(world, name, config, facts) for a preset
+# of the level, agent_texts(question, profile, envelope, facts, detail, flags) on the board of texts.agent.*, where flags are the driver
+# arguments of the level
 ROWS = SimpleNamespace(scripted=rows_digests, texts=rows_texts, agent_texts=aob_agent_texts)

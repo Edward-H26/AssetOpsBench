@@ -9,6 +9,7 @@ from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent_next.advice import ranking
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent_next.agent_options import Options
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent_next.plan import readers
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent_next.plan.expectations import Form
@@ -166,7 +167,8 @@ def tiny_declaration(value="mean"):
                             terms={**fixtures.RIG_VOCABULARY.terms, "value": value})
     declaration = Declaration(asset_id=data["asset_id"], kind="recorded_levels", surface=None, vocabulary=vocabulary, rows=rows,
                               listed_rows={}, server_roles={}, cards=(), advice={"rank_root_causes": fixtures._advice("ranking")},
-                              events=fixtures.RIG_EVENTS, rules=fixtures.RecordedLevelsRules(), binding=None)
+                              events=fixtures.RIG_EVENTS, rules=fixtures.RecordedLevelsRules(), binding=None,
+                              stopping_events=fixtures.RIG_STOPPING_EVENTS)
     return declaration, {s: [SimpleNamespace(**tool) for tool in tools] for s, tools in listing.items()}, facts_of(data)
 
 
@@ -180,6 +182,13 @@ def declarations():
         out[name] = (declaration, listing, facts.get(declaration.asset_id) if has_facts else None)
     out["tiny"] = tiny_declaration()
     return out
+
+
+def module_sets(table, options):
+    """The sets of advice modules that a prompt of the table is printed with: none, and the ranking module with the options where
+    the table lists a tool of its advice kind."""
+    tool = next((name for name, row in table.tools.items() if row.advice == ranking.KIND), None)
+    return [()] + ([(ranking.RankingModule({ranking.KIND: (tool, {"kind": ranking.KIND})}, table, options),)] if tool else [])
 
 
 def without_example(declaration):

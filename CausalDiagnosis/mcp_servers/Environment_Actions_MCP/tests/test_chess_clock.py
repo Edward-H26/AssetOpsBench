@@ -1,20 +1,23 @@
 """The chess clock of the thinking time on the action server (CausalDiagnosis/environment/Causal_Diagnosis_Environment/clock/thinking_clock.py, CausalDiagnosis/docs/environment.md):
 the charge of a counted call is the monotonic time since the cursor less the credited segments, the cursor moves by the credit
 of a service alone, the first start of each server and every failed model attempt are credited, a call before the handover
-and a call of a process whose ready line shows a problem are refused, and the identity of the charges holds on random plays.
+and a call of a process whose ready line shows a problem are refused, the ready line names its interpreter in its public form, and
+the identity of the charges holds on random plays.
 Every reading is handed to the server through episode.recorded_clock, so each value below is exact."""
 import dataclasses
 import os
 import random
+import sys
 from pathlib import Path
 
 import pytest
 
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import EpisodeConfig
 from CausalDiagnosis.datasets.hyd_1.hyd_1_tables import default_facts_path
+from CausalDiagnosis.datasets.dataset_loader import recordings
 from CausalDiagnosis.utils import model_failures
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.clock import thinking_clock
-from CausalDiagnosis.mcp_servers.utils import transcript
+from CausalDiagnosis.mcp_servers.utils import ready_line, transcript
 from CausalDiagnosis.mcp_servers.Environment_Actions_MCP import episode_state as episode
 
 pytestmark = pytest.mark.skipif(not Path(default_facts_path()).exists(), reason="hydraulic rig facts file not present; set HYD_FACTS_PATH")
@@ -146,6 +149,13 @@ def test_a_call_of_a_process_whose_ready_line_shows_a_problem_is_refused(tmp_pat
     other = started(tmp_path / "other")
     ready(other, "hydraulic_rig", H + 1.0, H + 2.0, pid=1, **facts)  # another process: this one is not refused
     assert serve(other, H + 5.0) == 4.0
+
+
+def test_the_ready_line_names_the_interpreter_in_its_public_form():
+    """The ready line names the interpreter of its process as a public record holds a path (recordings.public_path), never as a
+    machine path, so the transcript that carries it names no folder of the machine that played the episode."""
+    executable = ready_line.facts()["executable"]
+    assert executable == recordings.public_path(sys.executable) and not executable.startswith(("/", "~")), executable
 
 
 def test_accrued_thinking_is_the_charge_of_a_call_entering_now_and_writes_nothing(tmp_path):

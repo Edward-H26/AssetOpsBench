@@ -4,11 +4,14 @@ At reset the producer creates the episode's five databases as AssetOpsBench's lo
 and Mango indexes but explicit names, and writes the registry, the failure mode documents, the failure code catalog as
 it ships, the prehistory records and, where the fix history card is on, the past orders of the engine's fix history,
 which wo's own create and close code writes closed at their closing cycles under the wonum hist-<n>. After every step it writes the difference between the engine's public state and
-what is written: one record for each cycle the engine recorded since, and the status changes of the work orders through
+what is written: one record for each cycle the engine recorded since, the status changes of the work orders through
 wo's own lifecycle code at the cycle's time (APPR with the schedule at creation, INPRG at execution, COMP at the
-close). It reads its own documents back only after the store rejected an insert, to tell a record that a stopped call
-wrote already from one that contradicts the engine, so the database follows the engine and never the other way. It never
-writes the stock hydraulic records or the stock failure mode sample, and nothing hidden.
+close, the two statuses of an open order from work_order_progress.DOCUMENT_STATUS), and then the expected close of every
+open order as its stored finish wherever a later order of its visit moved it. It reads the documents of the open orders at
+every synchronization, to compare their finish with the engine's, and its other documents only after the store rejected an
+insert, to tell a record that a stopped call wrote already from one that contradicts the engine, so the database follows the
+engine and never the other way. It never writes the stock hydraulic records or the stock failure mode sample, and nothing
+hidden.
 
 The documents come from a provider with registry(), failure_modes() and telemetry(cycle, values), which
 CausalDiagnosis/frameworks/AssetOpsBench/tool_servers/profile_documents.py implements for any asset profile; the tests use a hyd_1 fixture.
@@ -19,6 +22,7 @@ from pathlib import Path
 
 from couchdb import loader
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.aob_tool_contract import WORK_TYPE_MODES, child_asset, history_wonum
+from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.work_order_progress import DOCUMENT_STATUS
 from CausalDiagnosis.utils.atomic_writes_and_locks import write_json_atomically
 from servers.wo import workorders
 
@@ -67,8 +71,9 @@ class Producer:
         self._events = len(engine.public_events())
 
     async def sync(self, engine):
-        """Write the records of the cycles recorded since the last sync, then the order events in log order. An event of
-        an agent order waits until the metering layer has created the order's document through wo. A call that stopped
+        """Write the records of the cycles recorded since the last sync, then the order events in log order, then the expected
+        closes of the open orders (repair_finishes). An event of an agent order waits until the metering layer has created the
+        order's document through wo. A call that stopped
         after its records reached the store and before the state file of the episode was written leaves the next call to
         replay the older state and write those records again, so an insert that the store rejects goes record by record
         (_insert_unless_stored)."""
@@ -84,6 +89,21 @@ class Producer:
         client = self.server.couch_client(self.names.workorder)
         while self._events < len(events) and await self._apply(client, events[self._events]):
             self._events += 1
+        await self.repair_finishes(engine)
+
+    async def repair_finishes(self, engine):
+        """Write the expected close of every open order of the engine as the stored schedfinish of its document where the two
+        differ, that one field alone, so that the documents state the close that the receipt lists after a later order of the
+        visit moved it. The comparison reads the store and the engine and nothing that a producer remembers, so a repeated or a
+        resumed synchronization finds every finish equal and writes nothing. An order whose document does not hold its
+        creation yet is skipped, since its creation event writes its schedule."""
+        client = self.server.couch_client(self.names.workorder)
+        for order in engine.public_work_orders():
+            doc = await client.get(workorders._doc_id(self.site, order["id"]))
+            finish = workorders._iso(self.timeline.utc(order["expected_close_t"]))
+            if doc is not None and doc["status"] in DOCUMENT_STATUS.values() and doc.get("schedfinish") != finish:
+                doc["schedfinish"] = finish
+                await client.put(doc)
 
     def export(self, folder):
         """Every document of the episode without _rev, by collection, for the determinism check and the walkthrough."""
@@ -136,9 +156,9 @@ class Producer:
         if kind == "work_order_created":
             # wo's own status change, the one approve_workorder makes, with the public schedule of the order
             schedule = {"schedstart": workorders._iso(now), "schedfinish": workorders._iso(self.timeline.utc(event["expected_close_t"]))}
-            await workorders._change_status(client, event["id"], self.site, "APPR", extra=schedule, now=now)
+            await workorders._change_status(client, event["id"], self.site, DOCUMENT_STATUS["open"], extra=schedule, now=now)
         elif kind == "work_order_executed":
-            await workorders._change_status(client, event["id"], self.site, "INPRG", extra={"actstart": workorders._iso(now)}, now=now)
+            await workorders._change_status(client, event["id"], self.site, DOCUMENT_STATUS["in_repair"], extra={"actstart": workorders._iso(now)}, now=now)
         else:
             await workorders.close_workorder(client, event["id"], self.site, now=now)
         return True

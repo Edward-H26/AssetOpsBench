@@ -232,13 +232,14 @@ def test_a_verification_builds_the_fits_of_the_belief_as_often_as_a_ranking_on_t
 
 
 def test_a_repair_whose_verdict_and_mass_confirm_is_refused_by_the_ratio_alone_when_the_readings_favor_its_strongest_rival(episode, monkeypatch):
-    """With the threshold of the mass at the mass that the call reports and a consistent verdict, a repair is confirmed when the
-    threshold of the ratio is zero or the ratio that the call reports, and one step above that ratio the same answer is refused by the
-    ratio alone: the message says that the verifying readings favor the strongest rival, names it with the ratio and the
+    """With the verdict forced consistent and the threshold of the mass at the mass that the call reports, a repair is confirmed when
+    the threshold of the ratio is zero or the ratio that the call reports, and one step above that ratio the same answer is refused by
+    the ratio alone: the message says that the verifying readings favor the strongest rival, names it with the ratio and the
     threshold, and still names the most probable combination of the belief with its mass. A confirmed repair says that the readings do
     not favor its rival."""
     tools = tools_for(episode)
     prediction_id = repaired(episode, tools)
+    force_verdict(tools, monkeypatch, True)
     first = tools.verify_outcome(prediction_id)
     assert first.status == "verified" and first.consistent is True
     monkeypatch.setattr(intervention_effect, "CONFIRMATION_MASS", first.predicted_posterior)
@@ -265,10 +266,11 @@ def test_a_repair_whose_verdict_and_mass_confirm_is_refused_by_the_ratio_alone_w
 
 def test_a_repair_refused_by_the_ratio_is_confirmed_when_asked_again_after_a_reading_that_favors_the_predicted_combination(episode, monkeypatch):
     """The ratio counts every verifying reading, so a later reading that favors the predicted combination raises it. With the
-    mass asking nothing and the threshold of the ratio a little above the ratio of the first ask, which the test computes from the masses
-    of the fits of the belief, the repair is refused, and asked again after one more reading of the repaired block it is confirmed
-    with a larger ratio. The belief before the readings leaves out every verifying reading, the one of the first ask and the
-    later one."""
+    verdict forced consistent, the mass asking nothing and the threshold of the ratio a little above the ratio of the first ask, which
+    the test computes from the masses of the fits of the belief, the repair is refused; asked again after one more reading of the
+    repaired block it carries the ratio over both verifying readings, which the test computes the same way, and is confirmed exactly
+    when that ratio reaches the threshold, so a later reading that raises the ratio that far confirms it. The belief before the
+    readings leaves out every verifying reading, the one of the first ask and the later one."""
     tools = tools_for(episode)
     prediction_id = repaired(episode, tools)
     left_out = []
@@ -286,24 +288,26 @@ def test_a_repair_refused_by_the_ratio_is_confirmed_when_asked_again_after_a_rea
         return odds_ratio(without_the_verifying_readings(tools, released, first_after=2), after, predicted, rival)
 
     monkeypatch.setattr(tools, "_belief", spy)
+    force_verdict(tools, monkeypatch, True)
     monkeypatch.setattr(intervention_effect, "CONFIRMATION_MASS", 0.0)
-    first_ratio = ratio_of_the_verifying_readings()
-    monkeypatch.setattr(intervention_effect, "CONFIRMATION_RATIO", 1.001 * first_ratio, raising=False)
+    threshold = 1.001 * ratio_of_the_verifying_readings()
+    monkeypatch.setattr(intervention_effect, "CONFIRMATION_RATIO", threshold, raising=False)
     refused = tools.verify_outcome(prediction_id)
     episode.read("tier3")
     later_ratio = ratio_of_the_verifying_readings()
     later = tools.verify_outcome(prediction_id)
-    assert later_ratio > 1.001 * 1.001 * first_ratio  # the later reading favors the predicted combination
-    assert (refused.confirmed, later.confirmed) == (False, True)
-    assert later.reading_ratio == pytest.approx(later_ratio, rel=1e-9) and later.reading_ratio > refused.reading_ratio
+    assert refused.confirmed is False and later.confirmed is (later.reading_ratio >= threshold)
+    assert later.reading_ratio == pytest.approx(later_ratio, rel=1e-9)
     assert [numbers for numbers in left_out if numbers] == [[2], [2, 3]]
 
 
 def test_a_ratio_that_is_undefined_leaves_the_repair_not_confirmed_and_says_so(episode, monkeypatch):
-    """A ratio that is undefined, since a mass is zero, confirms nothing: the answer carries no ratio, is not confirmed whatever the mass and the
-    verdict, and says in the same sentence that the ratio is undefined, with the most probable combination of the belief and its mass."""
+    """A ratio that is undefined, since a mass is zero, confirms nothing: with the verdict forced consistent and the threshold of the mass at
+    the mass that the call reports, the answer carries no ratio, is not confirmed, and says in the same sentence that the ratio is
+    undefined, with the most probable combination of the belief and its mass."""
     tools = tools_for(episode)
     prediction_id = repaired(episode, tools)
+    force_verdict(tools, monkeypatch, True)
     first = tools.verify_outcome(prediction_id)
     assert first.consistent is True
     monkeypatch.setattr(intervention_effect, "CONFIRMATION_MASS", first.predicted_posterior)

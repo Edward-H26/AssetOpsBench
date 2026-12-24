@@ -16,6 +16,7 @@ if not Path(default_facts_path()).exists():
 from CausalDiagnosis.experiments.episode_runners.run_configuration import load_config, load_world
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import EpisodeConfig
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import HydraulicRigEnv
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment.tests.conftest import assert_episode_budget
 from CausalDiagnosis.environment.reference_policies.policies import OraclePolicy, run_episode
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.start_state_seeds import REPLICATES, combination_seeds, sampled_combination_seeds
 
@@ -53,5 +54,6 @@ def test_the_oracle_finishes_within_the_budget_on_the_development_set_and_the_te
     for seed in reported:
         log = run_episode(env, OraclePolicy(env), seed)
         end = log[-1]
-        assert end["reason"] == "finish" and end["final"] == [HEALTHY[c] for c in COMPONENTS] and end["cost"] <= config.budget, (seed, end["cost"])
+        assert end["reason"] == "finish" and end["final"] == [HEALTHY[c] for c in COMPONENTS], seed
+        assert_episode_budget(log, config.budget)
         assert not any(e["event"] in ("refused", "order_ineffective") for e in log), seed

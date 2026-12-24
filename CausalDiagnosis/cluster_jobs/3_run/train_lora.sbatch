@@ -48,4 +48,4 @@ HYD_TRAINING_CARD=$(card_line)
 cd "$FORK" || exit 2
 job_header "$WHAT, model $MODEL_DIR, restart ${SLURM_RESTART_COUNT:-0}"
 "$TRAIN_VENV/bin/python" -m CausalDiagnosis.training.train_lora "${TRAIN_ARGS[@]}" --base-model "$MODEL_DIR" || exit 3
-echo "CD_TRAIN_DONE $DONE"
+echo "CAUSALDIAGNOSIS_TRAIN_DONE $DONE"

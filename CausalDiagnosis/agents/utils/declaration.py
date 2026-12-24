@@ -9,6 +9,7 @@ with a default, and a class a method, and a reader of the records of an agent ig
 A listing is what the sessions of an episode list, {server: [listed tool]}, in listing order. A listed tool is an object with the
 attributes name, description and inputSchema, as an MCP tool is, or a mapping with the same three keys.
 """
+from copy import deepcopy
 from dataclasses import MISSING, dataclass, field, fields, replace
 
 
@@ -50,6 +51,8 @@ class ToolRow:
     requires_observation: bool = False
     advice: str | None = None  # the advice kind of a tool of the role advice
     call: dict = field(default_factory=dict)  # on an advice tool: input of its module -> argument of the tool
+    # on a commit write: the write class after whose close on a target one further commitment is accepted, once, or None
+    revisable_after: str | None = None
 
 def _row_json(row):
     """A row as the record of a run holds it: name, server and role, and every other field where it differs from its default,
@@ -99,6 +102,15 @@ class Declaration:
     events: tuple  # the names of the events that an answer can notify
     rules: object  # the rules of the kind
     binding: object | None  # the binding of the surface; None where every tool is called as listed
+    # the names among events whose notification during a step stops a plan whatever the step states, read with the prediction
+    # requirement off; () where the contract lists none
+    stopping_events: tuple = ()
+
+    def __post_init__(self):
+        unknown = [name for name in self.stopping_events if name not in self.events]
+        if unknown:
+            raise DeclarationError(f"the stopping events {', '.join(unknown)} are not among the events of the declaration "
+                                   f"({', '.join(self.events) or 'none'})")
 
     def table(self, listing):
         """The table of an episode on which the CausalDiagnosis agent plans: every row whose tool the listing serves and that is not
@@ -106,7 +118,8 @@ class Declaration:
         carries counts as served where the listed tool that carries it is listed, at its place, and keeps the description and the
         schema that the binding states. Where no row of the declaration states candidate, a commit write takes as its candidate
         arguments the required arguments of its schema that no fill writes. A listed tool that has no row, carries no tool, has no
-        row of the framework surface and no role of its server raises a DeclarationError by name."""
+        row of the framework surface and no role of its server raises a DeclarationError by name. Each row of the table is a copy
+        that shares no mutable part with the listing or the rows of the declaration, so an edit of the table reaches neither."""
         carried = {carrier: name for name, carrier in (getattr(self.binding, "carried", None) or {}).items()}
         tools = {}
         for server, tool in _listed(listing):
@@ -114,9 +127,9 @@ class Declaration:
             if (server, name) in carried:
                 if carried[(server, name)] not in self.rows:
                     raise DeclarationError(f"the binding carries {carried[(server, name)]} by {server}.{name} and states no row of it")
-                row = self.rows[carried[(server, name)]]
+                row = deepcopy(self.rows[carried[(server, name)]])
             elif name in self.rows and self.rows[name].server == server:
-                row = replace(self.rows[name], description=tool["description"], schema=tool["schema"])
+                row = replace(deepcopy(self.rows[name]), description=tool["description"], schema=tool["schema"])
             elif (server, name) in self.listed_rows or server in self.server_roles:
                 continue
             else:
@@ -130,7 +143,7 @@ class Declaration:
         surface, else the row of that name of the same server; its role is the role that the contract gives its server, else the
         role of its row; its write class and row keys are those of its row. The defaults that need the listing are applied as in
         table. A listed tool with neither a row nor a role of its server, and a tool name that two servers of the listing offer,
-        raise a DeclarationError by name."""
+        raise a DeclarationError by name. Each row is a copy, as in table."""
         tools, servers = {}, {}
         for server, tool in _listed(listing):
             name = tool["name"]
@@ -144,7 +157,8 @@ class Declaration:
             if role is None:
                 raise DeclarationError(f"the server {server} lists the tool {name}, which has no row and whose server has no role")
             row = own if own is not None else ToolRow(name=name, server=server, role=role)
-            tools[name] = replace(row, name=name, server=server, role=role, description=tool["description"], schema=tool["schema"])
+            tools[name] = replace(deepcopy(row), name=name, server=server, role=role, description=tool["description"],
+                                  schema=tool["schema"])
         return Table(self, self._completed(tools))
 
     def _completed(self, tools):
@@ -156,8 +170,8 @@ class Declaration:
                 for name, row in tools.items()}
 
     def to_json(self):
-        """What run.json records of the declaration: the rows, the vocabulary, the kinds of the cards, the advice kinds, the events
-        and whether a binding stands."""
+        """What run.json records of the declaration: the rows, the vocabulary, the kinds of the cards, the advice kinds, the events,
+        the stopping events and whether a binding stands."""
         return {"asset_id": self.asset_id, "kind": self.kind, "surface": self.surface,
                 "vocabulary": _json_value({"noun": self.vocabulary.noun, "short_noun": self.vocabulary.short_noun,
                                            "example_field": self.vocabulary.example_field,
@@ -165,7 +179,7 @@ class Declaration:
                 "rows": {name: _row_json(row) for name, row in self.rows.items()},
                 "cards": [card["kind"] for card in self.cards],
                 "advice": {tool: record["kind"] for tool, record in self.advice.items()},
-                "events": list(self.events), "binding": self.binding is not None}
+                "events": list(self.events), "stopping_events": list(self.stopping_events), "binding": self.binding is not None}
 
 
 @dataclass(frozen=True)
@@ -196,14 +210,15 @@ class Table:
 
 
 def _listed(listing):
-    """(server, {name, description, schema}) of every listed tool, in listing order, from MCP tools or mappings."""
+    """(server, {name, description, schema}) of every listed tool, in listing order, from MCP tools or mappings, each schema a deep
+    copy of the listed one."""
     for server, tools in listing.items():
         for tool in tools:
             if isinstance(tool, dict):
                 name, description, schema = tool.get("name"), tool.get("description"), tool.get("inputSchema")
             else:
                 name, description, schema = tool.name, getattr(tool, "description", None), getattr(tool, "inputSchema", None)
-            yield server, {"name": name, "description": description or "", "schema": dict(schema or {})}
+            yield server, {"name": name, "description": description or "", "schema": deepcopy(dict(schema or {}))}
 
 
 def _required_unfilled(row):

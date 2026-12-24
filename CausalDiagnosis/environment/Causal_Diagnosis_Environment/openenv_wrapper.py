@@ -70,7 +70,8 @@ class HydraulicRigAction(Action):
 
 
 class HydraulicRigObservation(Observation):
-    """What the policy reads: the briefing and the asset profile at reset, the answer envelope after a step."""
+    """What the policy reads: the briefing and the asset profile at reset, the answer envelope after a step, which states
+    cycles_left after steps_left while the time reminder is on."""
 
     text: str
 

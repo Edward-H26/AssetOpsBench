@@ -10,7 +10,7 @@ the prompt assembler `prompt/assembler.py` with its texts in
 `modules_for`, which serves no advice module yet and so gives none for any
 table, and `expectation_forms`, which builds the expectation forms of
 the core. The answer reader `tool_answers.read` of task 5 and the receipt
-reader that the metering layer imports from it are not in this tree yet. Existing-agent behavior and
+reader that the metering layer imports from it serve the declared runner. Existing-agent behavior and
 `agents/utils/declaration.py` remain compatibility boundaries. The two packages are described in
 `plan-reader-and-check.md` and `working-memory.md`.
 

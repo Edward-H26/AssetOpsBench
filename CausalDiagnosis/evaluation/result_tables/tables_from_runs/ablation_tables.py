@@ -4,6 +4,7 @@ from CausalDiagnosis.evaluation.metrics import mcp_metrics
 from CausalDiagnosis.experiments.table_definitions.experiment_tables import AGENTS_PRESET, TRAINING_PRESET
 from CausalDiagnosis.evaluation.metrics.table_statistics import cluster_bootstrap, ratio, spearman
 from CausalDiagnosis.evaluation.metrics.table_statistics import rounded as _r  # the one rounding rule of a table cell, which mcp_metrics shares
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent.agent_options import SWITCHES, CausalLoopOptions
 from . import episode_files, cell_statistics, family_correction, episode_selection
 
 
@@ -181,7 +182,10 @@ def table_a12(episodes, ctx):
 
 # rows Ag1 to Ag7 of the paper in order without the rule only switch and the rank choice, which left the experiments, and without
 # the ablations of the expectation checks and of replanning, whose rows the experiments no longer play, the suffixes e10 and ec2 of CausalLoopOptions.label() keeping their names
-SWITCH_ORDER = ("full", "branches_off", "single_hypothesis", "plan_length_1", "e10", "ec2")
+# the rows that the tables keep, each a switch of the registry moved alone to one of its values, in the order of the registry
+SWITCH_ROWS = {"branches": (False,), "single_hypothesis": (True,), "plan_length": (1,), "reads": ("separating", "ec2")}
+SWITCH_ORDER = ("full", *(episode_selection.switch_of({"agent": CausalLoopOptions(**{switch.name: value}).label()})
+                          for switch in SWITCHES for value in SWITCH_ROWS.get(switch.name, ())))
 # the per episode measures of A13_A17, deviations being the surprises cell of the causal agent under the paper's name
 A13_METRICS = ("pass", "unnecessary", "llm_calls", "thinking_cycles", "deviations", "test_first", "cost", "test_cost", "level_accuracy",
                "repeated_repair_sets", "realized_elimination_per_read")
@@ -258,3 +262,18 @@ A10_COLUMNS, table_a10 = factor_table("guidance_level", "2", ["pass"], ["pass"],
 SWITCHES_COLUMNS, table_switches = factor_table("config", TRAINING_PRESET, ["pass", "diagnosis_all_correct", "cost_normalized", "detection_delay", "repair_delay"],
                                                 ["pass", "diagnosis_all_correct"], by=("agent", "model", "diagnostics_server"), select=episode_selection.switch_episodes,
                                                 unmatched=("clock_mode",))
+
+
+def revision_episodes(episodes):
+    """The episodes of REVISE_AFTER_REPAIR: the two rows of the CausalDiagnosis agent on the preset of training and on the arm preset of
+    the revision after repair, each at the main level of every setting of its own preset."""
+    return episode_selection.arm_episodes(episodes, (episode_selection.REVISION_ABLATION,))
+
+
+# the revision after repair on (L4r) against the preset of training for the two rows of the CausalDiagnosis agent, paired on the same
+# starts, Holm over the pass differences; the success and the reward stand beside their reading with the credit of a declaration at zero, since a declaration is
+# credited on starts that a revision could solve
+REVISE_AFTER_REPAIR_COLUMNS, table_revise_after_repair = factor_table("config", TRAINING_PRESET, ["pass", "diagnosis_all_correct", "success", "success_zero_credit",
+                                                                                                 "reward", "reward_zero_credit", "cost_normalized"],
+                                                                      ["pass", "diagnosis_all_correct"], by=("agent", "model", "diagnostics_server"),
+                                                                      select=revision_episodes)

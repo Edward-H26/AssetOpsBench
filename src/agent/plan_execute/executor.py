@@ -303,15 +303,15 @@ def _make_stdio_params(server: Path | str) -> "StdioServerParameters":
 @contextlib.contextmanager
 def _server_errlog(server_path: Path | str, server_name: str | None):
     """Where a server started here writes its standard error: for a launcher file, the error log of its episode folder that
-    CausalDiagnosis.agents.utils.mcp_sessions.open_sessions keeps for the servers it starts, so an unanswered tool call can be read against the
+    CausalDiagnosis.agents.utils.mcp_sessions.open_sessions keeps for the servers it starts (error_output, the raw text in a private file beside it), so an unanswered tool call can be read against the
     server's own record; for a server named by its package entry point or started as a module of a package of the repo
     (_package_module), the caller's standard error, so that no log lands in the source tree."""
     if not Path(str(server_path)).is_file() or _package_module(Path(str(server_path))) is not None:
         yield sys.stderr
         return
-    from CausalDiagnosis.agents.utils.mcp_sessions import error_log
+    from CausalDiagnosis.agents.utils.mcp_sessions import error_log, error_output
 
-    with error_log(server_path, server_name or Path(str(server_path)).stem).open("w", encoding="utf-8") as log:
+    with error_output(error_log(server_path, server_name or Path(str(server_path)).stem)) as log:
         yield log
 
 

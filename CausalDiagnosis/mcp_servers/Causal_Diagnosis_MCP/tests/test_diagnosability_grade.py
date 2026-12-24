@@ -455,7 +455,7 @@ def test_what_a_rollout_is_served_is_what_the_row_releases():
 
 def test_a_grade_table_carries_the_code_that_graded_it_and_a_read_only_process_grades_nothing(tmp_path, monkeypatch):
     """Every stored grade table records the digest of the server's code: table_problems names a missing table, a table short of
-    a recorded combination and a table of other code; with CD_TABLES_READ_ONLY=1 a missing grade stops the process by name and
+    a recorded combination and a table of other code; with CAUSALDIAGNOSIS_TABLES_READ_ONLY=1 a missing grade stops the process by name and
     the file stays as it was."""
     from CausalDiagnosis.utils.atomic_writes_and_locks import READ_ONLY_TABLES, GeneratedTableMissing
 

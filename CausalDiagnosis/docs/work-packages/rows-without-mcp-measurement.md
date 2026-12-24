@@ -52,12 +52,12 @@ test "$(grep -c . $H/grids/local_without_mcp.txt)" = 3 && echo THREE_LINES
 E=ALL,RUN_AFTER_SERVE=$H/3_run/run_lines.sh,GRID_FILE=local_without_mcp.txt
 E=$E,GRID_STARTS=development,GRID_SEEDS=1,GRID_PARALLEL=1
 bash $H/submit.sh serve_model.sbatch --export=$E
-bash $H/4_after_run/job_record.sh <folder that CD_RUN_LINES_DONE names>
+bash $H/4_after_run/job_record.sh <folder that CAUSALDIAGNOSIS_RUN_LINES_DONE names>
 ```
 
 The first command must leave three lines. If the grid file of your tree words these lines differently, copy the three lines of the preset `deterioration` that carry `--no-diagnostics` and no other option after it, and say so in the note. git ignores `local_*.txt`, so the file is never committed. The job plays every development start once in each of the three lines, one seed a start (`GRID_SEEDS=1`), and both rounds are submitted with this option. If the maintainers ask for the registered share instead, add `GRID_EXTRA=--start-cap=N` to both rounds, where N is the count that `python -m CausalDiagnosis.experiments.cluster_runs.cluster_run_checks cap` prints, and submit the tables job of that launch first, as the cluster page does for a launch with a start cap, `bash $H/submit.sh precompute_tables.sbatch --export=ALL,GRID_FILE=local_without_mcp.txt,GRID_STARTS=development,GRID_EXTRA=--start-cap=N`. It computes a table only when the launch needs one that the setup job did not compute.
 
-These lines are on the wall clock, so their episodes play one at a time, and a serving job ends at its time limit. If the limit ends the job before its log holds `CD_RUN_LINES_DONE`, submit the same line again with `,GRID_PENDING=1` after the export list, until a log holds it. Such a job takes up a cut run after its last finished episode and moves the folder of the run into its own grid folder, while a run that had ended stays in the grid folder of its job, so `job_record.sh` and the checks below read the grid folder of every job of the round.
+These lines are on the wall clock, so their episodes play one at a time, and a serving job ends at its time limit. If the limit ends the job before its log holds `CAUSALDIAGNOSIS_RUN_LINES_DONE`, submit the same line again with `,GRID_PENDING=1` after the export list, until a log holds it. Such a job takes up a cut run after its last finished episode and moves the folder of the run into its own grid folder, while a run that had ended stays in the grid folder of its job, so `job_record.sh` and the checks below read the grid folder of every job of the round.
 
 ## Acceptance
 
@@ -73,7 +73,7 @@ It prints ALL_DEVELOPMENT. A run that prints anything else is left out and named
 
 **Check 3. What "how far" means: columns that every run folder already writes.** From `scores.csv` of each run, per agent design and per round, report: the counts of each value of `end_reason`, `finish_by`, `runner_end` and `failure_class`; the number of episodes with `wall_limit` 1 and with a nonempty `error`; the median and the range of `steps`, `time_used`, `tool_calls` and `refusals`; and the number of episodes with `recovered` true. For round 2 add, from the tool calls of the episode folders, the number of episodes that called `wait_for_notification` at least once and the number of those calls that were refused.
 
-**Check 4. The health of the runs.** The checks that `CausalDiagnosis/cluster_jobs/README.md` names for a development row pass for every job of both rounds, `OPENING_DIGESTS_OK` and the opening call, and the last log of each round holds `CD_RUN_LINES_DONE`. A round whose last log holds no `CD_RUN_LINES_DONE` did not finish: it is continued as the section Commands says, or rerun after its cause is found, and it is not read before.
+**Check 4. The health of the runs.** The checks that `CausalDiagnosis/cluster_jobs/README.md` names for a development row pass for every job of both rounds, `OPENING_DIGESTS_OK` and the opening call, and the last log of each round holds `CAUSALDIAGNOSIS_RUN_LINES_DONE`. A round whose last log holds no `CAUSALDIAGNOSIS_RUN_LINES_DONE` did not finish: it is continued as the section Commands says, or rerun after its cause is found, and it is not read before.
 
 **Check 5. The result stays private.** The numbers, the run folders and the logs go to the maintainers directly, as a note and a path on the cluster. They enter no commit, no pull request text, no issue and no public page. The same holds for any observation about single episodes.
 

@@ -150,6 +150,16 @@ def _list_from_engine(value):
     return None if _no_value(items) else items
 
 
+def read_list(inner):
+    """The list of an Action Input in the engine's key=value form, from the text between its brackets: the JSON list that the
+    brackets hold, else its comma items without their outer quotes. The engine's own reading of a list raises (agents/react/agents.py,
+    the call of a tool), and the repaired variant gives it this one."""
+    try:
+        return json.loads(f"[{inner}]")
+    except json.JSONDecodeError:
+        return [_peeled(item.strip()) for item in inner.split(",")]
+
+
 def _opens_alone(text):
     core = text.strip()
     return core[:1] == '"' and '"' not in core[1:]

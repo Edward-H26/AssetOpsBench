@@ -38,7 +38,7 @@ platform_record() {
     HYD_MODEL=$SERVED_NAME HYD_HUB_ID=$MODEL HYD_REVISION=$(model_revision "$MODEL") \
     HYD_JUDGE_MODEL=$JUDGE_SERVED_NAME HYD_JUDGE_HUB_ID=$JUDGE_MODEL HYD_JUDGE_REVISION=$(model_revision "$JUDGE_MODEL") \
     python -m CausalDiagnosis.experiments.run_verification.run_ledger platform --out "$out" || return 3
-  echo "CD_PLATFORM_DONE $out"
+  echo "CAUSALDIAGNOSIS_PLATFORM_DONE $out"
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then platform_record; exit $?; fi

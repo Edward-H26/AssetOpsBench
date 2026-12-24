@@ -530,7 +530,8 @@ def test_a_run_loads_a_declaration_by_what_it_declares_and_never_by_the_name_of_
     are read when their module is imported: under the folder name of each framework of the tree, a judge and a list of role bound,
     which a run may load and which lies outside the harness list; the declaration of each framework of the tree under another
     folder name, with the verdict and the lists it has under its own; a judge that lists its declaration in the harness list;
-    commands with an episode list, which a run may load; commands with a list of role bound, which no run loads. A second read
+    commands with an episode list, which a run may load; commands with a list of role bound, which no run loads; digest families
+    with a list of role bound, which a run may load by the field alone and which lies outside the harness list. A second read
     plants a core rule that puts every declaration in the harness list, which misplaces exactly those that no run loads. A rule
     that reads the folder name, the fields alone or the lists alone, or a check of one direction alone, fails here."""
     from CausalDiagnosis.experiments.run_verification.run_identity_file_lists import FRAMEWORK_ROOT
@@ -549,6 +550,8 @@ def test_a_run_loads_a_declaration_by_what_it_declares_and_never_by_the_name_of_
     planted = {"PlantedHarness": 'JUDGES = {"planted_harness": {"protocols": ("single",)}}\nLISTS = {"harness": ("__init__.py",)}\n',
                "PlantedEpisode": 'COMMANDS = {"ask": "planted.ask"}\nLISTS = {"episode": ("questions/",)}\n',
                "PlantedCommands": 'COMMANDS = {"ask": "planted.ask"}\nLISTS = {"cluster": ("cluster/",)}\n',
+               # a reference field, checked for its shape when it is read and never resolved here, so its module need not exist
+               "PlantedDigests": 'DIGEST_FAMILIES = {"planted_digests": "planted.digests:FAMILIES"}\nLISTS = {"cluster": ("cluster/",)}\n',
                **{name: f'JUDGES = {{"planted_{name.lower()}": {{"protocols": ("single",)}}}}\nLISTS = {{"cluster": ("cluster/",)}}\n'
                   for name in names}}
     folder = tmp_path / "frameworks"
@@ -569,11 +572,12 @@ def test_a_run_loads_a_declaration_by_what_it_declares_and_never_by_the_name_of_
 
     own = framework_declarations()
     expected = {path("PlantedHarness"): [True, ["harness"]], path("PlantedEpisode"): [True, ["framework"]],
-                path("PlantedCommands"): [False, ["framework"]], **{path(name): [True, ["framework"]] for name in names},
+                path("PlantedCommands"): [False, ["framework"]], path("PlantedDigests"): [True, ["framework"]],
+                **{path(name): [True, ["framework"]] for name in names},
                 **{path(f"Planted{name}"): own[path(name)] for name in names}}
     got = read()
     assert got == expected
-    assert misplaced(got) == {**{path(name): [True, ["framework"]] for name in ("PlantedEpisode", *names)},
+    assert misplaced(got) == {**{path(name): [True, ["framework"]] for name in ("PlantedEpisode", "PlantedDigests", *names)},
                               **{path(f"Planted{name}"): own[path(name)] for name in names if path(name) in misplaced(own)}}
     everywhere = read(f"{FRAMEWORK_ROOT}*/{frameworks.DECLARATION}")
     assert misplaced(everywhere) == {path: [False, ["harness"]] for path, (loads, _) in expected.items() if not loads}

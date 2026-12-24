@@ -632,10 +632,13 @@ def test_the_default_reply_of_the_ranking_holds_every_field_that_the_measures_re
                 assert reply["advice"]["rank"] == 1, preset
 
 
-def test_the_cells_of_a_row_resample_the_clusters_of_the_tables_and_follow_the_registered_minimum():
-    """The unit of resampling is the cluster that aggregate.cluster_of gives, so one cluster leaves no spread, and below the registered
-    smallest number of clusters a cell prints its estimate alone."""
+def test_the_cells_of_a_row_resample_the_clusters_of_the_tables_and_follow_the_structural_minimum():
+    """The unit of resampling is the cluster that aggregate.cluster_of gives, so one cluster leaves no spread: below
+    SPREAD_CLUSTERS, the default of row_cells, a cell prints its estimate alone, and with no minimum one cluster gives an interval
+    of zero width. A larger minimum that a caller passes blanks the spread below it."""
     one = mcp_metrics.row_cells(ON, 50, 0, lambda e: "one")
-    assert one["uptake_low"] == one["uptake_high"] == one["uptake"]
+    assert one["uptake"] != "" and (one["uptake_low"], one["uptake_high"], one["uptake_se"]) == ("", "", "")
+    bare = mcp_metrics.row_cells(ON, 50, 0, lambda e: "one", None)
+    assert bare["uptake_low"] == bare["uptake_high"] == bare["uptake"]
     few = mcp_metrics.row_cells(ON, 50, 0, None, 30)
     assert few["uptake"] == pytest.approx(2 / 3, abs=1e-6) and (few["uptake_low"], few["uptake_high"], few["uptake_se"]) == ("", "", "")

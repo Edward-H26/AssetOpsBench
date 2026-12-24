@@ -32,7 +32,7 @@ FILLED = {
         [("fan_ok", "healthy"), ("fan_stalled", "critical"), ("belt_ok", "healthy"), ("belt_worn", "degraded"), ("belt_slipping", "critical")])
        for key, value in (("code", code), ("severity", severity), ("action", "none" if severity == "healthy" else "replace"))},
     "knowledge.fmea_source": "made_up", "knowledge.association_source": "made_up",
-    "knowledge.indicates": {"T1": ["fan"], "V1": ["belt"]}, "knowledge.correlations": {"fan": {"T1": 0.9}, "belt": {"V1": 0.8}},
+    "knowledge.indicates": {"T1": ["fan"], "V1": ["belt"]},
     "records.label_keys.fan": "fan_state", "records.label_keys.belt": "belt_tension", "records.stable_flag_stable": 0,
     "records.data_env": "FAN_RIG_FACTS_PATH", "records.release_dir": "CausalDiagnosis/datasets/fan_rig/data", "records.release_file": "cycles.jsonl",
     "records.page": "https://example.org/fan_rig", "records.fetch": "python CausalDiagnosis/datasets/fan_rig/download_and_build.py",

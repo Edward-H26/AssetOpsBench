@@ -1,0 +1,20 @@
+{
+  "name": "deterioration_revise_after_repair",
+  "description": "The deterioration row with the revision after repair on, a supporting ablation of the small switches and the arm L4r. After one of the agent's work orders has closed, one further diagnosis is accepted, once: it keeps the level that stood for every component with a work order, and each component is scored against the hidden condition at the cycle at which its level was last stated, while the misdiagnosis price is charged at the first diagnosis alone. Both briefings state the rule after the line of the diagnosis and the tool description of submit_diagnosis states it too, while every other switch of the six big layers stays as on the deterioration row. The two rows of the CausalDiagnosis agent play it against their line on deterioration.json on the same seeds.",
+  "layers": [
+    "priced",
+    "real_time",
+    "advanced_real_time",
+    "repair_rules",
+    "deterioration"
+  ],
+  "switches": {
+    "revise_after_repair": "on"
+  },
+  "guidance_level": 2,
+  "verifier_scope": "writes",
+  "diagnostics_server": true,
+  "anchors": null,
+  "start": null,
+  "question": null
+}

@@ -144,6 +144,16 @@ def declare_layer_options():
 
 
 @registered_table
+def declare_revise_after_repair():
+    return Table("REVISE_AFTER_REPAIR", "the revision after repair of layer 4 on all six big layers, L4r: its arm preset of design.ARM_PRESETS, where one more diagnosis is accepted after a work order of the agent has closed and keeps the level of every component with a work order, against the preset of training, for the two rows of the CausalDiagnosis agent",
+                 "the one revision after a close changes the pass of the full environment",
+                 "pass, top-1, success, the verifier's reward, the success and the reward with the credit of a declaration at zero, and normalized cost per preset, the paired differences of pass and top-1 against the preset of training on the same starts, with exact sign flip p values and a Holm of their own over the pass differences, deciding nothing",
+                 "what one revision of the diagnosis of record after a repair adds for the CausalDiagnosis agent, where a component with a work order keeps its level and every component is scored at the cycle of its last stated level",
+                 ablation_tables.REVISE_AFTER_REPAIR_COLUMNS, ablation_tables.table_revise_after_repair,
+                 rule="Read the pass difference of each row against its line on the preset of training; an interval that excludes zero shows what the revision adds, without deciding a hypothesis, and the reward with the credit at zero beside the reward shows how much of it a declaration earns.")
+
+
+@registered_table
 def declare_gepa_loop_runs():
     return Table("GEPA", "the online loop of GEPA on the preset of training (design.TRAINING_PRESET by default) under the feedback of the verifier and under the control that sends the score alone, one row per finished run of gepa_prompt_optimization.py",
                  "none, since the table states what each loop did, and the gain of its final block over no block is read in TRAINING_pairs from the evaluation runs, which play the test set once",
@@ -250,10 +260,10 @@ def declare_model_calls():
 def declare_thinking_time():
     return Table("THINKING", "the agent, the preset and the training variant among the conditions played in the generation_time mode, the only mode that charges the time between calls",
                  "none, since the table shows what the charged thinking time is made of, the model's generation, a sleep of the machine or a step of the wall clock, and the rest, serving, the harness and the part of a service of the environment beyond its credit, and what the clock left out for the waits inside calls to tools outside the environment",
-                 "the cycles charged for thinking and the seconds charged, which the clock measures on the monotonic clock after the credits of the failed model attempts, with, of these, the wall seconds of the model calls inside the charged span (generation_seconds, from started_at and ended_at of llm_calls.json), the wall gap minus the monotonic gap (wall_minus_monotonic_seconds, which the monotonic clock leaves out when the machine sleeps or the wall clock is set, and which cannot see a stopped process, since both clocks run while a process is stopped) and what remains (rest_seconds), and beside them the seconds that the clock left out for the waits inside calls to tools outside the environment in which no model request of the agent was open (outside_seconds, from episode.json), each the mean over the episodes with an interval from a bootstrap clustered by block, the episodes played before the split was recorded (unsplit) and the episodes of a trained variant read from the runs of no training on a fold without an adapter (aliased)",
+                 "the cycles charged for thinking and the seconds charged, which the clock measures on the monotonic clock after the credits of the failed model attempts and of the writes of the trace (trace.jsonl), which it credits whole, with, of these, the wall seconds of the model calls inside the charged span (generation_seconds, from started_at and ended_at of llm_calls.json, a span that holds the write of the call's start line to the trace), the wall gap minus the monotonic gap (wall_minus_monotonic_seconds, which the monotonic clock leaves out when the machine sleeps or the wall clock is set, and which cannot see a stopped process, since both clocks run while a process is stopped) and what remains (rest_seconds, which a model call across a sleep or a step of the wall clock, or the write of its start line to the trace, can push below zero), and beside them the seconds that the clock left out for the waits inside calls to tools outside the environment in which no model request of the agent was open (outside_seconds, from episode.json), each the mean over the episodes with an interval from a bootstrap clustered by block, the episodes played before the split was recorded (unsplit) and the episodes of a trained variant read from the runs of no training on a fold without an adapter (aliased)",
                  "how much of the thinking time that a degrading asset charges comes from the model, and whether a run lost time to a sleep or a clock step, which reads as a suspect run",
                  [*episode_selection.CONDITION, "n", "unsplit", "aliased", *[f"{m}{part}" for m in ("thinking_cycles", *episode_fields.THINKING_SPLIT) for part in ("", "_low", "_high", "_n")]], agent_descriptive_tables.table_thinking,
-                 rule="Read the generation against the seconds charged: the rest is serving, the harness and the part of a service of the environment beyond its credit, the outside seconds are no part of the charge, and a clock step above zero names a run that lost time to a sleep or a clock step.",
+                 rule="Read the generation against the seconds charged: the rest is serving, the harness and the part of a service of the environment beyond its credit, below zero where the spans of the model calls hold a sleep, a clock step or the writes of their start lines to the trace, the outside seconds and the writes of the trace are no part of the charge, and a clock step above zero names a run that lost time to a sleep or a clock step.",
                  episodes=PLAYED)
 
 
@@ -296,10 +306,11 @@ def declare_judge_call_agreement():
 def declare_steps_and_runtime():
     return Table("EFFICIENCY", "the row of AGENTS, each clock mode, tool surface and training variant of a preset a row of its own, and the number of faulty components at the start, one or two, which take the place of the single-agent and multi-agent tasks of Table 3 of AssetOpsBench",
                  "none, since the paper reports the steps and the runtime as what a row costs to run",
-                 "per condition and fault count, the episodes, the steps per episode (tool_invocations, the tool calls that the state files of the action or metered servers record and the calls to the CausalDiagnosis MCP together) and the runtime per episode in seconds (wall_s, the wall clock around the agent, which stops before the verifier and the judge), each with an interval from a bootstrap clustered by block and the standard deviation over episodes (_std), and three ratios of sums, each with an interval from a bootstrap clustered by block and its number of episodes (_n): the tokens per solved episode (tokens_per_solved) and the runtime per solved episode (seconds_per_solved), the input and output tokens and the wall_s seconds of every episode, the failed ones included, over the number of episodes that pass, and the cached share (cached_share), the cached prompt tokens over the input tokens of the episodes whose cached_tokens cell holds a count",
+                 "per condition and fault count, the episodes, the steps per episode (tool_invocations, the tool calls that the state files of the action or metered servers record and the calls to the CausalDiagnosis MCP together) and the runtime per episode in seconds (wall_s, the wall clock around the agent, which stops before the verifier and the judge), each with an interval from a bootstrap clustered by block and the standard deviation over episodes (_std), and three ratios of sums, each with an interval from a bootstrap clustered by block, its number of episodes (_n) and the resamples that had a value (_resamples): the tokens per solved episode (tokens_per_solved) and the runtime per solved episode (seconds_per_solved), the input and output tokens and the wall_s seconds of every episode, the failed ones included, over the number of episodes that pass, where a resample without a passed episode gives no value and counts above every value, so that the upper limit is empty when more than alpha / 2 of the resamples have none, and the cached share (cached_share), the cached prompt tokens over the input tokens of the episodes whose cached_tokens cell holds a count; and the number of episodes cut at the wall limit (wall_limit), beside which the tokens of the row are a lower bound, since a call without a reply adds no tokens",
                  "what a row costs to run, as AssetOpsBench reports its frameworks",
                  [*episode_selection.CONDITION, "faults", "n", *[f"{m}{part}" for m in agent_descriptive_tables.EFFICIENCY_METRICS for part in ("", "_low", "_high", "_n", "_std")],
-                  *[f"{m}{part}" for m in agent_descriptive_tables.EFFICIENCY_RATIOS for part in ("", "_low", "_high", "_n")]], agent_descriptive_tables.table_efficiency,
+                  *[f"{m}{part}" for m in agent_descriptive_tables.EFFICIENCY_RATIOS for part in ("", "_low", "_high", "_n", "_resamples")],
+                  agent_descriptive_tables.EFFICIENCY_CUTS], agent_descriptive_tables.table_efficiency,
                  rule="Read the steps and the runtime of a row on single-fault against two-fault starts, as Table 3 of AssetOpsBench reads single-agent against multi-agent tasks.",
                  episodes=PLAYED)
 
@@ -412,6 +423,17 @@ def declare_diagnosis_to_repair_funnel():
                  "where each design drops out on the way from a diagnosis to a restored asset, and what the harness did to its episodes",
                  [*episode_selection.CONDITION, "n", "status", *agents_table.COUNTS, *agent_descriptive_tables.FUNNEL_COLUMNS], agent_descriptive_tables.table_funnel,
                  rule="Read each step against the one before it; a row with a missing episode prints incomplete, and its shares are over the episodes played.",
+                 episodes=PLAYED)
+
+
+@registered_table
+def declare_service_cuts():
+    return Table("SERVICE_CUTS", "the condition of the agents tables, the rows of FUNNEL",
+                 "none, since the table describes and tests nothing",
+                 "of the episodes played in each row, the share of the classed episodes that the model service cut, an episode cut when any of its attempts, the standing one or one set aside, holds an event of the registered classes, with an interval from a bootstrap clustered by block, the unclassed episodes counted beside it; the count of every class of events of the model service and of the agent beside the attempts of model requests, the model calls and the attempts of episodes; the answered requests with a queue time from the request file of the run and those without one, with the sum, the median and the largest of the queue seconds; the runs in flight of the runs; and the flag of the registered rule with the comparison that decides it, the paired difference of the share against each other design of the configuration, paired by start, with its percentile interval from a bootstrap clustered by block",
+                 "how often the model service, and not the design, cut the episodes of each design, and whether one design is cut more than every other of its configuration",
+                 [*episode_selection.CONDITION, "n", "status", *agents_table.COUNTS, *agent_descriptive_tables.SERVICE_CUT_COLUMNS], agent_descriptive_tables.table_service_cuts,
+                 rule="Read the share beside the count of the model request attempts; a flagged design is cut more than every other design of its configuration on the same starts, and a row that is not judged says why. No test.",
                  episodes=PLAYED)
 
 
@@ -532,15 +554,15 @@ def declare_candidate_plan_schedule():
 @registered_table
 def declare_candidate_plan_schedule_test():
     return Table("PARALLEL_pairs", "the schedule of candidate plans on against off, on the preset of training, matched by seed",
-                 "the agent with the schedule of candidate plans on repairs sooner: the paired difference of the time to repair in declared cycles lies below zero, its test rejects, and both margins are met",
-                 "the paired difference of the time to repair in declared cycles with its 95 percent interval, its exact p value and its Holm decision over the registered size of the family parallel_time, the paired differences of pass and of the cost over the oracle against their registered margins, and the mean difference over the pairs with and without a refuted repair, which no test reads",
+                 "the agent with the schedule of candidate plans on repairs sooner: the paired difference of the time to repair in declared cycles lies below zero and its test rejects, with no detected loss of pass and no detected rise in cost",
+                 "the paired difference of the time to repair in declared cycles with its 95 percent interval, its exact p value and its Holm decision over the registered size of the family parallel_time, the paired differences of pass and of the cost over the oracle with their 95 percent intervals and whether each interval detects a loss of pass or a rise in cost, and the mean difference over the pairs with and without a refuted repair, which no test reads",
                  "the family parallel_time",
                  ["agent", "reference", "model", "surface", "config", "status", "pairs", "clusters", "repair_declared_diff", "repair_declared_diff_low",
                   "repair_declared_diff_high", "repair_declared_p", "repair_declared_holm_p", "repair_declared_reject", "family_tests",
-                  "pass_diff", "pass_diff_low", "pass_diff_high", "margin_pass", "margin_pass_met", "cost_normalized_diff", "cost_normalized_diff_low",
-                  "cost_normalized_diff_high", "margin_cost", "margin_cost_met", "cost_pairs_without_cost", "refuted_pairs", "refuted_diff", "unrefuted_pairs",
+                  "pass_diff", "pass_diff_low", "pass_diff_high", "pass_loss_detected", "cost_normalized_diff", "cost_normalized_diff_low",
+                  "cost_normalized_diff_high", "cost_rise_detected", "cost_pairs_without_cost", "refuted_pairs", "refuted_diff", "unrefuted_pairs",
                   "unrefuted_diff", "reading", "holds"], plan_schedule_tables.table_parallel_pairs,
-                 rule="Read the reading and the two margins: the comparison holds when the reading is holds and both margins are met.")
+                 rule="Read the reading and the two flags: the comparison holds when the reading is holds and neither a loss of pass nor a rise in cost is detected.")
 
 
 @registered_table

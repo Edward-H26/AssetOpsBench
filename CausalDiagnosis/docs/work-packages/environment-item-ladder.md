@@ -68,7 +68,7 @@ All six rows of `AGENT_ROWS` play every rung, the three agent designs each witho
 
 ### Tool levels
 
-This package changes no tool listing. What a row lists comes from the tool contract and from `layers.lists_tools`. On the head from which stage 2 is cut, the two time tools `get_current_time` and `wait_for_notification` are listed on every row whose layers run a clock, with or without the CausalDiagnosis MCP. The repair manual `lookup_fix` and `summarize_changes_since` are listed on the rows with the CausalDiagnosis MCP alone. For the three rows without it, item 4.1 therefore adds the dependency rule without its manual. The table marks that row for those three columns, and the docs say so.
+This package changes no tool listing. What a row lists comes from the tool contract and from `layers.lists_tools`. On the head from which stage 2 is cut, the two time tools `get_current_time` and `wait_for_notification` are listed on every row whose layers run a clock, with or without the CausalDiagnosis MCP. The repair manual `lookup_fix` and `summarize_changes_since` are listed on the rows with the CausalDiagnosis MCP alone, and a run of either IBM design is not served `summarize_changes_since` there (`withheld_tools`). For the three rows without it, item 4.1 therefore adds the dependency rule without its manual. The table marks that row for those three columns, and the docs say so.
 
 ### How the item steps are read
 

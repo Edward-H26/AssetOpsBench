@@ -121,7 +121,8 @@ def engine_join(runs, exports):
     """(entries, calls, summary) of the export of the one job of the runs read, as engine_export.job_join gives them over the
     calls of every model run read; none, with the reason in summary, without an export, when the agent of a run read is not known
     here, whose calls may have left lines, or when a model run plays at more runs in flight than one, where the time does not tie a
-    line to its call."""
+    line to its call, and no call read holds a response_id; with one, the join there is by id alone, and summary says so under
+    by_id_note."""
     model = [run for run in runs.values() if run["model_agent"]]
     flights = sorted({str(run["meta"].get("runs_in_flight")) for run in model})
     unknown = [run["dir"].name for run in runs.values() if "agent" in run["missing"]]
@@ -134,9 +135,13 @@ def engine_join(runs, exports):
         return {}, [], {"note": f"the join by time needs the kind of the agent of every run read, and {'; '.join(unknown_kinds)}"}
     if not model:
         return {}, [], {"note": "no run read reaches the served model"}
-    if flights != ["1"]:
-        return {}, [], {"note": f"the join by time needs one run in flight, and the model runs read play {', '.join(flights)}"}
     episode_calls = {(run["dir"].name, name): calls for run in model for name, calls in run["calls"].items()}
+    if flights != ["1"]:
+        if not any(engine_export.claimed_id(call) is not None for calls in episode_calls.values() for call in calls or []):
+            return {}, [], {"note": f"the join by time needs one run in flight, and the model runs read play {', '.join(flights)}"}
+        entries, calls, summary = engine_export.job_join(episode_calls, exports, by_time=False)
+        return entries, calls, {**summary, "by_id_note": f"joined by id alone, since the model runs read play {', '.join(flights)} "
+                                                       "runs in flight and the rule by time was not applied"}
     return engine_export.job_join(episode_calls, exports)
 
 
@@ -261,9 +266,12 @@ def render_engine(engine):
     """The readable line of the join to the engine's export."""
     if "note" in engine:
         return [f"engine export: {engine['note']}"]
-    return [f"engine export: {engine['export_files']} files, {engine['lines']} lines read, {engine['unread_lines']} unread, "
+    by_id = (f"; {engine['id_lines']} lines tied by id, {engine['duplicate_id_lines']} counted apart for a duplicate id"
+             if "id_lines" in engine else "")
+    line = (f"engine export: {engine['export_files']} files, {engine['lines']} lines read, {engine['unread_lines']} unread, "
             f"{engine['passed_lines']} received while no call was open, {engine['ambiguous_lines']} while two were; "
-            f"{engine['joined_calls']} of {engine['calls']} model calls joined, {engine['extra_lines']} lines of retried attempts"]
+            f"{engine['joined_calls']} of {engine['calls']} model calls joined, {engine['extra_lines']} lines of retried attempts{by_id}")
+    return [line, *([engine["by_id_note"]] if "by_id_note" in engine else [])]
 
 
 def render(summaries, views, engine):

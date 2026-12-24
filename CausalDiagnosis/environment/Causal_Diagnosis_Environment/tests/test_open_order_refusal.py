@@ -1,8 +1,8 @@
 """The refusal of a second work order on a component whose order is open names the close of that order, the cycle that its
 expected_close_t states in the answer of the refusal, so that an agent learns when the open order closes instead of reading it as a
 failed one. It holds on every clocked preset and on a row without a clock whose repair card keeps an order open until the next
-call that is not an order. A first order, an order on another component and an order after the close are answered as before,
-and on a row whose orders close inside their call a second order is no refusal."""
+call that is not an order. A first order, an order on another component and an order after the close are answered without that
+refusal, and on a row whose orders close inside their call a second order is no refusal."""
 import json
 
 import pytest

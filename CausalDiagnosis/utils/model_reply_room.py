@@ -122,10 +122,10 @@ def _http(method):
 
         # under the one retry policy of the model clients (CausalDiagnosis.utils.model_request_retry): a lost connection or a status of 429, 502 or 503 is a
         # failed attempt, sent again inside an episode, under a deadline or while the named health probe answers, so one blip of
-        # the endpoint never ends a run at the check of the reply room; each attempt has the read bound of the policy and the
-        # connection 5 s as the clients' own
+        # the endpoint never ends a run at the check of the reply room; each attempt has the bound of the policy, for its
+        # connection as for its read, as a chat request of the same attempt has
         def send(timeout):
-            return httpx.request(method.upper(), url, headers=headers, json=body, timeout=httpx.Timeout(timeout, connect=5.0))
+            return httpx.request(method.upper(), url, headers=headers, json=body, timeout=timeout)
 
         response = post_with_retries(send, model_reply=False)
         response.raise_for_status()

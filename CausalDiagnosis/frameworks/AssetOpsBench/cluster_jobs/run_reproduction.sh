@@ -117,5 +117,5 @@ case " $AGENTS " in
     python -m CausalDiagnosis.frameworks.AssetOpsBench.reproduction.acceptance_check "$RUN_DIR" --port plan_execute_paper --out "$OUT/results"; echo "PE_ACCEPTANCE_EXIT $?"
     [ -s "$OUT/results/acceptance_plan_execute_paper.md" ] || failed 3 ;;
 esac
-echo "CD_AOB_REPRO_DONE $OUT"
+echo "CAUSALDIAGNOSIS_AOB_REPRO_DONE $OUT"
 exit "$STATUS"

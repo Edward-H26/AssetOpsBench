@@ -3,11 +3,12 @@ read asks for, the read takes the cells of one fraction alone, a read below the 
 cut look prints its estimates without spread. The episodes below are made up; no run of record is read."""
 from pathlib import Path
 
+from CausalDiagnosis.evaluation.metrics.table_statistics import SPREAD_CLUSTERS
 from CausalDiagnosis.evaluation.result_tables import tables_from_runs as aggregate
 from CausalDiagnosis.evaluation.result_tables import pooling_rules
 from CausalDiagnosis.evaluation.result_tables.tests.test_tables_from_runs import _row, _run
 
-PLAN = {"counting": {"fraction_of_record": "1.0", "max_unscored_share": None}, "intervals": {"min_clusters": 30}}
+PLAN = {"counting": {"fraction_of_record": "1.0", "max_unscored_share": None}, "intervals": {}}
 
 
 def ctx_at(fraction):
@@ -52,8 +53,8 @@ def test_a_cut_look_reads_its_tagged_runs_alone_and_prints_estimates_without_spr
     assert {e["run_dir"].name for e in kept} == {"cut"}
     ctx = ctx_at("0.05")
     assert aggregate.too_few_clusters(1000, ctx) is True and aggregate.cluster_floor(ctx) > 10 ** 6
-    # the read of record keeps the registered smallest number of clusters
-    assert aggregate.too_few_clusters(1000, ctx_at("1.0")) is False and aggregate.cluster_floor(ctx_at("1.0")) == 30
+    # the read of record keeps the structural smallest number of clusters, which no registered value sets
+    assert aggregate.too_few_clusters(1000, ctx_at("1.0")) is False and aggregate.cluster_floor(ctx_at("1.0")) == SPREAD_CLUSTERS
 
 
 def test_a_read_below_the_record_marks_partial_and_holds_no_test():

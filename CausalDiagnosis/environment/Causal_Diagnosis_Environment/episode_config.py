@@ -3,7 +3,7 @@
 EpisodeConfig holds every parameter an episode depends on besides its seed: the asset and its components, the sensor
 groups, the prices, the durations and the downtime rates of the clock, the repair rules (dependencies, priorities and the
 emergency option), the budget, the horizon and the step cap, the fault rule of the starts, the hidden processes drawn at reset
-with the degradation hazard, the fix history, the failure rule, the clock mode, the briefing and the agent design of the run,
+with the degradation hazard, the fix history, the failure rule, the clock mode and its time reminder, the briefing and the agent design of the run,
 which decides what the task server of the AssetOpsBench rows lists to it. Every field belongs to the
 base or to one of the five big layers of CausalDiagnosis/environment/Causal_Diagnosis_Environment/layers, whose modules hold the rules that the
 helpers below apply. The defaults are design parameters, and every run records them.
@@ -35,6 +35,9 @@ DEFAULT_ASSET = "hyd_1"  # the asset whose profile gives the defaults of Episode
 # the fields that the JSON of a configuration leaves out at None: the rate of the generated_tokens clock outside that mode, and
 # the agent design where no run named one
 OMITTED_AT_NONE = ("seconds_per_token", "agent_design")
+# the fields that the JSON of a configuration leaves out while they are off: the time reminder and the revision after repair, each
+# off in every registered preset but its arm, so that the configuration of every other preset keeps its bytes
+OMITTED_AT_OFF = ("time_reminder", "revise_after_repair")
 
 
 def asset_channels(asset_id):
@@ -102,12 +105,14 @@ class EpisodeConfig:
     schedule: dict = field(default_factory=lambda: _default("schedule"))
     hazard: dict = field(default_factory=lambda: _default("hazard"))
     fix_history: dict = field(default_factory=lambda: _default("fix_history"))
+    revise_after_repair: bool = False
     failure: dict = field(default_factory=lambda: _default("failure"))
     clock_mode: str = _DEFAULTS["clock_mode"]
     seconds_per_cycle: float = _DEFAULTS["seconds_per_cycle"]
     think_seconds_per_cycle: float = _DEFAULTS["think_seconds_per_cycle"]
     seconds_per_token: float = None
     time_tools: bool = True
+    time_reminder: bool = False
     guidance_level: int = 1
     question: str = None
     anchors: dict = None
@@ -124,10 +129,14 @@ class EpisodeConfig:
         """A JSON-ready copy: every tuple becomes a list, so that from_json(json.loads(json.dumps(...))) gives an equal config.
         seconds_per_token, None outside the generated_tokens mode, is left out there, so that the JSON of a configuration of
         every other mode keeps its bytes, and so is agent_design where no run named it, so that the JSON of a preset and of a
-        configuration built in code keeps its bytes."""
+        configuration built in code keeps its bytes. The time reminder and the revision after repair are left out while they are off,
+        for the same reason."""
         data = {f.name: getattr(self, f.name) for f in fields(self)}
         for name in OMITTED_AT_NONE:
             if data[name] is None:
+                del data[name]
+        for name in OMITTED_AT_OFF:
+            if data[name] is False:
                 del data[name]
         return _listed(data)
 
@@ -179,8 +188,18 @@ class EpisodeConfig:
     def has_clock(self):
         return has_clock(self.clock_mode, self.durations)
 
+    def _clock_runs(self):
+        """has_clock for the check of the time reminder, True where the durations are malformed, which their own check names."""
+        try:
+            return self.has_clock()
+        except (AttributeError, KeyError, TypeError):
+            return True
+
     def repair_card_on(self):
         return repair_rules.repair_card_on(self)
+
+    def revision_on(self):
+        return repair_rules.revision_on(self)
 
     def downtime_on(self):
         return advanced_real_time.downtime_on(self)
@@ -462,6 +481,13 @@ class EpisodeConfig:
                             "finite number")
         if not isinstance(self.time_tools, bool):
             problems.append("time_tools must be a boolean")
+        if not isinstance(self.time_reminder, bool):
+            problems.append("time_reminder must be a boolean")
+        elif self.time_reminder and not self._clock_runs():
+            problems.append("time_reminder needs a clock: a clock mode other than declared, or a declared duration of the advanced "
+                            "real-time clock")
+        if not isinstance(self.revise_after_repair, bool):
+            problems.append("revise_after_repair must be a boolean")
         if self.guidance_level not in GUIDANCE_LEVELS:
             problems.append(f"guidance_level must be one of {list(GUIDANCE_LEVELS)}")
         if self.question is not None and not isinstance(self.question, str):

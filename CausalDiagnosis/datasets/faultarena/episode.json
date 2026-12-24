@@ -1,0 +1,8 @@
+{
+  "id": "faultarena",
+  "kind": "scripted_cases",
+  "adapter": "CausalDiagnosis.frameworks.FaultArena.episode_port:load",
+  "inputs": [
+    "release"
+  ]
+}

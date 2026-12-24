@@ -52,7 +52,7 @@ read_checks() {
   [ -s "$DIGESTS/node_checks.tsv" ] || { echo "no checks submitted: run check_nodes.sh submit" >&2; return 2; }
   while IFS=$'\t' read -r node job; do
     log=$LOGS/cd-node-$job.out
-    status=$(sed -n 's/^CD_CPU_JOB_DONE \([0-9][0-9]*\).*/\1/p' "$log" 2>/dev/null | tail -n 1)
+    status=$(sed -n 's/^CAUSALDIAGNOSIS_CPU_JOB_DONE \([0-9][0-9]*\).*/\1/p' "$log" 2>/dev/null | tail -n 1)
     summary=$(grep -E '^[0-9]+ same, [0-9]+ changed' "$log" 2>/dev/null | tail -n 1)
     [ -n "$status" ] || continue
     card=$(sed -n 's/^GPU_OF_NODE //p' "$log" 2>/dev/null | tail -n 1)
@@ -78,7 +78,7 @@ main() {
   [ -f "$HERE/env.sh" ] || { echo "no env.sh in $HERE: copy env.example.sh to env.sh and set ROOT" >&2; exit 2; }
   HPC_DIR=$HERE
   source "$HERE/env.sh"
-  [ -n "${CD_FUNCTIONS:-}" ] || { echo "env.sh in $HERE predates functions.sh: copy env.example.sh to env.sh once more and set your values in it" >&2; exit 2; }
+  [ -n "${CAUSALDIAGNOSIS_FUNCTIONS:-}" ] || { echo "env.sh in $HERE predates functions.sh: copy env.example.sh to env.sh once more and set your values in it" >&2; exit 2; }
   case "${1:-}" in
     label) write_label ;;
     submit) submit_checks ;;

@@ -1,5 +1,6 @@
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.situation_board import branch_prediction_id
 from . import plan_schema, repair_budget, read_advice
+from .offered_steps import completion_steps
 
 
 WHY_SCHEDULE = "rule: the schedule advises these reads as one batch"
@@ -127,12 +128,7 @@ def rule_plan(board, plan_length, reads="gain"):
                                       [prediction] if prediction != plan_schema.ESTIMATE else []))
     # the controller verifies a repair only on a reading that a plan names, so the rule reads after the last close of
     # its orders and of every closed repair still waiting for its reading
-    tail = board.completion(chosen, commit=False, after_step=preceded)
-    if tail.first is not None and tail.first > board.time and "wait" not in board.unserved:
-        steps.append(plan_schema.Step("wait_for_notification", {"timeout": tail.first - board.time}, {"no_event": ["alarm"]}, []))
-    if tail.reads:  # where no wait is served, one forward read plays the cycles to the close
-        cycles = max(1, tail.cycles // board.forward_read) if board.forward_read else 1
-        steps.append(plan_schema.Step("read_sensors", {"sensor_group": board.verification_group(board.repaired(chosen)), "cycles": cycles}, {}, []))
+    steps += completion_steps(board, chosen, after_step=preceded)
     steps.append(plan_schema.Step("finish", {}, {}, []))
     return plan_schema.Plan(follow=rank, why=why, steps=steps[:plan_length])
 

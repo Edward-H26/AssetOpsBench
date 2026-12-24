@@ -1,25 +1,27 @@
 from CausalDiagnosis.experiments.table_definitions import experiment_tables as design
 from CausalDiagnosis.experiments.cluster_runs import pending_grid_lines as pending_lines
 from CausalDiagnosis.experiments.table_definitions import training_variants as training
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent.agent_options import BY_NAME as SWITCH_RECORDS
 
 
 SERVERS = "--servers aob --store couchdb"  # every model run of the paper plays AssetOpsBench's servers with CouchDB
 WITHOUT_MCP = " --no-diagnostics"
 STARTS = len(training.FOLDS)  # the start combinations of the test set, every one in the registered split of the folds
 REPLICATES = len(pending_lines.REPLICATES)  # the start states of every start that the test set plays, one run of a line each
-# the arms of the supporting ablations that are switches of run_episodes/, as (arm, switch) under the id of the ablation.
+# the arms of the supporting ablations that are switches of run_episodes/, as (arm, switch) under the id of the ablation, the flags
+# of the causal agent taken from the registry of its switches (agent_options.SWITCHES).
 # An ablation of design.ARM_PRESETS plays presets of its own and needs no switch here.
 SWITCH_ARMS = {
-    "Ag1": (("candidate troubleshooting plans off", "--causal-no-branches"),),
-    "Ag2": (("candidate troubleshooting plans for the top candidate only", "--causal-single-hypothesis"),),
-    "Ag3": (("plan length one against no count", "--causal-plan-length 1"),),
+    "Ag1": (("candidate troubleshooting plans off", SWITCH_RECORDS["branches"].flags[0]),),
+    "Ag2": (("candidate troubleshooting plans for the top candidate only", SWITCH_RECORDS["single_hypothesis"].flags[0]),),
+    "Ag3": (("plan length one against no count", f"{SWITCH_RECORDS['plan_length'].flags[0]} 1"),),
     "Ag7": (("the agent's own read, the discriminating test of E10 from the long form of the reply, against the advice of the MCP that "
-             "the registered agent follows", "--causal-e10-reads"),
+             "the registered agent follows", SWITCH_RECORDS["reads"].flags[0]),
             ("the agent's own read, one step edge cutting over repair plan classes from the long form of the reply, against the advice "
-             "of the MCP that the registered agent follows", "--causal-ec2-reads")),
+             "of the MCP that the registered agent follows", SWITCH_RECORDS["reads"].flags[1])),
     "Ag9": (("the schedule of candidate plans off, every read step alone with its own ranking, against the agent as released",
-             "--causal-sequential"),),
-    "Ag10": (("structured output off, the planning and the orientation replies decoded without the JSON schema of their form, as the two reimplemented designs decode", "--causal-no-structured-output"),),
+             SWITCH_RECORDS["parallel"].flags[0]),),
+    "Ag10": (("structured output off, the planning and the orientation replies decoded without the JSON schema of their form, as the two reimplemented designs decode", SWITCH_RECORDS["structured_output"].flags[0]),),
     "En5": (("the fixed confidence cut against the decision rule of the MCP", "--abstention-rule fixed_cut"),),
     "En6": (("the price table that prices the high fidelity group far above the rest", "--prices full_tier_high"),),
     "En7": (("guidance level 1 against the level 2 of the main comparison", "--guidance 1"),
@@ -140,9 +142,14 @@ def is_companion(name, line):
     return switch is not None and line.endswith(f" {switch}")
 
 
-# the supporting ablations whose arms play as a part of their own at the end of grid_agents.txt, after every other line, so that
-# the lines added to the grid leave the place of every earlier line unchanged
+# the supporting ablations whose arms play as a part of their own at the end of grid_agents.txt: APPENDED_ABLATIONS the part
+# misdiagnosis_price, before the parts environment and follower, STRUCTURED_OUTPUT_ABLATIONS the part structured_output after the
+# part follower, and REVISION_ABLATIONS the part revise_after_repair, the last. Every part appended to the grid plays after every line that the grid held before it, so that the
+# lines added to the grid leave the place of every earlier line unchanged: an ablation added later plays in a new part at the end of
+# PARTS, never in a part that earlier lines follow
 APPENDED_ABLATIONS = ("L1",)
+STRUCTURED_OUTPUT_ABLATIONS = ("Ag10",)
+REVISION_ABLATIONS = ("L4r",)
 
 
 def placed_lines():
@@ -154,7 +161,7 @@ def placed_lines():
         raise ValueError(f"design.ABLATION_PLACES gives no place to {', '.join(unplaced)}")
     covered, out = design.played_cells(), []
     for name in design.ABLATION_PLACES:
-        if name in APPENDED_ABLATIONS:
+        if name in (*APPENDED_ABLATIONS, *STRUCTURED_OUTPUT_ABLATIONS, *REVISION_ABLATIONS):
             continue
         entries = ablation(name)
         preset, rows = design.ABLATION_PLACES[name]
@@ -194,6 +201,21 @@ def follower():
     agent, name = design.MCP_FOLLOWER
     return [(f"{name}, layer {rung} of {len(design.LADDER)}, {setting}", f"--config {preset} {SERVERS} --agent {agent}")
             for rung, (preset, setting) in enumerate(zip(design.LADDER, design.LADDER_NAMES), 1)]
+
+
+def structured_output():
+    """(comment, line) of the part structured_output: the arms of STRUCTURED_OUTPUT_ABLATIONS, the ablation Ag10 with structured
+    output off on the place that design.ABLATION_PLACES gives it, which grid_agents.txt plays last, after the part follower, so
+    that adding it left the place of every earlier line unchanged."""
+    return [entry for name in STRUCTURED_OUTPUT_ABLATIONS for entry in ablation(name)]
+
+
+def revise_after_repair():
+    """(comment, line) of the part revise_after_repair: the arm of REVISION_ABLATIONS, the ablation L4r with the revision after repair
+    on, played by the two rows of the CausalDiagnosis agent on its own preset, each against its line on the preset of training, which the
+    reference lines and the part environment play already, so the part holds no reference line. grid_agents.txt plays it last, after
+    the part structured_output, so that adding it left the place of every earlier line unchanged."""
+    return [entry for name in REVISION_ABLATIONS for entry in ablation(name)]
 
 
 def companion():
@@ -248,15 +270,15 @@ def evaluation():
 
 
 PARTS = ("main", "companion", "ladder", "layers", "training", "ablations", "pilot", "gate", "sampling", "environment_token", "layers_token",
-         "misdiagnosis_price", "environment", "follower")
+         "misdiagnosis_price", "environment", "follower", "structured_output", "revise_after_repair")
 _PART_LINES = {"main": main_part, "companion": companion, "ladder": ladder, "layers": layers, "training": evaluation, "ablations": ablations,
                "environment_token": environment_token, "layers_token": layers_token, "misdiagnosis_price": misdiagnosis_price,
-               "environment": environment, "follower": follower,
-               "pilot": pilot, "gate": gate, "sampling": sampling}
+               "environment": environment, "follower": follower, "structured_output": structured_output,
+               "revise_after_repair": revise_after_repair, "pilot": pilot, "gate": gate, "sampling": sampling}
 # the parts whose lines play one run per replicate of the test set; the pilot and the gate play the development starts and a
 # sampling line one run of its training starts
 _REPLICATED = ("main", "companion", "ladder", "layers", "training", "ablations", "environment_token", "layers_token", "misdiagnosis_price",
-               "environment", "follower")
+               "environment", "follower", "structured_output", "revise_after_repair")
 
 
 def part(name):

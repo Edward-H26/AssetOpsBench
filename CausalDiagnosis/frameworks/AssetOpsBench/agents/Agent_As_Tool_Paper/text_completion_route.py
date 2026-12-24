@@ -163,7 +163,8 @@ class CompletionRoute:
                 record["ended_at"] = time.time()  # the call's span in wall time, for the drivers' split of the thinking time
             choice, usage = answer["choices"][0], answer.get("usage") or {}
             record.update(reply=choice["text"], input_tokens=usage.get("prompt_tokens"), output_tokens=usage.get("completion_tokens"),
-                          cached_tokens=reported_cached_tokens(usage), finish_reason=choice.get("finish_reason"), matched_stop=choice.get("matched_stop"))
+                          cached_tokens=reported_cached_tokens(usage), finish_reason=choice.get("finish_reason"), matched_stop=choice.get("matched_stop"),
+                          response_id=answer.get("id"))  # the id that names the export line of the request
         from CausalDiagnosis.environment.Causal_Diagnosis_Environment.clock import token_clock  # at the call, so that importing the port loads no file of the servers
 
         token_clock.add_generated(record["output_tokens"])

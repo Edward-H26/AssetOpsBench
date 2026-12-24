@@ -29,11 +29,11 @@ found = dict(reversed(line.rstrip("\n").split("  ", 1)) for line in open(sys.arg
 bad = sorted(path for path, oid in listing.items() if found.get(path) != oid)
 print(f"FILES_CHECKED {len(listing)} large files against the listing of the Hub")
 sys.exit(f"the large files {bad[:5]} differ from the listing of the Hub or are missing" if bad else 0)'
-if [[ "$MODEL" == */* && -d "$MODEL" ]]; then echo "MODEL is a model folder already on the cluster: $MODEL; nothing to download"; echo "CD_DOWNLOAD_DONE $MODEL"; exit 0; fi
+if [[ "$MODEL" == */* && -d "$MODEL" ]]; then echo "MODEL is a model folder already on the cluster: $MODEL; nothing to download"; echo "CAUSALDIAGNOSIS_DOWNLOAD_DONE $MODEL"; exit 0; fi
 HF_REVISION=${HF_REVISION:-$(model_revision "$MODEL")}
 [[ "$HF_REVISION" =~ ^[0-9a-f]{40}$ ]] || { echo "no pinned commit for $MODEL, so nothing is downloaded: pin the sha of https://huggingface.co/api/models/$MODEL in the serving file of record, CausalDiagnosis/experiments/table_definitions/serving_of_record.json" >&2; exit 2; }
 if [ "$(head -n 1 "$TARGET/HUB_COMMIT.txt" 2>/dev/null)" = "$HF_REVISION" ] && [ -s "$TARGET/FILES.sha256" ]; then
-  echo "$TARGET holds the pinned commit $HF_REVISION with its hashed files; nothing to download"; echo "CD_DOWNLOAD_DONE $TARGET"; exit 0
+  echo "$TARGET holds the pinned commit $HF_REVISION with its hashed files; nothing to download"; echo "CAUSALDIAGNOSIS_DOWNLOAD_DONE $TARGET"; exit 0
 fi
 SHARED_COPY=$SHARED/models/${MODEL##*/}
 if [ ! -f "$TARGET/config.json" ] && [ -n "$SHARED" ] && [ -r "$SHARED_COPY/config.json" ]; then
@@ -43,7 +43,7 @@ if [ ! -f "$TARGET/config.json" ] && [ -n "$SHARED" ] && [ -r "$SHARED_COPY/conf
     echo "the shared copy $SHARED_COPY records no commit, so the job downloads its own copy at the pinned $HF_REVISION"
   else
     [ "$COMMIT" = "$HF_REVISION" ] || { echo "the shared copy $SHARED_COPY holds the commit $COMMIT, not the pinned $HF_REVISION: pin its commit in the serving file of record, or leave SHARED empty in env.sh for a copy of your own" >&2; exit 3; }
-    echo "the shared copy $SHARED_COPY holds the pinned commit $HF_REVISION; nothing to download"; echo "CD_DOWNLOAD_DONE $SHARED_COPY"; exit 0
+    echo "the shared copy $SHARED_COPY holds the pinned commit $HF_REVISION; nothing to download"; echo "CAUSALDIAGNOSIS_DOWNLOAD_DONE $SHARED_COPY"; exit 0
   fi
 fi
 mkdir -p "$MODELS"
@@ -72,4 +72,4 @@ retry_fetch "$L/listing.json" hub_listing \
 python3 -c "$LISTING_CHECK" "$L/listing.json" "$TARGET/FILES.sha256.partial" || exit 3
 mv "$TARGET/FILES.sha256.partial" "$TARGET/FILES.sha256"
 echo "$HF_REVISION" > "$TARGET/HUB_COMMIT.txt"
-echo "CD_DOWNLOAD_DONE $TARGET"
+echo "CAUSALDIAGNOSIS_DOWNLOAD_DONE $TARGET"

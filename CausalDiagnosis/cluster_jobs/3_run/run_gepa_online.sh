@@ -7,8 +7,9 @@
 # the agent model, and then the export of the final block of every finished loop to $HYD_TRAINING/blocks. REFLECTION_JOB names
 # that job: its endpoint file is read by the job id, and the serving job of the loops takes the key of that job. On the base weights the
 # cards are the verifier's and the score-only control by default, on the adapter the verifier's alone.
-# The budget of the stream and the proposals of a round are the registered numbers of configs/training/<asset_id>/rft.json, which
-# GEPA_EPISODES and GEPA_CHILDREN override only for a trial. GEPA_SPLIT=development plays the loops of a trial of the training
+# The budget of the stream, by default the episodes of one round of the sampling of the loop's fold, and the proposals of a round, a
+# registered number of configs/training/<asset_id>/rft.json, are overridden by GEPA_EPISODES and GEPA_CHILDREN only for a trial.
+# GEPA_SPLIT=development plays the loops of a trial of the training
 # path on the development split, with HYD_TRAINING and RUNS of the trial, and unset the registered split. GRID_PARALLEL names
 # the loops in flight on the card, every loop at once when unset, and a registered job names it. On a preset whose clock charges
 # the wall seconds of thinking, the preset of training among them, the job keeps one loop alive and hands it GRID_PARALLEL=1,
@@ -94,5 +95,5 @@ for RUN in "$OUT"/*_gepa_online_*/; do
   [ -d "$RUN" ] || continue
   python -m CausalDiagnosis.training.gepa_prompt_optimization export "$RUN" || STATUS=4
 done
-echo "CD_GEPA_ONLINE_DONE $OUT"
+echo "CAUSALDIAGNOSIS_GEPA_ONLINE_DONE $OUT"
 exit $STATUS

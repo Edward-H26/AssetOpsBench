@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from CausalDiagnosis.agents.utils.answer import answer
-from CausalDiagnosis.agents.utils.declaration import DeclarationError
+from CausalDiagnosis.agents.utils.declaration import Declaration, DeclarationError
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent_next import agent_options
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent_next.plan.plan_schema import Parsed, Plan, Refusal, Step, Unusable
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent_next.tests import fixture_declarations as fixtures
@@ -23,19 +23,19 @@ NEXT = "CausalDiagnosis.agents.Causal_Diagnosis_Agent_next"
 RULES = ("known_tool", "arguments", "facts_first", "order", "single_commitment", "end_last", "cites_observation", "candidate_rank",
          "candidate_values", "recall_rows", "expectation", "open_repair", "precondition", "end_guard", "budget", "time_limit",
          "step_limit")
-# the twelve switches of the plan page, in the order of the fields of Options
-SWITCH_NAMES = ("branches", "single_hypothesis", "plan_length", "expectations", "reads", "backtracking", "expectation_tolerance",
-                "parallel", "recall", "summary_turn", "structured_output", "binding")
+# the thirteen switches of the plan page, in the order of the fields of Options
+SWITCH_NAMES = ("branches", "single_hypothesis", "plan_length", "predictions", "expectations", "reads", "backtracking",
+                "expectation_tolerance", "parallel", "recall", "summary_turn", "structured_output", "binding")
 # every name that the plan page gives a file of the freeze, with the parameters that the freeze fixes for it; a class by the
 # parameters of its constructor, a data class by its fields in order
 FROZEN = {
     "CausalDiagnosis.agents.utils.declaration": {
         "ToolRow": ("name", "server", "role", "description", "schema", "write", "commits", "ends", "sets", "target", "words", "facts",
                     "orients", "each", "withheld", "minimum", "after", "values", "fills", "candidate", "omitted", "waits", "answer",
-                    "series", "requires_observation", "advice", "call"),
+                    "series", "requires_observation", "advice", "call", "revisable_after"),
         "Vocabulary": ("noun", "short_noun", "example_field", "identifiers", "terms"),
         "Declaration": ("asset_id", "kind", "surface", "vocabulary", "rows", "listed_rows", "server_roles", "cards", "advice", "events",
-                        "rules", "binding"),
+                        "rules", "binding", "stopping_events"),
         "Declaration.table": ("self", "listing"), "Declaration.listed": ("self", "listing"), "Declaration.to_json": ("self",),
         "Table": ("declaration", "tools"), "Table.of_role": ("self", "role"), "Table.of_write": ("self", "write"),
         "Table.commit_tools": ("self",), "Table.end_tool": ("self",), "Table.facts_tool": ("self",), "Table.advice_kinds": ("self",),
@@ -292,9 +292,31 @@ def test_the_json_of_a_declaration_writes_the_keys_of_a_row_that_differ_from_the
     assert data["rows"]["get_current_time"] == {"name": "get_current_time", "server": "hydraulic_rig", "role": "task", "withheld": True}
     assert data["rows"]["create_work_order"]["after"] == [["submit_diagnosis", "declare_insufficient_evidence"]]
     assert (data["surface"], data["binding"], data["events"], data["cards"][0]) == (None, False, list(fixtures.RIG_EVENTS), "fix_history")
+    assert data["stopping_events"] == list(fixtures.rig_declaration().stopping_events)
     assert data["advice"] == {"get_episode_evidence": "evidence", "rank_root_causes": "ranking",
                               "estimate_intervention_effect": "plan_assessment", "verify_outcome": "outcome_check"}
     assert fixtures.aob_declaration().to_json()["binding"] is True
+
+
+def test_a_declaration_refuses_a_stopping_event_that_its_events_lack_and_holds_none_by_default():
+    """The events whose notification during a step stops a plan whatever the step states are a list of the declaration among its
+    events: a name that its events lack is refused by name when the declaration is built, and a declaration built without the
+    list holds an empty one. Control: a declaration that accepts a stopping event outside its events
+    (test_a_declaration_that_accepts_a_stopping_event_outside_its_events_is_found)."""
+    rig = fixtures.rig_declaration()
+    assert rig.stopping_events and set(rig.stopping_events) <= set(rig.events)
+    unknown = f"{rig.events[0]}_unknown"
+    with pytest.raises(DeclarationError, match=unknown):
+        dataclasses.replace(rig, stopping_events=(*rig.stopping_events, unknown))
+    assert fixtures.port_declaration().stopping_events == ()
+
+
+def test_a_declaration_that_accepts_a_stopping_event_outside_its_events_is_found(monkeypatch):
+    """The control of the test of the stopping events, run: the check of the list taken out of the declaration."""
+    assert fixtures.rig_declaration().stopping_events
+    monkeypatch.setattr(Declaration, "__post_init__", lambda self: None)
+    with pytest.raises(pytest.fail.Exception):
+        test_a_declaration_refuses_a_stopping_event_that_its_events_lack_and_holds_none_by_default()
 
 
 def test_the_rules_module_holds_one_function_per_row_of_the_check_and_the_standing_clauses():
@@ -354,29 +376,30 @@ def test_an_answer_holds_a_result_or_a_refusal_with_its_status_notifications_and
 
 
 def test_the_options_hold_one_field_per_switch_and_label_and_record_as_the_present_options_do():
-    """The twelve switches of the plan page, recall and summary_turn among them with no flag; the label and the run.json of a run
+    """The thirteen switches of the plan page, recall and summary_turn among them with no flag; the label and the run.json of a run
     that sets no option are those of the present options' form, and a moved option is recorded and labeled."""
     options = agent_options.Options()
     assert all(getattr(options, s.name) == s.default for s in agent_options.SWITCHES)
     assert {s.owner for s in agent_options.SWITCHES} == {"core", "ranking"}
     assert options.label() == "causal_next"
-    moved = agent_options.Options(branches=False, single_hypothesis=True, plan_length=4, expectations=False, reads="separating",
-                                  backtracking=False, expectation_tolerance=0.1, parallel=False, recall=False, summary_turn=False,
-                                  structured_output=False, binding=False)
-    assert moved.label() == "causal_next_nobranch_single_len4_noexp_e10_noback_seq_norecall_nosumturn_noschema_raw"
+    moved = agent_options.Options(branches=False, single_hypothesis=True, plan_length=4, predictions=False, expectations=False,
+                                  reads="separating", backtracking=False, expectation_tolerance=0.1, parallel=False, recall=False,
+                                  summary_turn=False, structured_output=False, binding=False)
+    assert moved.label() == "causal_next_nobranch_single_len4_nopred_noexp_e10_noback_seq_norecall_nosumturn_noschema_raw"
     assert agent_options.Options(reads="ec2").label() == "causal_next_ec2"
     assert list(options.to_json()) == ["branches", "single_hypothesis", "plan_length", "expectations", "reads", "backtracking",
                                        "expectation_tolerance", "parallel"]
-    assert {"recall", "summary_turn", "structured_output", "binding"} <= set(moved.to_json())
+    assert {"predictions", "recall", "summary_turn", "structured_output", "binding"} <= set(moved.to_json())
     assert agent_options.Options(structured_output=False).to_json()["structured_output"] is False
     assert [s.name for s in agent_options.SWITCHES] == list(SWITCH_NAMES)
 
 
 def test_every_flag_of_a_switch_but_the_new_one_is_a_flag_of_the_driver_today():
     """The registry names the flags that set each switch; every one is an option of the driver's command line today, but
-    --causal-raw-calls, which the driver of the new agent adds."""
+    --causal-no-predictions and --causal-raw-calls, which the driver of the new agent adds."""
     from CausalDiagnosis.experiments.episode_runners.run_episodes import command_line
 
     known = set(command_line.build_parser()._option_string_actions)
     flags = [flag for switch in agent_options.SWITCHES for flag in switch.flags]
-    assert len(flags) == len(set(flags)) == 11 and [flag for flag in flags if flag not in known] == ["--causal-raw-calls"]
+    assert len(flags) == len(set(flags)) == 12
+    assert [flag for flag in flags if flag not in known] == ["--causal-no-predictions", "--causal-raw-calls"]

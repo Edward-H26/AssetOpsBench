@@ -14,6 +14,9 @@ docs/walkthroughs/
 launch_private.json
 # the private file of every run folder, which holds the job and host of every start, the raw command and the endpoint files
 job.json
+# the private file of the raw error output of every server start, beside its error log in an episode folder
+# (agents/utils/mcp_sessions.py, private_log)
+*.private
 # the calibration reports, the fitted models and the grade table, computed on the machine that uses them
 results/calibration_*.md
 mcp_servers/Causal_Diagnosis_MCP/offline/models.json

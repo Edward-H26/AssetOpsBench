@@ -260,7 +260,7 @@ def serving_differences(endpoint_record, role, mode=None):
 
 
 def serving_shell(role=None):
-    """The serving file as bash assignments CD_<ROLE>_<FIELD>, the declared flags of each launch mode as one quoted word."""
+    """The serving file as bash assignments CAUSALDIAGNOSIS_<ROLE>_<FIELD>, the declared flags of each launch mode as one quoted word."""
     import shlex
 
     record, lines = serving_of_record(), []
@@ -269,9 +269,9 @@ def serving_shell(role=None):
         for field in SERVING_FIELDS:
             if field == "launch_args":
                 for mode in SERVING_MODES:
-                    lines.append(f"CD_{name.upper()}_LAUNCH_ARGS_{mode.upper()}={shlex.quote(' '.join(block['launch_args'][mode]))}")
+                    lines.append(f"CAUSALDIAGNOSIS_{name.upper()}_LAUNCH_ARGS_{mode.upper()}={shlex.quote(' '.join(block['launch_args'][mode]))}")
             else:
-                lines.append(f"CD_{name.upper()}_{field.upper()}={shlex.quote(str(block[field]))}")
+                lines.append(f"CAUSALDIAGNOSIS_{name.upper()}_{field.upper()}={shlex.quote(str(block[field]))}")
     return lines
 
 

@@ -13,6 +13,7 @@ import threading
 import time
 import tracemalloc
 
+from CausalDiagnosis.datasets.dataset_loader.recordings import public_path
 from CausalDiagnosis.mcp_servers.utils import transcript
 
 # the environment variables that slow the interpreter or trace it, with the values that do
@@ -27,11 +28,12 @@ def _launcher_sha256():
 
 
 def facts():
-    """The facts of this process that the ready line records."""
+    """The facts of this process that the ready line records, the interpreter in its public form (recordings.public_path), as every
+    public record of a run names a path."""
     return {"flags": {name: getattr(sys.flags, name) for name in FLAG_NAMES}, "xoptions": sorted(map(str, sys._xoptions)),
             "tracemalloc": tracemalloc.is_tracing(), "trace": sys.gettrace() is not None, "profile": sys.getprofile() is not None,
             "threads": threading.active_count(), "customize": sorted(m for m in ("sitecustomize", "usercustomize") if m in sys.modules),
-            "executable": sys.executable, "launcher_sha256": _launcher_sha256(),
+            "executable": public_path(sys.executable), "launcher_sha256": _launcher_sha256(),
             "environment": {name: os.environ[name] for name in SLOWING_VARIABLES if name in os.environ}}
 
 

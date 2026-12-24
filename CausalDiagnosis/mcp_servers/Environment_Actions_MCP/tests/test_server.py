@@ -370,7 +370,7 @@ def test_every_call_keeps_its_wall_time_and_the_monotonic_gap_beside_the_wall_ga
 def test_the_briefing_grows_with_the_guidance_level_and_names_every_legal_value_at_level_two(tmp_path):
     env = episode.replay(episode.load_state(_anchored(tmp_path, anchors={"date0": "2022-07-01"})))
     profile, loop = env.public_profile(), env.readings_loop()
-    assert BRIEFING_VERSION == "v2.20"
+    assert BRIEFING_VERSION == "v2.21"
     one = briefing(profile, EpisodeConfig(guidance_level=1, anchors={"date0": "2022-07-01"}), loop)
     two = briefing(profile, EpisodeConfig(guidance_level=2), loop)
     three = briefing(profile, EpisodeConfig(guidance_level=3), loop)
@@ -430,11 +430,12 @@ def test_the_briefing_tells_the_step_of_a_turn_without_a_call_and_the_scored_end
     cycle too."""
     world = episode.load_world(str(default_facts_path()))
     idle = idle_turn_sentence("rig")
-    assert idle == ("A turn that calls no tool of the rig still takes one step, and as many requests in a row without a call as the step "
-                    "cap allows end the episode.")
+    assert idle == ("A turn that calls no tool of the rig still takes one step, whose answer, with its notifications, reaches you before "
+                    "your next request, and as many requests in a row without a call as the step cap allows end the episode.")
     assert idle_turn_sentence("rig", diagnostics_server=True) == (
         "A call of the diagnostics server is no call of the rig and takes no step, but a turn that calls no tool of the rig still takes "
-        "one step, and as many requests in a row without a call as the step cap allows end the episode.")
+        "one step, whose answer, with its notifications, reaches you before your next request, and as many requests in a row without a "
+        "call as the step cap allows end the episode.")
     for fields in ({}, {"budget": None}, {"clock_mode": "generation_time"}, {"clock_mode": "instant"}, {"diagnostics_server": False}):
         served = fields.get("diagnostics_server", True)
         sentence = idle_turn_sentence("rig", served)
@@ -459,7 +460,7 @@ def test_the_procedure_declares_when_the_evidence_cannot_separate_the_candidates
     world = episode.load_world(str(default_facts_path()))
     assert repair_step(EpisodeConfig()) == ("look up the repair manual of every diagnosed fault, create one work order per diagnosed fault, one after "
                              "another, with no other call between them, so that one visit repairs every component after the components "
-                             "it depends on, and wait for the notifications of their closes")
+                             "it depends on, and wait for the notifications of their closes only if you will read after them")
     assert "the evidence cannot separate the remaining candidates" in DECLARE_STEP and "declare_insufficient_evidence" in DECLARE_STEP
     for server in (True, False):
         config = EpisodeConfig(guidance_level=3, diagnostics_server=server)
@@ -495,8 +496,10 @@ def test_the_order_texts_state_a_visit_and_its_wait_only_where_an_order_outlasts
     base = compose(json.loads((CONFIGS / "layer_presets" / "base.json").read_text(encoding="utf-8")))
     timed = compose(json.loads((CONFIGS / "layer_presets" / "real_time.json").read_text(encoding="utf-8")))
     assert repair_step(base) == "look up the repair manual of every diagnosed fault, create one work order per diagnosed fault, one after another, with no other call between them"
-    assert repair_step(timed).endswith("with no other call between them, so that one visit repairs them, and wait for the notifications of their closes")
-    assert repair_step(EpisodeConfig()).endswith("so that one visit repairs every component after the components it depends on, and wait for the notifications of their closes")
+    assert repair_step(timed).endswith("with no other call between them, so that one visit repairs them, and wait for the notifications of their "
+                                       "closes only if you will read after them")
+    assert repair_step(EpisodeConfig()).endswith("so that one visit repairs every component after the components it depends on, and wait for the "
+                                                 "notifications of their closes only if you will read after them")
     rule = next(r for r in contract.public_table([contract.ACTION_SERVER], "hyd_1") if r["name"] == "create_work_order")["duration"]
     assert rule.startswith("on a row without a clock an order closes inside its call while the repair card is off; otherwise the standard orders")
     assert "the largest creation cycle plus lead time among the orders not yet begun" in rule and "a repair that has begun keeps its cycles" in rule

@@ -30,8 +30,10 @@ needs_data = pytest.mark.skipif(not HAS_DATA, reason="no data file in this clone
 # the data file that the split was dealt from, and starts, the name of the starts it was dealt over, so the numbers and the
 # split are pinned
 # rft.json without the number of folds and the training start states of each model, which the split gives, and without a cap on the length of a
-# task block, with the gepa block of a loop that has no held-out phase, a count of attempts of a proposal and a limit of unanswered proposals, and with the folds file of the development split
-MOVED = {"folds.json": "174d14f51d49d64457fb574536d49e91", "rft.json": "60c26d2b9a86737d3893bff7819ecc59"}
+# task block, with the gepa block of a loop that has no held-out phase, a count of attempts of a proposal and a limit of unanswered proposals and no
+# budget, which the sampling of the loop's fold gives, with the folds file of the development split, and with the update of the LoRA setting of a
+# policy in SWE-Gym, with alpha equal to the rank by the rule of the LoRA paper
+MOVED = {"folds.json": "174d14f51d49d64457fb574536d49e91", "rft.json": "37f74c9659a9828530319894d8db3263"}
 UNPINNED = ("about", "decision", "facts_sha256", "starts")
 MADE_UP = "made_up_3"
 COMPONENTS = ["motor", "bearing", "seal"]
@@ -322,7 +324,7 @@ def test_a_run_for_another_asset_reads_no_module_constant_of_the_rig(tmp_path, m
         write_folds.main(["--asset", tiny, "--k", "2", "--facts", str(facts), "--out", str(folder / tiny / "folds.json")])
         own = {**json.loads(json.dumps(training.CONFIG)), "samples_per_state": 3, "sampling_temperature": 0.4,
                "control_seed": 11, "minimum": {"kept_per_training_state": 2, "extension_rounds": 2}, "folds": {"file": "folds.json"}}
-        own["gepa"] = {**own["gepa"], "max_episodes": 7, "block": 2, "unanswered_proposals": 3, "proposal_attempts": 4}
+        own["gepa"] = {**own["gepa"], "block": 2, "unanswered_proposals": 3, "proposal_attempts": 4}
         (folder / tiny / "rft.json").write_text(json.dumps(own), encoding="utf-8")
         cycles = records.load_cycles(str(facts), profile)
         blocks = records.build_blocks(cycles)
@@ -390,9 +392,10 @@ def test_a_run_for_another_asset_reads_no_module_constant_of_the_rig(tmp_path, m
         # the numbers and the stream of a loop, and its export
         loop = gepa_online.with_registered_numbers(gepa_online.build_parser().parse_args(
             ["--model", "m", "--reflection-model", "r", "--reflection-base-url", "http://x", "--training-fold", "1"]), tiny)
-        assert (loop.max_episodes, loop.block) == (7, 2)
-        stream = start_states.training_stream(env, split, loop.max_episodes, 1)
-        assert 0 < len(stream) <= 7 and all(state_of(seed) in states for seed in stream)
+        budget = gepa_online.loop_settings.registered_budget(loop, config, cycles, blocks)
+        assert (loop.max_episodes, loop.block, budget) == (None, 2, own["samples_per_state"] * len(states))
+        stream = start_states.training_stream(env, split, budget, 1)
+        assert 0 < len(stream) <= budget and all(state_of(seed) in states for seed in stream)
         finished = tmp_path / "loop"
         write_json(finished / "run.json", {"mode": gepa_online.MODE, "config": {"asset_id": tiny}, "training_fold": 1, "adapter": None,
                                            "gepa": {"card": "verifier", "agent": "causal", "training_variant": "as_released",

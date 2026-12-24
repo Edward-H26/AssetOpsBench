@@ -27,4 +27,4 @@ retry_fetch "$UV_CACHE_DIR" uv pip install --python "$TRAIN_VENV/bin/python" --i
 retry_fetch "$UV_CACHE_DIR" uv pip install --python "$TRAIN_VENV/bin/python" -r "$HPC_DIR/0_setup/requirements-train.txt" || exit 3
 "$TRAIN_VENV/bin/python" -c "import torch, transformers, trl, peft, datasets; print('torch', torch.__version__, 'cuda', torch.version.cuda, 'transformers', transformers.__version__, 'trl', trl.__version__, 'peft', peft.__version__, 'datasets', datasets.__version__)" || exit 3
 uv pip freeze --python "$TRAIN_VENV/bin/python" > "$LOGS/train-venv-freeze-${SLURM_JOB_ID:-manual}.txt"
-echo "CD_TRAIN_SETUP_DONE"
+echo "CAUSALDIAGNOSIS_TRAIN_SETUP_DONE"

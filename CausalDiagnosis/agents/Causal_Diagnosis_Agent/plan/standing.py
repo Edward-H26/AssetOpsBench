@@ -7,7 +7,8 @@ will not make:
 - surface_answer: a read of the opening that the surface needs before a reading, answered, where no cycle passes in the episode;
 - nothing_new: a read of a sensor group whose every recorded cycle the board holds (Board.new_cycles), where the record cannot have
   grown since the latest answer: no cycle passes, or cycles pass only inside calls that take time (Board.record_holds_between_calls);
-- same_commitment: a diagnosis or a declaration equal to the commitment that stands;
+- same_commitment: a diagnosis or a declaration equal to the commitment that stands, which is the revision of an earlier step of
+  the plan where the profile accepts one diagnosis more after a close;
 - state_holds: a write of a public state whose value the state already has, for a tool that the board declares a state write
   (Board.state_writes), which no surface of this agent declares.
 No other kind stands: a work order is a new act each time, a wait lets time pass, finish runs once and a recall lasts one request by
@@ -78,7 +79,10 @@ def commitment_of(step, board, want=None):
 
 
 def standing_commitment(board, walked=None):
-    """The commitment that stands, as commitment_of gives it: the board's, else the one that an earlier step of the plan makes."""
+    """The commitment that stands, as commitment_of gives it: the one that an earlier step of the plan makes where it revises the
+    board's diagnosis after a close (Board.revisable), else the board's, else the one that an earlier step of the plan makes."""
+    if walked is not None and walked.commitment is not None and board.committed:
+        return walked.commitment
     if board.diagnosis is not None:
         return "diagnose", dict(board.diagnosis["diagnosis"])
     if board.declaration is not None:

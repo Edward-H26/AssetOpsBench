@@ -31,7 +31,6 @@ import csv
 import re
 import sys
 import time
-from datetime import date
 from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
@@ -56,8 +55,9 @@ ABLATIONS = (  # identifier, family and short name of the supporting ablations o
     ("Sc3", "Scoring", "the static answering"),
     ("En4", "Environment", "the verifier scope"), ("En5", "Environment", "the abstention rule"), ("En6", "Environment", "the price table"),
     ("En7", "Environment", "the guidance level"), ("En9", "Environment", "the ranking model"),
-    ("L1", "Environment", "the misdiagnosis price of layer 1"), ("L2", "Environment", "the thinking time of layer 2"), ("L3", "Environment", "the action durations of layer 3"),
-    ("L5", "Environment", "the deterioration and failure of layer 5"),
+    ("L1", "Environment", "the misdiagnosis price of layer 1"), ("L2", "Environment", "the thinking time of layer 2"),
+    ("L3", "Environment", "the action durations of layer 3"),
+    ("L4r", "Environment", "the revision after repair of layer 4"), ("L5", "Environment", "the deterioration and failure of layer 5"),
     ("Ag1", "Agent", "the candidate troubleshooting plans"), ("Ag2", "Agent", "the number of candidate troubleshooting plans"),
     ("Ag3", "Agent", "the plan length"), ("Ag7", "Agent", "the read the board advises"),
     ("Ag9", "Agent", "the schedule of candidate plans"), ("Ag10", "Agent", "the structured output of the replies"),
@@ -74,7 +74,9 @@ SWITCHES = {
     "seq": ("Ag9", "the schedule of candidate plans off, every read step alone with its own ranking"),
     "noschema": ("Ag10", "structured output off, the planning and the orientation replies decoded without the JSON schema of their form, as the two reimplemented designs decode"),
 }
-REFERENCES = ("oracle", "do_nothing", "greedy", "random", "declare", "scripted", "mcp_follower")  # labels without a model, of which the page shows ANCHORS
+# the labels without a model, the policies of the table POLICIES and the scripted wiring check, of which the page shows ANCHORS;
+# every use is a membership test
+REFERENCES = (*aggregate.POLICY_TABLE_LABELS, "scripted")
 ANCHORS = ("oracle", "declare")  # the best of the five reference policies and the most a constant declaration can earn, under the main table and on no other line
 STATIC_AGENT = ("Sc3", "one model call over the question, without the gym")
 FACTORS = {  # setting of RUNS.csv and the ablation that varies it, its level in a row being that of the row's preset
@@ -86,6 +88,7 @@ STARTED_IN_NAME = re.compile(r"_(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})(?:-\
 COLUMNS = ("Model", "Preset", "Episode set", "Episodes", "Pass rate (95% interval clustered by start)", "Judge success rate",
            "Cost / oracle policy cost", "Median delay in cycles (episodes with a delay)", "Run folder")
 TRAINED = "a trained agent, which the tables of training in MAIN_TABLES.md read"
+REPAIRED = "the repaired variant of a reference design, which no line of the page plays"
 WITHOUT_MCP_BESIDE_LAYER_0 = ("a row without the CausalDiagnosis MCP on a later layer outside the place of a supporting ablation, which the "
                               "cumulative layer study plays with the MCP")
 
@@ -168,6 +171,11 @@ def trained(run):
     return (run.get("training_variant") or AS_RELEASED) != AS_RELEASED
 
 
+def repaired(run):
+    """Whether a run plays the repaired variant of a paper-era agent, by the label of run_episodes.agent_label_of."""
+    return run["agent"].endswith(f"_repaired_{run['model']}")
+
+
 def placed(run, agent_row, ablation, arm):
     """The slot of an arm of a supporting ablation, refused for a row of the main table that the design does not give it
     (design.ABLATION_PLACES)."""
@@ -191,7 +199,7 @@ def reference_slot(run, agent_row):
 def classify(run):
     """The slot of a run of RUNS.csv, or None for a run the page leaves out: the anchored runs, which the paper leaves out, the
     runs of the healthy control, which the table HEALTHY_CONTROL reports apart,
-    the runs of a preset in design.UNREPORTED, the runs of a token twin of a clock preset, a second condition of the clock, a trained agent, a row without the MCP beside layer 0 outside the place of an ablation, the floor references, and
+    the runs of a preset in design.UNREPORTED, the runs of a token twin of a clock preset, a second condition of the clock, a trained agent, the repaired variant of a reference design, a row without the MCP beside layer 0 outside the place of an ablation, the floor references, and
     ANCHORS beside layer 0. A run with every setting at the level of its preset is a line of the main table on layer 0, of the
     environment table on a later row of the ladder for an agent with the MCP, or an arm of design.ARM_PRESETS, a small switch
     of layers 2, 3 or 5 as a preset of its own, and a run that varies one element is an arm of that element's ablation. A
@@ -201,7 +209,7 @@ def classify(run):
     results_index refuses, so no run of the retired mode gepa and no model agent on a row over the rig's action server
     reaches this function."""
     preset = run["config"]
-    if preset in OWN_TABLES or preset in UNREPORTED or preset in TOKEN_PRESETS or trained(run):
+    if preset in OWN_TABLES or preset in UNREPORTED or preset in TOKEN_PRESETS or trained(run) or repaired(run):
         return None
     if preset not in ARM_PRESETS and preset not in LADDER:
         raise ValueError(f"run {run['run']} plays the preset {preset!r}, which no row or ablation of the leaderboard maps")
@@ -437,6 +445,8 @@ def left_out(run, since, placed, chosen):
     """Why a run of RUNS.csv is on no line of the page, or None for a run that is."""
     if any(best.get(slot) is run for _, best, _, _ in chosen.values() for slot in best):
         return None
+    if repaired(run):
+        return REPAIRED
     framework = framework_of(run["agent"], run["model"])[0]
     if classify(run) is None:
         if run["config"] == HEALTHY_CONTROL_PRESET:
@@ -517,7 +527,7 @@ def page(runs, since, running, left_out=(), chosen_starts=()):
            "- Scoring: the verifier of the environment on the outcome in the hidden state, and the AssetOpsBench judge on the closing summary as a "
            f"second scorer (judge models: {', '.join(judges) or 'none yet'})",
            f"- Runs counted: {cutoffs}, by the start time of the run",
-           f"- Written on {date.today().isoformat()} from {sum(len(run['run'].split()) for _, run in placed)} counted run folders",
+           f"- Written from {sum(len(run['run'].split()) for _, run in placed)} counted run folders",
            *(f"- Left out of every table: `{folder}`, {reason}" for folder, reason in left_out),
            *([f"- Left out of every table: {pooling_rules.chosen_starts_line(chosen_starts, quote='`')}"] if chosen_starts else []), "",
            "Pass is the verifier's pass with its 95 percent interval from a bootstrap that resamples start combinations, which on the lines of En4 also needs the read gate of the verifier scope all. The judge success rate is the share of episodes the judge "

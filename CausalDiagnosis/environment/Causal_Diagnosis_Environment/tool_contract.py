@@ -3,7 +3,7 @@
 tool_contract.json declares every tool of the action server and of the diagnostics server with its class (read or
 write), its duration and price rules, whether the verifier scores it, its parameters and the names the proof of concept
 used for it, and the clock: its modes, seconds_per_cycle, think_seconds_per_cycle, the order of the processes inside one cycle
-and the events that notify. The class travels with each MCP tool as its readOnlyHint annotation, the environment logs it on every call,
+and the events that notify, with the text of the time reminder that the clock block of an episode states while it is on. The class travels with each MCP tool as its readOnlyHint annotation, the environment logs it on every call,
 and each server has a test that compares what it advertises with this file, so that the declaration and the code cannot
 drift apart.
 
@@ -33,12 +33,17 @@ CONTRACT_FORMAT = 2
 ACTION_SERVER = "hydraulic_rig"
 DIAGNOSTICS_SERVER = "causal_diagnosis"
 DIAGNOSIS_TOOL = "submit_diagnosis"
+# the row key that states after the close of which write class a commitment may be made once more, and its value for the diagnosis
+# while the switch revise_after_repair holds; the file states it on no row, and the profile of an episode adds it to the row of the
+# diagnosis while the switch holds, so that the profile of every other configuration keeps its bytes
+REVISION_KEY, REVISION_AFTER = "revisable_after", "repair"
 REWORDED = ("duration", "price", "card_clauses")  # the parts of a tool entry that the public table copies into its rules
 ENTRY_KEYS = ("server", "class", "parameters", "duration", "price", "scored", "aliases", "card_clauses")  # the keys of a tool entry
 # the keys of a row that a contract states, one per field of agents/utils/declaration.py ToolRow but name, server, description and
 # schema, which the contract and the listing give
 ROW_KEYS = ("role", "write", "commits", "ends", "sets", "target", "words", "facts", "orients", "each", "withheld", "minimum", "after",
-            "values", "fills", "candidate", "omitted", "waits", "answer", "series", "requires_observation", "advice", "call")
+            "values", "fills", "candidate", "omitted", "waits", "answer", "series", "requires_observation", "advice", "call",
+            "revisable_after")
 ROLES = ("observe", "knowledge", "act", "task", "advice")
 WRITES = ("repair", "probe", "state", "answer")
 ANSWERS = ("object", "records", "text")
@@ -46,7 +51,7 @@ ANSWERS = ("object", "records", "text")
 FITS = {"commits": "an answer write", "candidate": "a write with commits", "facts": "a task read", "orients": "a knowledge read",
         "each": "a read", "waits": "a task read", "answer": "an observe, knowledge or act tool", "series": "an observe, knowledge or act tool",
         "requires_observation": "an answer write", "call": "an advice tool", "advice": "an advice tool", "sets": "a state write",
-        "target": "a repair write", "ends": "an answer write"}
+        "target": "a repair write", "ends": "an answer write", "revisable_after": "a write with commits"}
 
 
 @lru_cache(maxsize=1)
@@ -78,7 +83,8 @@ def row_problems(name, entry, entry_keys=ENTRY_KEYS, role_needed=True):
     fits = {"commits": write == "answer", "candidate": bool(entry.get("commits")), "facts": role == "task" and write is None,
             "orients": role == "knowledge" and write is None, "each": write is None, "waits": role == "task" and write is None,
             "answer": observes, "series": observes, "requires_observation": write == "answer", "call": role == "advice",
-            "advice": role == "advice", "sets": write == "state", "target": write == "repair", "ends": write == "answer"}
+            "advice": role == "advice", "sets": write == "state", "target": write == "repair", "ends": write == "answer",
+            "revisable_after": bool(entry.get("commits"))}
     problems += [f"{name} states {key}, which fits {FITS[key]} alone" for key, fit in fits.items() if key in entry and not fit]
     if "answer" in entry and entry["answer"] not in ANSWERS:
         problems.append(f"{name} states the answer {entry['answer']!r}, which is none of {', '.join(ANSWERS)}")
@@ -122,7 +128,8 @@ def load_contract(asset_id=None):
     if old == new:
         return {**contract, "tools": tools}
     tools = {name: {**entry, **{part: reword(entry[part], old, new) for part in REWORDED if part in entry}} for name, entry in tools.items()}
-    return {**contract, "clock": reword(contract["clock"], old, new), "token_clock": reword(contract["token_clock"], old, new), "tools": tools}
+    return {**contract, "clock": reword(contract["clock"], old, new), "token_clock": reword(contract["token_clock"], old, new),
+            "time_reminder": reword(contract["time_reminder"], old, new), "revision": reword(contract["revision"], old, new), "tools": tools}
 
 
 def outside_servers_of(config):
@@ -156,6 +163,18 @@ def token_clock(asset_id=None):
     """The texts of the generated_tokens mode in the contract of an asset, which the clock block of an episode adds in that mode
     alone, so that the clock block of every other mode keeps its bytes."""
     return load_contract(asset_id)["token_clock"]
+
+
+def time_reminder(asset_id=None):
+    """The text of the time reminder in the contract of an asset, which the clock block of an episode states while the switch
+    time_reminder is on, so that the clock block of every other configuration keeps its bytes."""
+    return load_contract(asset_id)["time_reminder"]
+
+
+def revision(asset_id=None):
+    """The text of the revision after repair in the contract of an asset, which the briefings and the description of the diagnosis
+    state while the switch revise_after_repair holds, so that the texts of every other configuration keep their bytes."""
+    return load_contract(asset_id)["revision"]
 
 
 def read_only_hint(name):

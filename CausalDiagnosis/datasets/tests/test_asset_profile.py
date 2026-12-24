@@ -34,6 +34,12 @@ def test_the_hyd_1_asset_file_validates_and_round_trips(hyd_1_data):
     assert AssetProfile.from_json(profile.to_json()) == profile
 
 
+def test_an_asset_file_whose_knowledge_holds_a_fourth_key_is_refused(hyd_1_data):
+    # the key that the asset files held before the associations were measured from the recordings
+    hyd_1_data["knowledge"]["correlations"] = {}
+    assert validate(hyd_1_data) == ["knowledge must hold exactly fmea_source, association_source and indicates"]
+
+
 def test_a_profile_lists_every_problem_at_once(hyd_1_data):
     data = hyd_1_data
     data["colour"] = "red"

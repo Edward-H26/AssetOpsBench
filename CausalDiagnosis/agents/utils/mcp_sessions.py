@@ -1,8 +1,12 @@
 """One MCP session per server for the length of a block, for every runner and for the drivers.
 
 A block of open_sessions starts each server of a run once, as ``python -I <launcher path>`` (isolated: no environment variable
-and no user site of Python reaches the server), lists its tools, and ends the processes when it ends. Each process writes its error
-output to hidden/<server>.<k>.stderr of the episode folder that holds its launcher, k the start index of that server there, and the
+of Python and no user site reaches the server, and beside the default set of variables of the client it gets the table copies
+of a test session, where they are set, and nothing else of the environment), lists its tools, and ends the processes when it
+ends. Each process writes its error
+output into the private file of hidden/<server>.<k>.stderr of the episode folder that holds its launcher (private_log, which no
+ledger records), k the start index of that server there, and once the process has ended that log holds the text with every machine
+path shortened (error_output), so the published set of a run never holds the raw text. The
 block records the return code of every process it started (EpisodeSessions.returncodes, and hidden/<server>.<k>.returncode beside
 its log), which attempt_error_classes.py reads. Every agent and every call of the harness play on such a block, so no agent pays for the start of a
 server that another does not pay for, and one rule says what a tool call without an answer is. A server still running when the
@@ -30,30 +34,71 @@ import contextvars
 import os
 import signal
 import sys
-from contextlib import AsyncExitStack, asynccontextmanager, suppress
+from contextlib import AsyncExitStack, asynccontextmanager, contextmanager, suppress
 import time
 from pathlib import Path
 
+from CausalDiagnosis.datasets.dataset_loader.dataset_packages import TABLE_COPIES
+from CausalDiagnosis.utils import machine_paths
 from CausalDiagnosis.utils import model_request_retry as retry
 from CausalDiagnosis.utils import outside_calls
+from CausalDiagnosis.agents.utils import time_reminder
 
 SESSIONS = "one per server and episode"  # what a run folder records for a runner that plays on a block
 
 
 TEARDOWN = "teardown"  # the second line of a return code file of a process that ended after the block began to close (failures.server_evidence)
 HIDDEN_FOLDER = "hidden"  # the episode folder's part that no agent reads (run_episodes.HIDDEN)
+PRIVATE_SUFFIX = ".private"  # the end of the name of the private file of an error log, which no ledger records (ledger.ignored)
 _STARTED = contextvars.ContextVar("started_processes", default=None)  # [(server, process)] of the block being opened
+
+
+def private_log(log):
+    """The private file of an error log: the raw error output of its start, beside it."""
+    return Path(log).with_name(Path(log).name + PRIVATE_SUFFIX)
 
 
 def error_log(launcher, server):
     """The error log of the next start of a server whose launcher lies in an episode folder: hidden/<server>.<k>.stderr, k the
-    number of earlier starts of that server there, so a restart writes a log of its own."""
+    number of earlier starts of that server there, each of which left its log or its private file, so a restart writes a log of
+    its own."""
     folder = Path(launcher).parent / HIDDEN_FOLDER
     folder.mkdir(parents=True, exist_ok=True)
     k = 0
-    while (folder / f"{server}.{k}.stderr").exists():
+    while (folder / f"{server}.{k}.stderr").exists() or private_log(folder / f"{server}.{k}.stderr").exists():
         k += 1
     return folder / f"{server}.{k}.stderr"
+
+
+@contextmanager
+def error_output(log):
+    """The open file that the process of one start writes its error output into: the private file of its error log. When the
+    start ends, after its process, the log is written from it (write_public_log), so the raw text lies only outside the published
+    set, and a start whose driver is killed before it ends leaves its private file alone, from which publish_left_logs writes the
+    log."""
+    raw = private_log(log)
+    try:
+        with open(raw, "w", encoding="utf-8") as file:
+            yield file
+    finally:
+        if raw.exists():
+            write_public_log(log)
+
+
+def write_public_log(log):
+    """Writes an error log from its private file with every machine path shortened (machine_paths.shorten, a byte that is no UTF-8
+    replaced), so the same private file always gives the same log."""
+    Path(log).write_text(machine_paths.shorten(private_log(log).read_text(encoding="utf-8", errors="replace")), encoding="utf-8")
+
+
+def publish_left_logs(folder):
+    """The error logs written (write_public_log) for every start below a folder that left its private file alone, as a start does
+    whose driver was killed before the start ended; a second call finds none and changes no file."""
+    logs = [raw.with_name(raw.name[:-len(PRIVATE_SUFFIX)]) for raw in sorted(Path(folder).rglob("*.stderr" + PRIVATE_SUFFIX))]
+    left = [log for log in logs if not log.exists()]
+    for log in left:
+        write_public_log(log)
+    return left
 
 
 def _record_processes():
@@ -69,10 +114,29 @@ def _record_processes():
         process = await original(*args, **kwargs)
         started = _STARTED.get()
         if started is not None:
+            _note_the_end_of_output(process)
             started.append(process)
         return process
     create._records_processes = True
     stdio._create_platform_compatible_process = create
+
+
+def _note_the_end_of_output(process):
+    """Marks a process of a block (output_ended) once the client has read its output to the end. A process that ends closes
+    its output before the kernel lets its parent wait on it, so the client can read that end, fail the pending call and close
+    the block while the kernel still reports the process running."""
+    from anyio import EndOfStream
+
+    stream, receive = process.stdout, process.stdout.receive
+
+    async def receive_to_the_end(*args, **kwargs):
+        try:
+            return await receive(*args, **kwargs)
+        except EndOfStream:
+            process.output_ended = True
+            raise
+    process.output_ended = False
+    stream.receive = receive_to_the_end
 
 
 def _end_by_the_watcher():
@@ -120,7 +184,8 @@ class EpisodeSessions:
         time limit of its own: the deadline of the episode bounds it, and outside an episode it waits for its answer. A call that
         is sent to a server outside the environment is a span of the ledger of outside calls (CausalDiagnosis.utils.outside_calls),
         from just before the sending to its end with its outcome, the close line written before the wait for a cancelled answer,
-        so that a second cancellation cannot keep it out."""
+        so that a second cancellation cannot keep it out. The text of every answer feeds the time reminder of the episode
+        (CausalDiagnosis.agents.utils.time_reminder.read), which reads only the answers that state the clock."""
         session = self._sessions.get(server)
         if session is None:
             raise ToolTransportError(f"{tool} of {server} got no answer: the block opened no server of that name")
@@ -165,7 +230,9 @@ class EpisodeSessions:
             if not answer.done():
                 answer.cancel()  # a call given up at the deadline or with the block, as the client cannot recall it
                 await asyncio.wait({answer})
-        return "\n".join(getattr(item, "text", str(item)) for item in result.content), bool(result.isError)
+        text = "\n".join(getattr(item, "text", str(item)) for item in result.content)
+        time_reminder.read(text)
+        return text, bool(result.isError)
 
     def _close(self):
         """Gives up every call that another task still waits on, since the client does not answer a waiting request when
@@ -226,9 +293,11 @@ def _waitid(pid, options):
 def _running(process):
     """Whether a started process has not ended. asyncio sets the return code from its child watcher, a callback that can come
     after the end of a server has already failed the pending call, so the kernel is asked as well, without reaping the child
-    (WNOWAIT). A child that a watcher thread has reaped already (ECHILD) has ended, and so has one the kernel cannot be asked
-    about: its end then stays unmarked and reads as the server's."""
-    if process.returncode is not None:
+    (WNOWAIT). The kernel in turn reports a process running for a while after it has closed its output, the end that fails
+    the pending call, so a process whose output the client has read to the end has ended (_note_the_end_of_output). A child
+    that a watcher thread has reaped already (ECHILD) has ended, and so has one the kernel cannot be asked about: its end then
+    stays unmarked and reads as the server's."""
+    if process.returncode is not None or process.output_ended:
         return False
     try:
         return _waitid(process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is None
@@ -244,6 +313,13 @@ def _running_ids(processes):
         return set()
 
 
+def _server_env():
+    """The variables a server gets beside the default set of the client: the table copies of a test session, read when the
+    block opens, or None when they are not set, so that the server gets the default set alone."""
+    copies = os.environ.get(TABLE_COPIES)
+    return None if copies is None else {TABLE_COPIES: copies}
+
+
 @asynccontextmanager
 async def open_sessions(server_paths):
     """The block of one episode: an EpisodeSessions over one process per server of ``{server name: launcher path}``,
@@ -257,6 +333,7 @@ async def open_sessions(server_paths):
     finished, given_up = False, []
     started, processes = _STARTED.set([]), []
     alive_at_close = set()  # the processes still running when the block began to close, so their end came after what the agent saw
+    env = _server_env()
     try:
         async with AsyncExitStack() as stack:
             sessions, tools = {}, {}
@@ -268,8 +345,9 @@ async def open_sessions(server_paths):
                 outcome, pid = outside_calls.NOT_STARTED, None
                 try:
                     log_path = error_log(path, name)
-                    log = stack.enter_context(open(log_path, "w", encoding="utf-8"))
-                    read, write = await stack.enter_async_context(stdio_client(StdioServerParameters(command="python", args=["-I", str(path)]),
+                    log = stack.enter_context(error_output(log_path))
+                    read, write = await stack.enter_async_context(stdio_client(StdioServerParameters(command="python", args=["-I", str(path)],
+                                                                                                     env=env),
                                                                                errlog=log))
                     processes.append((name, _STARTED.get()[-1], log_path))
                     pid = processes[-1][1].pid

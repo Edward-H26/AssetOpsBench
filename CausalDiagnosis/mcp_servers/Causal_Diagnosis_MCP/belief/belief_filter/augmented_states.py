@@ -17,9 +17,10 @@ class States:
     def __len__(self):
         return len(self.pos)
 
-    def take(self, rows):
+    def take(self, rows, payload_fits=slice(None)):
+        """A copy of the given rows, whose payload holds the given fits, every fit by default."""
         taken = States(self.rules, self.pos[rows].copy(), self.entry[rows].copy(), self.sched[rows].copy(), self.hold_pos[rows].copy(),
-                       self.hold_exp[rows].copy(), self.logw[:, rows].copy(), {k: v[:, rows, :] for k, v in self.payload.items()})
+                       self.hold_exp[rows].copy(), self.logw[:, rows].copy(), {k: v[payload_fits][:, rows, :] for k, v in self.payload.items()})
         taken.changed = self.changed[rows].copy()
         return taken
 

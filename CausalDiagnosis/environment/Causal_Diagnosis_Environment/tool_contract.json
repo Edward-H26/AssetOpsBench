@@ -11,12 +11,15 @@
     "think_seconds_per_cycle": "the seconds of the agent's thinking that make one cycle in the generation_time mode, a published parameter of the asset profile",
     "cycle_order": ["the emergency holds that end expire", "the scheduled drops", "the drops of the stochastic hazard", "the work orders close or start their repair, in priority order", "the rig plays one recorded cycle unless a repair stops it", "the downtime accrues", "the failure check", "the clock moves to the next cycle", "the repairs that end with the cycle close"],
     "notifying_events": ["work_order_executed", "work_order_closed", "failure", "alarm"],
-    "notifications": "every answer of the action server lists the public events since the previous call, then the timeout of a wait that reached it and the end of the episode, in the message types of ARE's notification system"
+    "notifications": "every answer of the action server lists the public events since the previous step, then the timeout of a wait that reached it and the end of the episode, in the message types of ARE's notification system"
   },
+  "stopping_events": ["alarm"],
   "token_clock": {
     "mode": "the declared durations plus the agent's thinking time before each counted call, a call that reaches the environment, a refused one included, or the step of a turn that calls no tool of the rig. The thinking time of a counted call is the tokens its model generated since the previous counted call times seconds_per_token, and its seconds are added to the seconds carried from the calls before, one cycle for every full think_seconds_per_cycle and the rest carried to the next call",
     "seconds_per_token": "the seconds of thinking that one generated token stands for in the generated_tokens mode, a published parameter of the asset profile"
   },
+  "time_reminder": "every model request of the agent ends with one line that states the cycle, the horizon, the cycles left before the horizon and the steps left as of the latest answer before the request, and every answer of the rig and every receipt line states cycles_left, the cycles before the horizon, after steps_left",
+  "revision": "After one of your work orders has closed, you may submit a diagnosis once more. It changes only the levels of the components on which you have created no work order, and a component with a work order keeps the level that stood when its order was created. Each component is scored against the hidden condition at the cycle at which its level was last stated.",
   "servers": {
     "hydraulic_rig": "the action server: the tools that read the rig and change the asset or the case record",
     "causal_diagnosis": "the diagnostics server: analytic tools over the released evidence that change nothing"
@@ -63,7 +66,7 @@
       "server": "hydraulic_rig",
       "class": "read",
       "parameters": {"timeout": "integer"},
-      "duration": {"rule": "the clock runs one cycle at a time until a notification is pending or the timeout in cycles is reached, the cycles left before the horizon when the timeout is empty, one cycle in the instant clock mode", "cycles_per_unit": 1},
+      "duration": {"rule": "the clock runs one cycle at a time until a notification is pending or the timeout in cycles is reached, one cycle in the instant clock mode", "cycles_per_unit": 1},
       "price": {"rule": "free, while the downtime accrues as the rig runs"},
       "scored": false,
       "aliases": [],

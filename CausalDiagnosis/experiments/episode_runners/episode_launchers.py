@@ -35,6 +35,7 @@ os.environ.update({numeric!r})  # the numeric configuration of the tree, set bef
 from pathlib import Path  # noqa: E402
 
 sys.dont_write_bytecode = True  # a server process writes nothing beside the episode files but its own state
+sys.modules["rfc3987_syntax"] = None  # a grammar that jsonschema loads where it is installed, for a format that no server checks
 PRIVATE = json.loads(Path(__file__).resolve().with_name({private!r}).read_text(encoding="utf-8"))
 sys.path[:0] = PRIVATE["src"]
 {assets}

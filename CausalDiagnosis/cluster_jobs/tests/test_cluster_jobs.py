@@ -293,8 +293,8 @@ def test_the_checks_at_the_end_of_a_job_name_a_run_alive_in_an_episode_on_the_wa
 
 def test_a_failed_overlap_check_ends_the_job_with_status_7_and_a_failed_run_with_5(tmp_path):
     """A run alive in an episode on the wall clock or an unclean flush voids the wall-clock runs that the overlap check names, so a
-    job that plays to its end then ends with status 7 and without CD_GRID_DONE, through the tail of the script; a failed run ends
-    it with 5 as before, the overlap line still in the log. The control: a clean check ends the job with 0 and CD_GRID_DONE."""
+    job that plays to its end then ends with status 7 and without CAUSALDIAGNOSIS_GRID_DONE, through the tail of the script; a failed run ends
+    it with 5 as before, the overlap line still in the log. The control: a clean check ends the job with 0 and CAUSALDIAGNOSIS_GRID_DONE."""
     tail = RUNNER[RUNNER.index("# a job that the time limit ends keeps its record"):]
     stand_ins = ('python() { case "$*" in *" overlap "*) return "$FAKE_OVERLAP" ;; *) echo "PY $*" ;; esac; }',
                  "write_job_record() { :; }", "gpu_snapshot() { :; }", "reference_rows() { :; }", "play_units() { :; }",
@@ -302,7 +302,7 @@ def test_a_failed_overlap_check_ends_the_job_with_status_7_and_a_failed_run_with
     for overlap, units, status in ((0, 0, 0), (1, 0, 7), (1, 5, 5)):
         done = _bash(tmp_path, *stand_ins, f"OUT=. GRID_REFERENCE=0 FAKE_OVERLAP={overlap} FAKE_UNITS={units}", tail)
         assert done.returncode == status, (overlap, units, done.returncode, done.stdout, done.stderr)
-        assert ("OVERLAP_EXIT 1" in done.stdout) == bool(overlap) and ("CD_GRID_DONE ." in done.stdout) == (status == 0), done.stdout
+        assert ("OVERLAP_EXIT 1" in done.stdout) == bool(overlap) and ("CAUSALDIAGNOSIS_GRID_DONE ." in done.stdout) == (status == 0), done.stdout
 
 
 def test_run_lines_plays_a_grid_file_and_leaves_the_loops_of_gepa_and_the_reference_agents_to_their_own_jobs():
@@ -324,7 +324,7 @@ def test_the_tables_of_the_fillers_are_computed_before_the_platform_record(tmp_p
     grid job asks for both sets before its first line, so a missing one stops it there."""
     (tmp_path / "grid_a.txt").write_text("--config base\n", encoding="utf-8")
     grids_here = 'tree_location() { [ "$1" = GRIDS ] && echo "$PWD"; }'  # the paths module of the tree names this folder
-    writer = 'python() { echo "PY $CD_TABLES_READ_ONLY $*"; }'  # the call and whether it may write the tables
+    writer = 'python() { echo "PY $CAUSALDIAGNOSIS_TABLES_READ_ONLY $*"; }'  # the call and whether it may write the tables
     done = _bash(tmp_path, writer, grids_here, _function(FUNCTIONS, "grid_tables"), f"FORK={tmp_path}", "grid_tables compute")
     script = "-m CausalDiagnosis.experiments.cluster_runs.precompute_grid_tables"
     grid_a = tmp_path / "grid_a.txt"
@@ -467,7 +467,8 @@ def test_every_registered_row_registers_under_the_launch_that_the_page_documents
     the healthy control of the part main among them, or an option of a trial in a registered launch fails here, before any job."""
     # set where registration() reads them, in the modules of the package run_episodes/, not on the package
     for module, name, value in ((run_episodes.start_check, "tree_reasons", lambda: []), (run_episodes.agent_kinds, "MODEL_AGENTS", frozenset()),
-                                (run_episodes.start_check, "stamped_inputs", lambda a, config: [])):
+                                (run_episodes.start_check, "stamped_inputs", lambda a, config: []),
+                                (run_episodes.start_check, "foreign_code", lambda a, config: [])):
         monkeypatch.setattr(module, name, value)
     # the rules that a tree of the tests cannot pass stand as of record: rule 3 asks git about the loaded files, which a copy
     # outside a repository cannot answer, rule 5 reads the data of the clone, and rule 6 the copy of the registered file that the
@@ -629,7 +630,7 @@ def _tree(tmp_path, scripts=(), freeze=False):
     env_bin = root / "envs" / hashlib.sha256(LOCK.encode()).hexdigest()[:12] / "bin"
     env_bin.mkdir(parents=True)
     _stand_in(env_bin, "python", f'exec "{sys.executable}" "$@"')
-    (env_bin.parent / ".cd_synced").write_text(hashlib.sha256(LOCK.encode()).hexdigest() + "\n", encoding="utf-8")
+    (env_bin.parent / ".causaldiagnosis_synced").write_text(hashlib.sha256(LOCK.encode()).hexdigest() + "\n", encoding="utf-8")
     fake.mkdir()
     env = {"PATH": f"{fake}:{os.environ['PATH']}", "USER": os.environ.get("USER", "tester"), "HOME": str(tmp_path), "ROOT": str(root),
            "HPC_DIR": str(_jobs(tree))}
@@ -755,14 +756,14 @@ def test_the_data_job_builds_the_data_then_fetches_the_scenarios_then_checks_the
     _services(tree).write_text('DATA_FETCHES+=("python -m CausalDiagnosis.datasets.hyd_1.stand_in_framework.download_scenarios")\n', encoding="utf-8")
     calls = _module_file(tree, FETCH_MODULE).with_suffix(".calls")
     done = subprocess.run(["bash", str(_in(tree, "fetch_data.sbatch"))], capture_output=True, text=True, cwd=tmp_path, env=env)
-    assert done.returncode == 0 and done.stdout.split()[-1] == "CD_DATA_DONE", done.stderr
+    assert done.returncode == 0 and done.stdout.split()[-1] == "CAUSALDIAGNOSIS_DATA_DONE", done.stderr
     lines = [line.split() for line in calls.read_text(encoding="utf-8").splitlines()]
     assert {Path(line[0]).resolve() for line in lines} == {tree.resolve()}
     assert [line[1:] for line in lines] == [["--download", "--dest", str(root / "data")], ["scenarios"], ["--check"]]
     calls.unlink()
     done = subprocess.run(["bash", str(_in(tree, "fetch_data.sbatch"))], capture_output=True, text=True, cwd=tmp_path,
                           env={**env, "FAKE_DATA_CHECK": "1"})
-    assert done.returncode == 3 and "CD_DATA_DONE" not in done.stdout
+    assert done.returncode == 3 and "CAUSALDIAGNOSIS_DATA_DONE" not in done.stdout
     assert [line.split()[1:] for line in calls.read_text(encoding="utf-8").splitlines()] == [["--download", "--dest", str(root / "data")]]
 
 
@@ -929,12 +930,12 @@ def test_the_server_listens_on_one_address_and_takes_its_key_from_the_environmen
     for reach, address in (("", "127.0.0.1"), ("nodes", "10.1.2.3")):
         tree, env = _serving_tree(tmp_path / (reach or "loopback"))
         done = _serve(tree, {**env, "SERVE_REACH": reach})
-        assert done.returncode == 0 and "KEY_NOT_IN_PS ok" in done.stdout and "CD_SERVE_DONE" in done.stdout, done.stderr
+        assert done.returncode == 0 and "KEY_NOT_IN_PS ok" in done.stdout and "CAUSALDIAGNOSIS_SERVE_DONE" in done.stdout, done.stderr
         args = _logged(env, "server_args").splitlines()
         assert args[args.index("--host") + 1] == address and "0.0.0.0" not in args
         key = _logged(env, "script_key").strip()
         assert len(key) == 64 and all(key not in arg for arg in args)
-        assert f"CD_ENDPOINT_KEY={key}" in _logged(env, "server_env").splitlines()
+        assert f"CAUSALDIAGNOSIS_ENDPOINT_KEY={key}" in _logged(env, "server_env").splitlines()
         assert key not in _logged(env, "curl_calls") and key not in _logged(env, "apptainer_calls")
         assert _logged(env, "key_mode").strip() == "0o600" and not (Path(env["ROOT"]) / "endpoints" / f"{env['SLURM_JOB_ID']}.key").exists()
         endpoint = _logged(env, "endpoint.txt")
@@ -945,7 +946,7 @@ def test_the_server_listens_on_one_address_and_takes_its_key_from_the_environmen
 def test_the_endpoint_file_records_the_engine_from_the_allow_list_of_server_info_and_the_flags_in_public_form(tmp_path):
     tree, env = _serving_tree(tmp_path)
     done = _serve(tree, env)
-    assert done.returncode == 0 and "CD_SERVE_DONE" in done.stdout, done.stderr
+    assert done.returncode == 0 and "CAUSALDIAGNOSIS_SERVE_DONE" in done.stdout, done.stderr
     lines = _logged(env, "endpoint.txt").splitlines()
     assert "engine_version 0.5.19" in lines and "dtype bfloat16 dtype_launch bfloat16 quantization none kv_cache_dtype auto" in lines
     launch = json.loads(next(line for line in lines if line.startswith("launch_args ")).split(" ", 1)[1])
@@ -979,7 +980,7 @@ def test_a_serving_job_without_a_script_and_without_a_reader_is_refused(tmp_path
 def test_a_serving_job_ends_with_the_status_of_its_script_and_stops_its_server(tmp_path):
     tree, env = _serving_tree(tmp_path / "script")
     done = _serve(tree, {**env, "AFTER_STATUS": "7"})
-    assert done.returncode == 7 and "RUN_AFTER_SERVE finished with 7" in done.stdout and "CD_SERVE_DONE" in done.stdout, done.stderr
+    assert done.returncode == 7 and "RUN_AFTER_SERVE finished with 7" in done.stdout and "CAUSALDIAGNOSIS_SERVE_DONE" in done.stdout, done.stderr
     assert _logged(env, "server_signals") == "TERM\n"
     tree, env = _serving_tree(tmp_path / "reader")
     env = {**{name: value for name, value in env.items() if name != "RUN_AFTER_SERVE"}, "SERVE_REACH": "nodes"}
@@ -992,7 +993,7 @@ def test_a_serving_job_ends_with_the_status_of_its_script_and_stops_its_server(t
         subprocess.run(["/bin/sleep", "0.1"])
     (endpoints / f"{env['SLURM_JOB_ID']}.stop").touch()
     out, err = job.communicate(timeout=60)
-    assert job.returncode == 0 and "the stop file appeared" in out and "CD_SERVE_DONE" in out, err
+    assert job.returncode == 0 and "the stop file appeared" in out and "CAUSALDIAGNOSIS_SERVE_DONE" in out, err
     assert _logged(env, "server_signals") == "TERM\n" and not (endpoints / f"{env['SLURM_JOB_ID']}.stop").exists()
     # the warning signal of the time limit: the script gets it, ends with its own status, and the server stops
     tree, env = _serving_tree(tmp_path / "warning")
@@ -1070,7 +1071,7 @@ def test_a_serving_job_records_its_card_and_samples_it_and_a_registered_one_need
     tree, env = _serving_tree(tmp_path / "development")
     _stand_in(Path(env["PATH"].split(":")[0]), "nvidia-smi", CARD)
     done = _serve(tree, {**env, "FAKE_GPU": "NVIDIA TEST PCIe", "FAKE_MIB": "2000"})
-    assert done.returncode == 0 and "CD_SERVE_DONE" in done.stdout and "GPU_SAMPLER_FAILED" not in done.stdout, done.stderr
+    assert done.returncode == 0 and "CAUSALDIAGNOSIS_SERVE_DONE" in done.stdout and "GPU_SAMPLER_FAILED" not in done.stdout, done.stderr
     sampler = Path(env["ROOT"]) / "logs" / f"gpu-{env['SLURM_JOB_ID']}.csv"
     assert (f"gpu_name NVIDIA_TEST_PCIe gpu_mib 2000 gpu_uuid GPU-1 driver_version 1.2.3 cuda_version 9.9 gpu_sampler {sampler}"
             == _logged(env, "endpoint.txt").splitlines()[3])
@@ -1193,7 +1194,7 @@ def test_an_empty_grid_file_ends_with_nothing_pending(tmp_path):
     tree, _runs, env = _lines_tree(tmp_path)
     (_jobs(tree) / "grids" / "local_empty.txt").write_text("# a grid file whose lines have all run\n\n", encoding="utf-8")
     done = _lines(tree, {**env, "GRID_FILE": "local_empty.txt"})
-    assert done.returncode == 0 and "nothing pending in local_empty.txt" in done.stdout and "CD_RUN_LINES_DONE" in done.stdout, done.stderr
+    assert done.returncode == 0 and "nothing pending in local_empty.txt" in done.stdout and "CAUSALDIAGNOSIS_RUN_LINES_DONE" in done.stdout, done.stderr
     assert _logged(env, "runner_calls") is None and _logged(env, "couchdb") is None
     assert _lines(tree, {**env, "GRID_FILE": "local_absent.txt"}).returncode == 2
 
@@ -1321,9 +1322,9 @@ def test_a_finished_run_of_another_start_cap_count_of_seeds_or_selector_leaves_i
 def test_run_lines_ends_with_the_status_of_the_runner(tmp_path):
     tree, _runs, env = _lines_tree(tmp_path)
     done = _lines(tree, {**env, "RUNNER_STATUS": "5"})
-    assert done.returncode == 5 and "RUN_GRID_EXIT 5" in done.stdout and "CD_RUN_LINES_DONE" not in done.stdout
+    assert done.returncode == 5 and "RUN_GRID_EXIT 5" in done.stdout and "CAUSALDIAGNOSIS_RUN_LINES_DONE" not in done.stdout
     done = _lines(tree, env)
-    assert done.returncode == 0 and "RUN_GRID_EXIT 0" in done.stdout and "CD_RUN_LINES_DONE" in done.stdout, done.stderr
+    assert done.returncode == 0 and "RUN_GRID_EXIT 0" in done.stdout and "CAUSALDIAGNOSIS_RUN_LINES_DONE" in done.stdout, done.stderr
 
 
 def test_a_registered_job_runs_on_a_node_of_record_and_the_card_of_record_only(tmp_path):
@@ -1360,7 +1361,7 @@ def test_a_part_or_a_row_plays_the_grid_file_that_grid_lines_prints(tmp_path):
     env.pop("GRID_FILE")
     for name, value in (("GRID_PART", "main"), ("GRID_ROW", "causal+mcp")):
         done = _lines(tree, {**env, name: value})
-        assert done.returncode == 0 and "CD_RUN_LINES_DONE" in done.stdout, done.stderr
+        assert done.returncode == 0 and "CAUSALDIAGNOSIS_RUN_LINES_DONE" in done.stdout, done.stderr
         assert _logged(env, "played") == f"# {name[5:].lower()} {value}\n--config base --agent causal\n"
     asked = Path(f"{_module_file(tree, grid_lines.__name__)}.args").read_text(encoding="utf-8")
     assert asked == "part main\nrow causal+mcp\n"
@@ -1391,11 +1392,11 @@ def test_a_failed_unit_fails_the_job_and_a_stopped_unit_is_named_apart(tmp_path)
     stand_ins = (*UNIT_STAND_INS, 'job_checks() { echo "CHECKS $1"; }', 'reference_rows() { echo REFERENCE; }')
     tail = RUNNER[RUNNER.index("play_grid; GRID_STATUS=$?"):]
     done = _bash(tmp_path, *_units(*stand_ins), _function(RUNNER, "play_grid"), "GRID_REFERENCE=0", tail)
-    assert done.returncode == 5 and "CD_GRID_DONE" not in done.stdout, done.stderr
+    assert done.returncode == 5 and "CAUSALDIAGNOSIS_GRID_DONE" not in done.stdout, done.stderr
     assert [line for line in done.stdout.splitlines() if line.startswith("UNIT_")] == ["UNIT_STOPPED 1 1", "UNIT_FAILED 2 1 3"]
     assert sorted(p.read_text(encoding="utf-8").strip() for p in tmp_path.glob("line_*.log.status")) == ["0", "3", "75"]
     done = _bash(tmp_path, *_units(*stand_ins), _function(RUNNER, "play_grid"), "GRID_REFERENCE=0", 'exit_of() { return 0; }', tail)
-    assert done.returncode == 0 and done.stdout.splitlines()[-1] == "CD_GRID_DONE .", done.stderr
+    assert done.returncode == 0 and done.stdout.splitlines()[-1] == "CAUSALDIAGNOSIS_GRID_DONE .", done.stderr
 
 
 def test_a_failed_reference_run_fails_the_job(tmp_path):
@@ -1600,7 +1601,7 @@ def test_a_card_that_serves_the_judge_plays_no_wall_clock_line(tmp_path):
 
 
 def test_a_download_of_a_held_pin_fetches_nothing_and_every_exit_0_names_its_end(tmp_path):
-    """setup.sh status reads CD_DOWNLOAD_DONE, so every exit 0 of the download job prints it: a second download of a folder that
+    """setup.sh status reads CAUSALDIAGNOSIS_DOWNLOAD_DONE, so every exit 0 of the download job prints it: a second download of a folder that
     holds the pin and its hashed files fetches nothing, and so do a pinned shared copy and a model given as a folder."""
     tree, _root, fake, env = _tree(tmp_path, ("download_model.sbatch",))
     log = tmp_path / "log"
@@ -1618,15 +1619,15 @@ def test_a_download_of_a_held_pin_fetches_nothing_and_every_exit_0_names_its_end
     assert download().returncode == 0 and _logged(settings, "uvx_calls")
     (log / "uvx_calls").unlink()
     done = download()
-    assert done.returncode == 0 and "CD_DOWNLOAD_DONE" in done.stdout and _logged(settings, "uvx_calls") is None, done.stderr
+    assert done.returncode == 0 and "CAUSALDIAGNOSIS_DOWNLOAD_DONE" in done.stdout and _logged(settings, "uvx_calls") is None, done.stderr
     shared = tmp_path / "shared" / "models" / "granite-3.3-8b-instruct"
     shared.mkdir(parents=True)
     (shared / "config.json").write_text("{}", encoding="utf-8")
     (shared / "HUB_COMMIT.txt").write_text(f"{PINS[agent]}\n", encoding="utf-8")
     done = download(MODELS=str(tmp_path / "empty"), SHARED=str(tmp_path / "shared"))
-    assert done.returncode == 0 and f"CD_DOWNLOAD_DONE {shared}" in done.stdout and _logged(settings, "uvx_calls") is None
+    assert done.returncode == 0 and f"CAUSALDIAGNOSIS_DOWNLOAD_DONE {shared}" in done.stdout and _logged(settings, "uvx_calls") is None
     done = download(MODEL=str(shared))
-    assert done.returncode == 0 and "CD_DOWNLOAD_DONE" in done.stdout and _logged(settings, "uvx_calls") is None
+    assert done.returncode == 0 and "CAUSALDIAGNOSIS_DOWNLOAD_DONE" in done.stdout and _logged(settings, "uvx_calls") is None
 
 
 def test_the_page_leads_from_the_clone_to_the_parts_with_no_step_by_hand_between():
@@ -1696,13 +1697,14 @@ def test_the_runner_checks_the_tables_of_its_grid_and_computes_none(tmp_path):
 
 
 def test_every_job_reads_the_tables_and_the_tables_job_alone_writes_them():
-    """fork_python, which every job runs, sets CD_TABLES_READ_ONLY=1 and PYTHONDONTWRITEBYTECODE=1, so that no job but the tables
-    job writes a table or byte code into the clone that other jobs run, and the page names the tables job before the pilot."""
+    """fork_python, which every job runs, sets CAUSALDIAGNOSIS_TABLES_READ_ONLY=1 and PYTHONDONTWRITEBYTECODE=1, so that no job but the tables
+    job writes a table or byte code into the clone that other jobs run, and the page names the tables job of the development starts
+    before the pilot, with no start cap and no cap command, since the pilot plays every development start of the asset."""
     fork_python = _function(FUNCTIONS, "fork_python")
-    assert "export PYTHONDONTWRITEBYTECODE=1 CD_TABLES_READ_ONLY=1\n" in fork_python
-    assert "export CD_TABLES_READ_ONLY=$read_only" in _function(FUNCTIONS, "grid_tables")
-    cap, tables, pilot = (README.index(text) for text in ("python -m $C cap\n", "precompute_tables.sbatch --export=$PC\n", "GRID_PART=pilot\n"))
-    assert cap < tables < pilot and "PC=ALL,GRID_STARTS=development,GRID_EXTRA=--start-cap=<cap>\n" in README
+    assert "export PYTHONDONTWRITEBYTECODE=1 CAUSALDIAGNOSIS_TABLES_READ_ONLY=1\n" in fork_python
+    assert "export CAUSALDIAGNOSIS_TABLES_READ_ONLY=$read_only" in _function(FUNCTIONS, "grid_tables")
+    starts, tables, pilot = (README.index(text) for text in ("PC=ALL,GRID_STARTS=development\n", "precompute_tables.sbatch --export=$PC\n", "GRID_PART=pilot\n"))
+    assert starts < tables < pilot and "python -m $C cap" not in README and "GRID_EXTRA=--start-cap=<cap>" not in README
 
 
 def test_the_reference_job_starts_couchdb_when_its_runs_name_that_store(tmp_path):
@@ -1907,7 +1909,7 @@ def test_the_judge_job_repeats_until_nothing_is_left_and_counts_failed_calls(tmp
     for mode, failed in (("", 1), ("--fixed", 0)):
         tree, grid, env = _judge_tree(tmp_path / (mode or "plain"), mode)
         done = _judge(tree, {**env, "JUDGE_FOLDERS": str(grid), "JUDGE_WORKERS": "3", "JUDGE_PROTOCOL": "single"})
-        assert done.returncode == failed and f"JUDGE_FAILED_CALLS {failed}" in done.stdout and "CD_JUDGE_DONE" in done.stdout, done.stderr
+        assert done.returncode == failed and f"JUDGE_FAILED_CALLS {failed}" in done.stdout and "CAUSALDIAGNOSIS_JUDGE_DONE" in done.stdout, done.stderr
         assert "JUDGE_LEFT 0" in done.stdout
         calls = _module_file(tree, REJUDGE_MODULE).with_suffix(".calls").read_text(encoding="utf-8").splitlines()
         assert len(calls) == 3 and calls[-1].endswith("--rejudge-failed") and not any("--rejudge-failed" in call for call in calls[:-1])
@@ -1930,7 +1932,7 @@ def test_the_judge_job_repeats_until_nothing_is_left_and_counts_failed_calls(tmp
         if trajectory:
             (grid / "run_a" / episode / "trajectory.json").write_text("[]", encoding="utf-8")
     done = _judge(tree, {**env, "JUDGE_FOLDERS": str(grid)})
-    assert done.returncode == 1 and "JUDGE_LEFT 1" in done.stdout and "JUDGE_FAILED_CALLS 0" in done.stdout and "CD_JUDGE_DONE" in done.stdout
+    assert done.returncode == 1 and "JUDGE_LEFT 1" in done.stdout and "JUDGE_FAILED_CALLS 0" in done.stdout and "CAUSALDIAGNOSIS_JUDGE_DONE" in done.stdout
     assert "JUDGE_PLAN episodes 3 " in done.stdout and "JUDGE_NOT_JUDGED 1" in done.stdout
     assert f"JUDGE_NOT_JUDGED_EPISODE {grid / 'run_a' / 'ep4'}" in done.stdout.splitlines()
     shutil.rmtree(grid / "run_a" / "ep3")
@@ -1969,7 +1971,7 @@ def test_the_first_judge_job_keeps_the_endpoint_record_alone(tmp_path):
     needs, and judges nothing."""
     tree, grid, env = _judge_tree(tmp_path)
     done = _judge(tree, {**env, "JUDGE_RECORD_ONLY": "1"})
-    assert done.returncode == 0 and "JUDGE_RECORD_ONLY" in done.stdout and "CD_JUDGE_DONE" in done.stdout, done.stderr
+    assert done.returncode == 0 and "JUDGE_RECORD_ONLY" in done.stdout and "CAUSALDIAGNOSIS_JUDGE_DONE" in done.stdout, done.stderr
     assert any((Path(env["ROOT"]) / "platform").glob("judge_endpoint_*.txt"))
     assert not _module_file(tree, REJUDGE_MODULE).with_suffix(".calls").exists() and not list(grid.glob("*/*/hidden/judge.json"))
 
@@ -2016,7 +2018,7 @@ def test_a_loop_job_reads_the_endpoint_of_the_reflection_job_by_its_id(tmp_path)
     done = subprocess.run(["bash", script], capture_output=True, text=True, cwd=tmp_path, env=settings, timeout=60)
     assert done.returncode == 2 and "REFLECTION_JOB=<job id>" in done.stderr
     done = subprocess.run(["bash", script], capture_output=True, text=True, cwd=tmp_path, env={**settings, "REFLECTION_JOB": "100"}, timeout=60)
-    assert done.returncode == 0 and "CD_GEPA_ONLINE_DONE" in done.stdout, done.stderr
+    assert done.returncode == 0 and "CAUSALDIAGNOSIS_GEPA_ONLINE_DONE" in done.stdout, done.stderr
     args = _module_file(tree, gepa_online.__name__).with_suffix(".args").read_text(encoding="utf-8").split()
     assert args[args.index("--reflection-base-url") + 1] == "http://10.0.0.1:31000/v1"
 
@@ -2045,7 +2047,7 @@ def test_the_endpoint_check_tells_a_closed_endpoint_from_an_open_one(tmp_path):
 
     done, stopped = check("node3")
     assert done.returncode == 0 and "HTTP_BETWEEN_NODES ok" in done.stdout and "ENDPOINT_CLOSED ok" in done.stdout and stopped, done.stderr
-    assert "CD_ENDPOINT_DONE" in done.stdout and "k" * 64 not in done.stdout
+    assert "CAUSALDIAGNOSIS_ENDPOINT_DONE" in done.stdout and "k" * 64 not in done.stdout
     done, stopped = check("node3", FAKE_OPEN="200")
     assert done.returncode == 1 and "ENDPOINT_OPEN" in done.stdout and stopped
     done, _ = check("node7")
@@ -2057,7 +2059,7 @@ def test_the_cpu_job_runs_its_command_and_ends_with_its_status(tmp_path):
     _services(tree).write_text('start_couchdb() { echo START_COUCHDB; COUCH_PID=; }\n', encoding="utf-8")
     job = [str(_in(tree, "cpu_job.sbatch")), "bash", "-c", 'echo "COMMAND in $PWD"; exit 6']
     done = subprocess.run(["bash", *job], capture_output=True, text=True, cwd=tmp_path, env=env, timeout=60)
-    assert done.returncode == 6 and "CD_CPU_JOB_DONE 6" in done.stdout and f"COMMAND in {tree}" in done.stdout, done.stderr
+    assert done.returncode == 6 and "CAUSALDIAGNOSIS_CPU_JOB_DONE 6" in done.stdout and f"COMMAND in {tree}" in done.stdout, done.stderr
     assert "START_COUCHDB" not in done.stdout
     done = subprocess.run(["bash", *job], capture_output=True, text=True, cwd=tmp_path, env={**env, "CPU_COUCHDB": "1"}, timeout=60)
     lines = done.stdout.splitlines()
@@ -2095,7 +2097,7 @@ def test_the_training_job_checks_its_card_and_hands_it_to_the_trainer(tmp_path):
     smoke = {**env, "MODEL": str(model), "SMOKE": "1", "FAKE_GPU": "NVIDIA TEST PCIe", "FAKE_MIB": "2000"}
     record = {"GPU_OF_RECORD": "NVIDIA TEST NVL", "GPU_MIB_OF_RECORD": "1000"}
     done = subprocess.run(job, capture_output=True, text=True, cwd=tmp_path, env=smoke, timeout=60)
-    assert done.returncode == 0 and "CD_TRAIN_DONE smoke" in done.stdout, done.stderr
+    assert done.returncode == 0 and "CAUSALDIAGNOSIS_TRAIN_DONE smoke" in done.stdout, done.stderr
     line = "gpu_name NVIDIA_TEST_PCIe gpu_mib 2000 gpu_uuid GPU-1 driver_version 1.2.3 cuda_version 9.9"
     assert (log / "train").read_text(encoding="utf-8") == f"TRAIN {line}\n"
     (log / "train").unlink()
@@ -2118,7 +2120,7 @@ def test_a_cpu_job_on_a_node_with_a_card_checks_the_card_of_record_on_request(tm
     job = ["bash", str(_in(tree, "cpu_job.sbatch")), "bash", "-c", "echo COMMAND"]
     record = {"GPU_OF_RECORD": "NVIDIA TEST NVL", "GPU_MIB_OF_RECORD": "1000", "CPU_CARD_OF_RECORD": "1"}
     for extra, status, printed in (({**record, "FAKE_GPU": "NVIDIA TEST PCIe", "FAKE_MIB": "2000"}, 2, "GPU_NOT_OF_RECORD node7 NVIDIA TEST PCIe 2000"),
-                                   ({"CPU_CARD_OF_RECORD": "1"}, 2, "GPU_OF_RECORD is empty"), (record, 0, "CD_CPU_JOB_DONE 0")):
+                                   ({"CPU_CARD_OF_RECORD": "1"}, 2, "GPU_OF_RECORD is empty"), (record, 0, "CAUSALDIAGNOSIS_CPU_JOB_DONE 0")):
         done = subprocess.run(job, capture_output=True, text=True, cwd=tmp_path, env={**env, **extra}, timeout=60)
         assert done.returncode == status and printed in done.stdout + done.stderr, (extra, done.stdout, done.stderr)
         assert ("COMMAND" in done.stdout.splitlines()) == (status == 0), extra
@@ -2209,7 +2211,7 @@ def test_a_model_download_takes_the_pinned_commit_alone(tmp_path):
 
     for model, pin in ((agent, agent_pin), (judge, judge_pin)):
         done = download(MODEL=model, FAKE_COMMIT=pin)
-        assert done.returncode == 0 and f"CD_DOWNLOAD_DONE {models / model.split('/')[1]}" in done.stdout, done.stderr
+        assert done.returncode == 0 and f"CAUSALDIAGNOSIS_DOWNLOAD_DONE {models / model.split('/')[1]}" in done.stdout, done.stderr
         assert f"download {model} --local-dir {models / model.split('/')[1]} --revision {pin}" in _logged(settings, "uvx_calls")
         assert (models / model.split("/")[1] / "HUB_COMMIT.txt").read_text(encoding="utf-8") == f"{pin}\n"
     (log / "uvx_calls").unlink()
@@ -2217,7 +2219,7 @@ def test_a_model_download_takes_the_pinned_commit_alone(tmp_path):
         done = download(**extra)
         assert done.returncode == 2 and message in done.stderr and _logged(settings, "uvx_calls") is None, extra
     done = download(MODEL="org/other", FAKE_COMMIT="a" * 40, FAKE_OTHER="b" * 40, HF_REVISION="a" * 40)
-    assert done.returncode == 3 and "not the pinned" in done.stderr and "CD_DOWNLOAD_DONE" not in done.stdout
+    assert done.returncode == 3 and "not the pinned" in done.stderr and "CAUSALDIAGNOSIS_DOWNLOAD_DONE" not in done.stdout
     (log / "uvx_calls").unlink()
     shared = tmp_path / "shared" / "models" / "granite-3.3-8b-instruct"
     shared.mkdir(parents=True)
@@ -2248,7 +2250,7 @@ def test_no_grid_job_waits_for_a_judge_and_a_job_that_serves_the_judge_judges_in
 def test_the_smoke_job_of_the_trainer_trains_into_a_folder_of_its_own(tmp_path):
     """With SMOKE=1 the training job reads no agent, arm, fold or examples: it runs train_lora.py --smoke in the training
     environment with the folder of the model, into ROOT/training_smoke and not into HYD_TRAINING, and ends with
-    CD_TRAIN_DONE smoke. Without it the job still asks for its arm."""
+    CAUSALDIAGNOSIS_TRAIN_DONE smoke. Without it the job still asks for its arm."""
     tree, root, fake, env = _tree(tmp_path, ("train_lora.sbatch",))
     log = tmp_path / "log"
     log.mkdir()
@@ -2261,7 +2263,7 @@ def test_the_smoke_job_of_the_trainer_trains_into_a_folder_of_its_own(tmp_path):
     (model / "config.json").write_text("{}", encoding="utf-8")
     job = ["bash", str(_in(tree, "train_lora.sbatch"))]
     done = subprocess.run(job, capture_output=True, text=True, cwd=tmp_path, env={**env, "MODEL": str(model), "SMOKE": "1"}, timeout=60)
-    assert done.returncode == 0 and done.stdout.split()[-2:] == ["CD_TRAIN_DONE", "smoke"], done.stderr
+    assert done.returncode == 0 and done.stdout.split()[-2:] == ["CAUSALDIAGNOSIS_TRAIN_DONE", "smoke"], done.stderr
     smoke = f"TRAIN {tree} -m CausalDiagnosis.training.train_lora --smoke --training-root {root / 'training_smoke'} --base-model {model}\n"
     assert (log / "train").read_text(encoding="utf-8") == smoke
     done = subprocess.run(job, capture_output=True, text=True, cwd=tmp_path, env={**env, "MODEL": str(model)}, timeout=60)
@@ -2299,7 +2301,7 @@ def test_the_suite_job_runs_the_roots_of_the_tree_in_a_clean_environment(tmp_pat
                               env={**env, "SLURM_JOB_ID": str(os.getpid()), "SUITE_COUNT": "7", **extra}, timeout=60)
         counts = next(line for line in done.stdout.splitlines() if line.startswith("SUITE_COUNTS "))
         assert done.returncode == 0 and counts.split()[1:] == ["passed", "1", "skipped", "0", "failed", "0", "errors", "0"], done.stderr
-        assert "CD_SUITE_DONE" in done.stdout and "SUITE_COLLECTED 7, SUITE_COUNT 7" in done.stdout
+        assert "CAUSALDIAGNOSIS_SUITE_DONE" in done.stdout and "SUITE_COLLECTED 7, SUITE_COUNT 7" in done.stdout
         argv, environ = log.read_text(encoding="utf-8").splitlines()
         assert argv.split()[:3] == ["src", "CausalDiagnosis", "benchmarks"]
         # Python sets LC_CTYPE itself when it coerces the C locale of an empty environment, so it is no variable of the job
@@ -2356,9 +2358,9 @@ def test_check_nodes_writes_the_label_of_record_then_checks_every_node_with_the_
     assert all("nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits" in line for line in submitted)
     logs = root / "logs"
     (logs / "cd-node-502.out").write_text("GPU_OF_NODE NVIDIA TEST NVL, 1000\n12 same, 0 changed, 0 missing, 0 new against current\n"
-                                          "CD_CPU_JOB_DONE 0\n", encoding="utf-8")
+                                          "CAUSALDIAGNOSIS_CPU_JOB_DONE 0\n", encoding="utf-8")
     (logs / "cd-node-503.out").write_text("GPU_OF_NODE NVIDIA TEST PCIe, 2000\n12 same, 0 changed, 0 missing, 0 new against current\n"
-                                          "CD_CPU_JOB_DONE 0\n", encoding="utf-8")
+                                          "CAUSALDIAGNOSIS_CPU_JOB_DONE 0\n", encoding="utf-8")
     record = {**settings, "GPU_OF_RECORD": "NVIDIA TEST NVL", "GPU_MIB_OF_RECORD": "1000"}
     done = subprocess.run([*check, "read"], capture_output=True, text=True, cwd=tmp_path, env=record)
     assert done.returncode == 0, done.stderr
@@ -2368,7 +2370,7 @@ def test_check_nodes_writes_the_label_of_record_then_checks_every_node_with_the_
                          "NODE_OTHER_GPU nodeD NVIDIA TEST PCIe 2000"]
     assert 'NODES_OF_RECORD="nodeA"' in lines and "NODE_UNCHECKED nodeB" in lines and not any("nodeC" in line for line in lines)
     (logs / "cd-node-503.out").write_text("GPU_OF_NODE NVIDIA TEST NVL, 1000\n11 same, 1 changed, 0 missing, 0 new against current\n"
-                                          "CD_CPU_JOB_DONE 1\n", encoding="utf-8")
+                                          "CAUSALDIAGNOSIS_CPU_JOB_DONE 1\n", encoding="utf-8")
     done = subprocess.run([*check, "read"], capture_output=True, text=True, cwd=tmp_path, env=record)
     assert 'NODES_OF_RECORD="nodeA"' in done.stdout.splitlines() and "NODE_OTHER_GPU" not in done.stdout
     done = subprocess.run([*check, "read"], capture_output=True, text=True, cwd=tmp_path, env=settings)
@@ -2505,7 +2507,7 @@ def test_the_endpoint_check_fails_when_it_never_ran_when_the_key_is_refused_and_
     for written, values, line in ((False, {}, "HTTP_BETWEEN_NODES not run"), (True, {"FAKE_KEYED": "401"}, "HTTP_BETWEEN_NODES failed with code 401"),
                                   (True, {"FAKE_OPEN": "000"}, "ENDPOINT_CLOSED unknown: HTTP 000")):
         done, stopped = check(written, **values)
-        assert done.returncode == 1 and line in done.stdout and "CD_ENDPOINT_DONE" in done.stdout and stopped, (values, done.stdout)
+        assert done.returncode == 1 and line in done.stdout and "CAUSALDIAGNOSIS_ENDPOINT_DONE" in done.stdout and stopped, (values, done.stdout)
 
 
 def test_a_download_that_fails_writes_no_commit_file(tmp_path):
@@ -2522,7 +2524,7 @@ def test_a_download_that_fails_writes_no_commit_file(tmp_path):
                 "FAKE_COMMIT": PINS[model]}
     done = subprocess.run(["bash", str(_in(tree, "download_model.sbatch"))], capture_output=True, text=True, cwd=tmp_path,
                           env={**settings, "FAKE_FAIL": "1"}, timeout=60)
-    assert done.returncode == 3 and "failed with status 1" in done.stderr and "CD_DOWNLOAD_DONE" not in done.stdout, done.stderr
+    assert done.returncode == 3 and "failed with status 1" in done.stderr and "CAUSALDIAGNOSIS_DOWNLOAD_DONE" not in done.stdout, done.stderr
     assert (target / "config.json").exists() and not (target / "HUB_COMMIT.txt").exists()
     done = subprocess.run(["bash", str(_in(tree, "download_model.sbatch"))], capture_output=True, text=True, cwd=tmp_path, env=settings, timeout=60)
     assert done.returncode == 0 and (target / "HUB_COMMIT.txt").read_text(encoding="utf-8") == f"{PINS[model]}\n", done.stderr
@@ -2537,7 +2539,7 @@ esac"""
 
 def test_the_image_job_ends_only_when_the_image_imports_sglang_at_the_version_of_its_tag(tmp_path):
     """pull_image.sbatch reads the version that the tag of IMAGE names, v0.5.19 for the default image, and ends with
-    CD_IMAGE_DONE only when the image imports sglang at that version: an image that cannot import it, or holds another
+    CAUSALDIAGNOSIS_IMAGE_DONE only when the image imports sglang at that version: an image that cannot import it, or holds another
     version, ends the job with status 3."""
     tree, _root, fake, env = _tree(tmp_path, ("pull_image.sbatch",))
     _stand_in(fake, "apptainer", APPTAINER_PULL)
@@ -2550,10 +2552,10 @@ def test_the_image_job_ends_only_when_the_image_imports_sglang_at_the_version_of
                               env={**settings, **values}, timeout=60)
 
     done = pull()
-    assert done.returncode == 0 and "sglang 0.5.19" in done.stdout and "CD_IMAGE_DONE" in done.stdout, done.stderr
+    assert done.returncode == 0 and "sglang 0.5.19" in done.stdout and "CAUSALDIAGNOSIS_IMAGE_DONE" in done.stdout, done.stderr
     for values, words in (({"FAKE_IMPORT_FAIL": "1"}, "cannot import sglang"), ({"FAKE_SGLANG": "0.5.20"}, "holds SGLang 0.5.20, not the version 0.5.19")):
         done = pull(**values)
-        assert done.returncode == 3 and words in done.stderr and "CD_IMAGE_DONE" not in done.stdout, (values, done.stderr)
+        assert done.returncode == 3 and words in done.stderr and "CAUSALDIAGNOSIS_IMAGE_DONE" not in done.stdout, (values, done.stderr)
     done = pull(IMAGE="lmsysorg/sglang:latest")
     assert done.returncode == 3 and "not the version latest" in done.stderr
 
@@ -2589,7 +2591,7 @@ def test_every_apptainer_command_of_the_image_job_unpacks_on_the_node_local_fold
             (log / "apptainer_calls").unlink(missing_ok=True)
             done = subprocess.run(["bash", str(_in(tree, "pull_image.sbatch"))], capture_output=True, text=True, cwd=tmp_path,
                                   env={**settings, **module}, timeout=60)
-            assert done.returncode == 0 and "CD_IMAGE_DONE" in done.stdout, (load, branch, done.stderr)
+            assert done.returncode == 0 and "CAUSALDIAGNOSIS_IMAGE_DONE" in done.stdout, (load, branch, done.stderr)
             local = (log / "df_calls").read_text(encoding="utf-8").split()[-1]
             lines = (log / "apptainer_calls").read_text(encoding="utf-8").splitlines()
             calls = [{"command": line.split()[0], **dict(word.split("=", 1) for word in line.split()[1:])} for line in lines]
@@ -2640,7 +2642,7 @@ def test_the_reproduction_job_ends_with_the_first_step_that_failed_and_reads_acc
         folder.mkdir()
         exports = " ".join(f"{key}={value}" for key, value in values.items())
         done = _bash(folder, "set -uo pipefail", REPRO_STEPS, f"export {exports}" if exports else ":", block)
-        assert done.returncode == status and "CD_AOB_REPRO_DONE" in done.stdout, (values, done.stdout, done.stderr)
+        assert done.returncode == status and "CAUSALDIAGNOSIS_AOB_REPRO_DONE" in done.stdout, (values, done.stdout, done.stderr)
         assert "SCORE_EXIT" in done.stdout and "ACCEPTANCE_EXIT" in done.stdout and "PE_ACCEPTANCE_EXIT" in done.stdout, values
 
 
@@ -2673,14 +2675,14 @@ def test_a_sync_that_stopped_halfway_is_built_again_and_no_job_takes_its_environ
         return [line for line in (log / "uv_calls").read_text(encoding="utf-8").splitlines() if line.startswith("sync ")]
 
     done = setup(FAKE_SYNC="1")
-    assert done.returncode == 3 and "CD_SETUP_DONE" not in done.stdout and len(syncs()) == 1, done.stderr
-    marks = list((root / "envs").glob("*/.cd_synced"))
+    assert done.returncode == 3 and "CAUSALDIAGNOSIS_SETUP_DONE" not in done.stdout and len(syncs()) == 1, done.stderr
+    marks = list((root / "envs").glob("*/.causaldiagnosis_synced"))
     assert list((root / "envs").glob("*/bin/python")) and marks == []
     done = _run(tmp_path, env, *_sourced(tree, "fork_python", "echo IMPORTED"))
     assert done.returncode == 2 and "IMPORTED" not in done.stdout and "no mark of a finished sync" in done.stderr
     done = setup()
-    assert done.returncode == 0 and "CD_SETUP_DONE" in done.stdout and len(syncs()) == 2, done.stderr
-    assert [mark.read_text(encoding="utf-8") for mark in (root / "envs").glob("*/.cd_synced")] == [hashlib.sha256(LOCK.encode()).hexdigest() + "\n"]
+    assert done.returncode == 0 and "CAUSALDIAGNOSIS_SETUP_DONE" in done.stdout and len(syncs()) == 2, done.stderr
+    assert [mark.read_text(encoding="utf-8") for mark in (root / "envs").glob("*/.causaldiagnosis_synced")] == [hashlib.sha256(LOCK.encode()).hexdigest() + "\n"]
     done = setup()
     assert done.returncode == 0 and "not built again" in done.stdout and len(syncs()) == 2, done.stderr
 
@@ -2737,8 +2739,9 @@ def test_a_judge_job_counts_the_thinking_of_its_judge_before_it_judges_the_folde
 def test_the_agent_model_is_served_with_every_flag_of_the_serving_file():
     """The agent model's launch carries each flag that the agent block of serving_of_record.json declares beyond the context
     length, the dtype and the chat template, which the script sets from CONTEXT_LENGTH, AGENT_DTYPE and the template it
-    writes; today that is --enable-cache-report (with --mem-fraction-static and --cuda-graph-max-bs of the co-served mode from
-    env.example.sh). The judge served alone takes its own flags and no such flag."""
+    writes; today that is --enable-cache-report and the four flags of the engine's export with the last part of its folder
+    (with --mem-fraction-static and --cuda-graph-max-bs of the co-served mode from env.example.sh). The judge served alone takes its
+    own flags and no such flag."""
     serve = (CLUSTER_JOBS / "2_serve_model" / "serve_model.sbatch").read_text(encoding="utf-8")
     block = json.loads(SERVING_FILE.read_text(encoding="utf-8"))["agent"]["launch_args"]
     set_by_script = {"--context-length", "--dtype", "--chat-template"}
@@ -2750,3 +2753,79 @@ def test_the_agent_model_is_served_with_every_flag_of_the_serving_file():
     start = serve.index("then AGENT_FLAGS=$JUDGE_ALONE_SGLANG_EXTRA\n")
     agent_branch = serve[start:serve.index("TEMPLATE_KIND=model", start)]
     assert agent_branch.index("--enable-cache-report") > agent_branch.index("else\n")
+
+
+# ----- the engine's export on the launch of record of the agent model (FB-49, part B) -----
+
+EXPORT_FLAGS = ("--enable-metrics", "--enable-request-time-stats-logging", "--export-metrics-to-file", "--export-metrics-to-file-dir")
+
+
+def _declared_export(mode):
+    """The words that the agent block of the serving file declares in one launch mode from --enable-cache-report to the chat template."""
+    flags = json.loads(SERVING_FILE.read_text(encoding="utf-8"))["agent"]["launch_args"][mode]
+    return flags[flags.index("--enable-cache-report"):flags.index("--chat-template")]
+
+
+def _public_launch(env):
+    lines = _logged(env, "endpoint.txt").splitlines()
+    return json.loads(next(line for line in lines if line.startswith("launch_args ")).split(" ", 1)[1])
+
+
+def _co_served(tmp_path, env):
+    """The environment of a job that serves a judge on the card of the agent model, the judge a model folder of its own."""
+    judge = tmp_path / "models" / "judge"
+    judge.mkdir(parents=True)
+    (judge / "config.json").write_text("{}", encoding="utf-8")
+    (judge / "HUB_COMMIT.txt").write_text("b" * 40 + "\n", encoding="utf-8")
+    return {**env, "CO_SERVE_JUDGE": "1", "JUDGE_MODEL": str(judge), "JUDGE_SERVED_NAME": "judge", "JUDGE_UP_TRIES": "1",
+            "JUDGE_ENDPOINT_FILE": str(tmp_path / "judge_endpoint.txt")}
+
+
+def test_the_serving_job_makes_its_export_folder_before_the_launch_and_binds_it(tmp_path):
+    """The job makes <ROOT>/engine_export/<job id>/request_metrics before it launches the agent model, binds it into the container
+    of the server, which it binds only when the folder is there, and passes it after the four flags of the export."""
+    tree, env = _serving_tree(tmp_path)
+    done = _serve(tree, env)
+    assert done.returncode == 0 and "CAUSALDIAGNOSIS_SERVE_DONE" in done.stdout, done.stderr
+    folder = Path(env["ROOT"]) / "engine_export" / env["SLURM_JOB_ID"] / "request_metrics"
+    assert folder.is_dir()
+    launch = next(line for line in _logged(env, "apptainer_calls").splitlines() if " --model-path " in line)
+    assert f"--bind {folder}" in launch
+    args = _logged(env, "server_args").splitlines()
+    assert args[args.index("--export-metrics-to-file-dir") + 1] == str(folder)
+    assert args[args.index("--enable-cache-report") + 1:args.index("--export-metrics-to-file-dir")] == list(EXPORT_FLAGS[:-1])
+
+
+@pytest.mark.parametrize("mode", ["alone", "co_served"])
+def test_the_public_launch_of_two_jobs_is_the_same_and_holds_the_export_that_the_serving_file_declares(tmp_path, mode):
+    """Two jobs with different ids launch the agent model with the same public flags, and from --enable-cache-report to the chat
+    template those flags are the words that the serving file declares in the launch mode of the job, the folder of the export by
+    its last part."""
+    launches = []
+    for job in ("1001", "1002"):
+        tree, env = _serving_tree(tmp_path / job)
+        env = {**env, "SLURM_JOB_ID": job}
+        if mode == "co_served":
+            env = _co_served(tmp_path / job, env)
+        done = _serve(tree, env)
+        assert done.returncode == 0 and "CAUSALDIAGNOSIS_SERVE_DONE" in done.stdout, done.stderr
+        launches.append(_public_launch(env))
+    first, second = launches
+    assert first == second
+    assert first[first.index("--enable-cache-report"):first.index("--chat-template")] == _declared_export(mode)
+
+
+@pytest.mark.parametrize("form", ["space", "equals"])
+def test_a_job_whose_flags_name_an_export_folder_launches_with_that_folder_alone_and_makes_none(tmp_path, form):
+    """A measurement job passes the export flags with a folder of its own in SGLANG_EXTRA, in either form of the flag: the agent
+    model launches with that folder alone and the job makes no export folder of its own."""
+    tree, env = _serving_tree(tmp_path)
+    own = tmp_path / "own_export"
+    own.mkdir()
+    folder_flag = f"--export-metrics-to-file-dir {own}" if form == "space" else f"--export-metrics-to-file-dir={own}"
+    done = _serve(tree, {**env, "SGLANG_EXTRA": " ".join([*EXPORT_FLAGS[:-1], folder_flag])})
+    assert done.returncode == 0 and "CAUSALDIAGNOSIS_SERVE_DONE" in done.stdout, done.stderr
+    assert not (Path(env["ROOT"]) / "engine_export").exists()
+    args = _logged(env, "server_args").splitlines()
+    named = [arg for arg in args if arg.startswith("--export-metrics-to-file-dir")]
+    assert len(named) == 1 and str(own) in " ".join(args) and "request_metrics" not in " ".join(args)

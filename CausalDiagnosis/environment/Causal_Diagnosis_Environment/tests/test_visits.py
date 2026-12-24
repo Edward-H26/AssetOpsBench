@@ -66,7 +66,7 @@ def test_a_late_order_is_repaired_after_the_repair_of_its_visit_that_has_begun(m
     charge and is repaired after it, at the latest of its own creation cycle and the valve's close."""
     zero_lead = {"lead_time": {c: 0 for c in ("cooler", "valve", "pump", "accumulator")}}
     env = anchored(make_env, clock_mode="generation_time")
-    durations = {**env.config.durations, **zero_lead}
+    durations = {**env.config.durations, **zero_lead, "repair_downtime": {**env.config.durations["repair_downtime"], "valve": 2}}
     env = anchored(make_env, clock_mode="generation_time", durations=durations)
     env.reset(0)
     down = env.config.durations["repair_downtime"]

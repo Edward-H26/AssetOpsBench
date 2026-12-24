@@ -9,7 +9,7 @@ DEFAULT_EXPECTATION_TOLERANCE = 0.05  # a mass or a recovery this far below the 
 DEFAULT_PLAN_LENGTH = None  # no count: the limits of the episode bound a plan
 # the options that run.json records only where a run moves them from their default, so the run.json of a run that sets none keeps
 # the keys of the present agent's
-OMITTED_AT_DEFAULT = {"recall": True, "summary_turn": True, "structured_output": True, "binding": True}
+OMITTED_AT_DEFAULT = {"predictions": True, "recall": True, "summary_turn": True, "structured_output": True, "binding": True}
 
 
 @dataclass(frozen=True)
@@ -29,6 +29,7 @@ SWITCHES = (
     Switch("branches", True, "nobranch", ("--causal-no-branches",), "ranking"),
     Switch("single_hypothesis", False, "single", ("--causal-single-hypothesis",), "ranking"),
     Switch("plan_length", DEFAULT_PLAN_LENGTH, "len{}", ("--causal-plan-length",), "core"),
+    Switch("predictions", True, "nopred", ("--causal-no-predictions",), "core"),
     Switch("expectations", True, "noexp", ("--causal-no-expectations",), "core"),
     Switch("reads", "gain", (("separating", "e10"), ("ec2", "ec2")), ("--causal-e10-reads", "--causal-ec2-reads"), "ranking"),
     Switch("backtracking", True, "noback", ("--causal-no-backtrack",), "core"),
@@ -48,6 +49,7 @@ class Options:
     branches: bool = True  # the section of the candidate plans of the ranking
     single_hypothesis: bool = False  # the first candidate plan alone
     plan_length: int | None = DEFAULT_PLAN_LENGTH  # the count of steps that a plan may hold; None: the limits of the episode bound it
+    predictions: bool = True  # a step may state an expectation; False: no step states one and the controller's own checks judge it
     expectations: bool = True  # a failed expectation stops the plan; False records it and runs the plan on
     reads: str = "gain"  # the reads the advice names: gain, separating or ec2
     backtracking: bool = True  # a refuted repair is recorded as a set; False keeps it a surprise only

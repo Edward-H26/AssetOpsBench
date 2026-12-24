@@ -12,6 +12,7 @@ import pytest
 
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment import verifier
 from CausalDiagnosis.datasets.hyd_1.hyd_1_tables import default_facts_path
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import HydraulicRigEnv
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.gymnasium_wrapper import oracle_cost
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.recorded_history_env import RecordedRigEnv
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.tests.harness import preset_config
@@ -35,15 +36,16 @@ def start():
 
 
 class Episode:
-    """One episode on the engine of the AssetOpsBench rows from the start, with the released evidence written beside it."""
+    """One episode on the engine of the AssetOpsBench rows from the start, or on the engine given, with the released evidence
+    written beside it."""
 
-    def __init__(self, start, preset="base", entry=0, seed=0, **overrides):
+    def __init__(self, start, preset="base", entry=0, seed=0, engine=RecordedRigEnv, **overrides):
         cycles, blocks = aw.world()
         config = aw.started(preset, start, entry)
         if overrides:
             config = preset_config(preset, **{**{k: getattr(config, k) for k in ("fault_rule", "start")}, **overrides})
         self.start, self.config, self.seed, self.world = tuple(start), config, seed, (cycles, blocks)
-        self.env = RecordedRigEnv(cycles, blocks, config)
+        self.env = engine(cycles, blocks, config)
         self.env.reset(seed)
         self.folder = tempfile.TemporaryDirectory()
         self.shown = {g: set() for g in config.sensor_groups}
@@ -462,3 +464,45 @@ def test_the_reply_says_what_every_group_can_still_be_read(start):
     assert ranking.left_to_read == {g: left[g].cycles for g in left} and all(ranking.left_to_read.values())
     episode.read(ranking.advice.sensor_group, ranking.advice.cycles)
     assert set(episode.rank().left_to_read.values()) == {0}
+
+
+def revision_episode(start, on):
+    """An episode of the preset with the real-time clock, with the switch revise_after_repair on or off, whose budget pays the
+    repair of every component and every recorded cycle of the richest group beside it. It plays on the gym's engine, whose
+    released tool table marks the diagnosis while the switch holds (env.py public_profile); the engine of the AssetOpsBench rows
+    releases a tool table of its own (recorded_history_env.py public_profile), which states no revision."""
+    view = Episode(start, preset="real_time").view()
+    price = de.costs(view, 0).test_price[richest(view)]
+    return Episode(start, preset="real_time", engine=HydraulicRigEnv, budget=plan_terms(view, list(view.components))[0] + price * 1000,
+                   revise_after_repair=on)
+
+
+@pytest.mark.parametrize("on", (True, False))
+def test_after_a_close_the_advice_names_the_diagnosis_once_more_only_where_the_rules_accept_one_revision(start, on):
+    """The advice ends at the first diagnosis and, where the released rules accept one revision, comes back once a work order
+    has closed: the diagnosis of rank 1 once more, with no chance above which a declaration would score more, since no
+    declaration follows a diagnosis. After the revision, and after the close with the switch off, there is no advice."""
+    episode = revision_episode(start, on)
+    marked = [row["name"] for row in episode.view().rules["tools"] if row.get("revisable_after")]
+    assert marked == (["submit_diagnosis"] if on else [])
+    first = episode.rank()
+    episode.env.step({"type": "read_sensors", "sensor_group": first.advice.sensor_group, "cycles": first.advice.cycles})
+    diagnosis = dict(zip(episode.config.components, start))
+    episode.env.step({"type": "submit_diagnosis", "diagnosis": diagnosis, "evidence_ids": []})
+    assert episode.rank().advice is None  # no work order has closed yet
+    for component in faults(start):
+        episode.env.step({"type": "create_work_order", "component": component, "prediction_id": "", "evidence_ids": []})
+    for _ in range(20):
+        if not episode.env.public_work_orders():
+            break
+        episode.env.step({"type": "wait_for_notification", "timeout": 5})
+    assert not episode.env.public_work_orders() and any(e["event"] == "work_order_closed" for e in episode.env.log)
+    advice = episode.rank().advice
+    if not on:
+        assert advice is None
+        return
+    assert (advice.action, advice.rank) == ("diagnose", 1) and "once more" in advice.text
+    assert advice.declare_above and all(value is None for value in advice.declare_above.values())
+    answer = episode.env.step({"type": "submit_diagnosis", "diagnosis": diagnosis, "evidence_ids": []})[0]
+    assert "refused" not in answer and answer["result"]["kept"] == faults(start)
+    assert episode.rank().advice is None  # the one revision is made

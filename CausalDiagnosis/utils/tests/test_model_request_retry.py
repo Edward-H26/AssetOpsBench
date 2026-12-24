@@ -51,6 +51,43 @@ def test_each_failure_is_attempted_again_and_written_to_the_ledger(tmp_path, fai
     assert before <= start < next_start <= after and next_start - start >= 0.01  # the span holds the registered wait
 
 
+def _raised_from(error, cause=None):
+    """error as a client raises it from cause, with the cause kept on it."""
+    try:
+        raise error from cause
+    except type(error) as exc:
+        return exc
+
+
+def test_a_connect_timeout_inside_an_episode_is_a_failed_attempt_sent_again(tmp_path):
+    """A connection that is never answered fails as one that is refused does: inside an episode, under a deadline and without
+    one, a connect timeout of httpx, raised by itself or as what led to the openai SDK's timeout error, is a failed attempt with
+    the status of no connection in the episode's ledger, and the request is sent again. The control: a read timeout, and the
+    SDK's timeout error that a read timeout or nothing led to, are no failure there and end the request at once."""
+    import openai
+
+    refused = httpx.ConnectError("refused", request=REQUEST)
+    unanswered = (httpx.ConnectTimeout("never answered", request=REQUEST),
+                  _raised_from(openai.APITimeoutError(request=REQUEST), httpx.ConnectTimeout("never answered", request=REQUEST)))
+    for d, deadline in enumerate((None, time.monotonic() + 60)):
+        for k, failure in enumerate((refused, *unanswered)):
+            folder = tmp_path / f"deadline{d}failure{k}"
+            folder.mkdir()
+            seen = []
+            with token_clock.episode(folder), retry.episode_deadline(deadline):
+                answer = retry.post_with_retries(sender([failure, Reply(200)], seen), delay_s=0.0)
+            assert answer.status_code == 200 and len(seen) == 2, failure
+            lines = [json.loads(line) for line in (folder / model_failures.NAME).read_text().splitlines()]
+            assert [line["status"] for line in lines] == [retry.CONNECT], failure
+    for failure in (httpx.ReadTimeout("slow", request=REQUEST), _raised_from(openai.APITimeoutError(request=REQUEST)),
+                    _raised_from(openai.APITimeoutError(request=REQUEST), httpx.ReadTimeout("slow", request=REQUEST))):
+        seen = []
+        with token_clock.episode(tmp_path), retry.episode_deadline(time.monotonic() + 60), pytest.raises(type(failure)):
+            retry.post_with_retries(sender([failure, Reply(200)], seen), delay_s=0.0)
+        assert len(seen) == 1 and retry.failure_status(failure) is None, failure
+    assert not (tmp_path / model_failures.NAME).exists()
+
+
 def test_there_is_no_count_of_attempts(tmp_path):
     with token_clock.episode(tmp_path):
         answer = retry.post_with_retries(sender([Reply(503)] * 40 + [Reply(200)]), delay_s=0.0)

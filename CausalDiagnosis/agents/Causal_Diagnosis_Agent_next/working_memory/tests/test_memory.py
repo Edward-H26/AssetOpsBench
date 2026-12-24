@@ -12,7 +12,8 @@ from CausalDiagnosis.agents.Causal_Diagnosis_Agent_next.prompt.assembler import 
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent_next.tests.fixture_declarations import declarations
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent_next.plan.plan_schema import Step
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent_next.plan.tests.fakes import Ledger
-from CausalDiagnosis.agents.utils import answer_forms
+from CausalDiagnosis.agents.utils import answer_forms, tool_answers
+from .. import board as board_module
 from ..board import Board
 
 
@@ -273,3 +274,45 @@ def test_a_result_read_by_its_text_form_gets_its_identifier_its_words_and_a_note
     assert memory.observations[-1]["id"] == "obs/2" and memory.observations[-1]["words"] == [third]
     record(memory, row.name, {"again": 2}, result=7)
     assert len(memory.observations) == 2 and memory.notes[-1]["text"].startswith(f"{row.name}: text form ")
+
+
+def test_normalized_wire_rows_are_checked_and_removing_the_check_admits_bad_metadata(monkeypatch):
+    wire = json.dumps({"result": "normal", "observations": [{"id": "obs/a", "n": [], "text": "normal"}]})
+    normalized = tool_answers.read(wire, False)
+    assert not normalized.get("guard") and "result" in normalized
+    memory = board("port")
+    item = Step("read_gauge", {}, {}, [])
+    memory.record_call(item, ("server", item.tool, {}), normalized, None)
+    assert not memory.observations and not memory.holds_answer(item.tool, {})
+    assert "n must be a finite number" in memory.notes[-1]["text"]
+    monkeypatch.setattr(board_module, "validate_observations", lambda rows: None)
+    control = board("port")
+    control.record_call(item, ("server", item.tool, {}), normalized, None)
+    assert control.holds_answer(item.tool, {}) and control.observations[0]["n"] == []
+
+
+@pytest.mark.parametrize("place", ["result", "status", "notifications", "observations", "key", "receipt"])
+def test_escaped_lone_surrogates_never_reach_the_board_or_record_encoder(place):
+    broken = chr(0xD800)
+    envelope = {"result": {}, "status": {}, "notifications": [], "observations": []}
+    if place == "result":
+        envelope["result"] = {"nested": [broken]}
+    elif place == "status":
+        envelope["status"] = {"detail": broken}
+    elif place == "notifications":
+        envelope["notifications"] = [{"event": broken}]
+    elif place == "observations":
+        envelope["observations"] = [{"id": "obs/a", "n": 1, "text": broken}]
+    elif place == "key":
+        envelope["result"] = {broken: "value"}
+    wire = json.dumps(envelope)
+    if place == "receipt":
+        wire = "plain answer\n" + json.dumps({"steps_left": 2, "notifications": [{"detail": broken}]})
+    normalized = tool_answers.read(wire, False)
+    assert "refused" in normalized and not normalized.get("guard")
+    json.dumps(normalized, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    memory = board()
+    item = Step("get_asset_profile", {}, {}, [])
+    memory.record_call(item, ("server", item.tool, {}), normalized, None)
+    assert memory.facts is None and not memory.holds_answer(item.tool, {})
+    memory.render(()).encode("utf-8")

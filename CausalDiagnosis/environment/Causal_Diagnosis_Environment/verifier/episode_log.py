@@ -97,6 +97,40 @@ def _first(log, name):
     return next((e for e in log if e["event"] == name), None)
 
 
+def _revision_on(log):
+    """Whether the configuration of the reset entry holds the switch revise_after_repair on, which its JSON states only while
+    it is on."""
+    return _reset_config(log).get("revise_after_repair") is True
+
+
+def _revised(log):
+    """Whether the log holds one diagnosis and its one revision: the switch revise_after_repair on, exactly two diagnoses, no
+    declaration, and the close of a work order between the two, as the engine accepts them."""
+    indices = [i for i, e in enumerate(log) if e["event"] == "submit_diagnosis"]
+    return (_revision_on(log) and len(indices) == 2 and _first(log, "declare_insufficient_evidence") is None
+            and any(e["event"] == "work_order_closed" for e in log[indices[0]:indices[1]]))
+
+
+def _final_index(log, first):
+    """The index of the diagnosis of record, the last accepted one: the revision where the log holds one (_revised), else the
+    first write first, None without a diagnosis."""
+    if first is None or not _revised(log):
+        return first
+    return max(i for i, e in enumerate(log) if e["event"] == "submit_diagnosis")
+
+
+def _stated_truth(log, first, last, hidden, asset):
+    """The truth that each component of the diagnosis of record is scored against, its hidden level at the cycle at which its
+    level was last stated: at the first write for a component with a work order created before the revision, whose level the
+    revision keeps, and at the revision for every other. Without a revision (last == first) it is the truth at the first write."""
+    at_first = _combination_after(log[:first], hidden, asset)
+    if last == first:
+        return at_first
+    at_last = _combination_after(log[:last], hidden, asset)
+    kept = {e["component"] for e in log[:last] if e["event"] == "work_order_created"}
+    return {c: at_first[c] if c in kept else at_last[c] for c in asset.components}
+
+
 def _held(end, asset):
     """{component: the level an emergency hold replaced} of the holds in force at the end, in component order, empty without
     a hold."""

@@ -50,9 +50,12 @@ BLOCK_RANKS = (
     " The ranked candidates take the first ranks and yours follow them. It is advice: you decide every step, and the controller "
     "makes only those your plan names. You never write a probability of your own: every number of the ranking comes from the "
     "board. The advised reads are the read the server advises. The advised repair plan is the rank the server advises to commit, "
-    "with one repair write for each of its faulty {targets}. A step of the role observe can expect {{\"top_rank\": <rank in the "
-    "current ranking>, \"top_mass_at_least\": <mass>}}: after the observation, the set of faulty {targets} of the candidate at that "
-    "rank should be the set on top of the new ranking, with at least that mass."
+    "with one repair write for each of its faulty {targets}."
+)
+BLOCK_EXPECT = (
+    " A step of the role observe can expect {{\"top_rank\": <rank in the current ranking>, \"top_mass_at_least\": <mass>}}: after the "
+    "observation, the set of faulty {targets} of the candidate at that rank should be the set on top of the new ranking, with at least "
+    "that mass."
 )
 BLOCK_COMMIT = " A step of {commit} can expect {{\"top_rank\": <the rank of the candidate on top when the write is made>}}."
 BLOCK_SCHEDULE = (
@@ -143,7 +146,8 @@ class RankingModule:
 
     # ----- the prompt -----
     def blocks(self):
-        """Its block of the system prompt and its sentence of BOARD, with the tool of the kind and the terms of the vocabulary."""
+        """Its block of the system prompt and its sentence of BOARD, with the tool of the kind and the terms of the vocabulary; the
+        sentences on what a step can expect are left out with the predictions off."""
         vocabulary = self.table.declaration.vocabulary
         terms = vocabulary.terms or {}
         words = {"tool": self.tool, "series": terms.get("series", "series"), "unit": terms.get("time_unit", "unit"),
@@ -153,9 +157,11 @@ class RankingModule:
         if self.options.branches:
             block += BLOCK_PLANS.format(**words)
         block += BLOCK_RANKS.format(**words)
-        commits = self._commit_tools()
-        if commits:
-            block += BLOCK_COMMIT.format(commit=" or ".join(commits))
+        if self.options.predictions:
+            block += BLOCK_EXPECT.format(**words)
+            commits = self._commit_tools()
+            if commits:
+                block += BLOCK_COMMIT.format(commit=" or ".join(commits))
         block += BLOCK_SCHEDULE
         return [block, BOARD_SENTENCE.format(**words)]
 

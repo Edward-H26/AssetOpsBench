@@ -33,12 +33,14 @@ POLICIES = {"oracle": lambda env, seed: OraclePolicy(env), "do_nothing": lambda 
             "random": lambda env, seed: RandomPolicy(seed), "declare": lambda env, seed: DeclarePolicy()}
 # the presets of the small switch ablations, all six big layers with one setting changed,
 # and the switches each names: the action durations of layer 3 take the emergency order with them, which needs their lead
-# times, and the two thinking price presets scale the thinking rate of the asset file
+# times, the two thinking price presets scale the thinking rate of the asset file, and the arm of the revision after repair
+# turns on a toggle that no row turns on
 THINKING_PRICE = {"deterioration_thinking_price_double": 0.5, "deterioration_thinking_price_half": 2}
 SWITCH_PRESETS = {"deterioration_thinking_off": {"clock_mode"}, "deterioration_mode_none": {"deterioration"},
                    "deterioration_failure_off": {"failure"}, "scheduled": {"deterioration"},
                    "deterioration_durations_off": {"read_per_cycle", "lead_time", "repair_downtime", "emergency"},
-                   **dict.fromkeys(THINKING_PRICE, {"think_seconds_per_cycle"})}
+                   **dict.fromkeys(THINKING_PRICE, {"think_seconds_per_cycle"}),
+                   "deterioration_revise_after_repair": {"revise_after_repair"}}
 # every supporting ablation that changes the environment, with the row it is paired with: those presets, the price
 # table of En6 on all six layers, and on the base row the guidance levels of En7 and the verifier scope of En4
 SUPPORTING_ABLATIONS = (*(("deterioration", "preset", name) for name in SWITCH_PRESETS), ("deterioration", "prices", "full_tier_high"),
@@ -114,7 +116,7 @@ def _registry_changes(a, b):
         return data[field][key] if key else data.get(field)
 
     changed = {p for p in layers.OWNER if value(a, p) != value(b, p)}
-    return changed | {f"{p}.{k}" for p in changed if "." not in p and isinstance(a[p], dict) for k in a[p] if a[p][k] != b[p].get(k)}
+    return changed | {f"{p}.{k}" for p in changed if "." not in p and isinstance(a.get(p), dict) for k in a[p] if a[p][k] != (b.get(p) or {}).get(k)}
 
 
 def _within(changed, allowed):
@@ -487,7 +489,8 @@ def test_the_briefing_names_a_deterioration_card_only_while_it_is_on(world):
     assert on.pop("deterioration") == [DETERIORATION_SENTENCES["hazard"]]
     for twin, wall in TOKEN_PRESETS.items():  # a preset of the token clock states the cards of the preset it repeats
         assert on.pop(twin) == deterioration_sentences(load_config(wall)[1]), twin
-    for name in ("deterioration_thinking_off", "deterioration_durations_off", "deterioration_failure_off", "deterioration_misdiagnosis_budget", *THINKING_PRICE):  # the hazard of the switch ablations
+    for name in ("deterioration_thinking_off", "deterioration_durations_off", "deterioration_failure_off", "deterioration_misdiagnosis_budget",
+                 "deterioration_revise_after_repair", *THINKING_PRICE):  # the hazard of the switch ablations
         assert on.pop(name) == [DETERIORATION_SENTENCES["hazard"]], name
     assert not [name for name, sentences in on.items() if sentences]
     timed = _env(world, "timed")

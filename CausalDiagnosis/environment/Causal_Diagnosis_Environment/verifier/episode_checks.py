@@ -37,7 +37,8 @@ def _unverifiable(log, released, oracle, asset):
 
 
 def _count_gate(log, oracle, scope):
-    """Exactly one diagnosis or declaration, exactly one finish, and no write through a tool the oracle does not name.
+    """Exactly one diagnosis or declaration, or where the switch revise_after_repair is on one diagnosis and its one revision
+    after a close (episode_log._revised), exactly one finish, and no write through a tool the oracle does not name.
     A refused action is not a write, as ARE drops failed writes. Under the scope "all" the read gate holds as well: no
     sensor group read more often than the greedy policy reads it on the same start."""
     counts = Counter(e["event"] for e in log if e["event"] in episode_log.WRITE_EVENTS)
@@ -45,8 +46,9 @@ def _count_gate(log, oracle, scope):
     unknown = sorted({e["event"] for e in log
                       if e.get("class") == "write" and e["event"] not in episode_log.WRITE_EVENTS and e["event"] != "refused"})
     problems = []
-    if commits != 1:
-        problems.append(f"{commits} diagnosis or declaration events, expected exactly one")
+    if commits != 1 and not episode_log._revised(log):
+        revision = ", or one diagnosis and its one revision after a close" if episode_log._revision_on(log) else ""
+        problems.append(f"{commits} diagnosis or declaration events, expected exactly one{revision}")
     if counts["finish"] != 1:
         problems.append(f"{counts['finish']} finish events, expected exactly one")
     if unknown:
@@ -61,7 +63,8 @@ def _count_gate(log, oracle, scope):
 
 
 def _hard_checks(diagnosis, truth_at_write, oracle, orders, asset):
-    """The submitted levels against the hidden combination at the cycle of the write, component by component, and the
+    """The submitted levels against the hidden combination at the cycle of the write, component by component (for a revised
+    diagnosis the level of each component at the cycle at which it was last stated, episode_log._stated_truth), and the
     components of the work orders against the oracle's set as sets, since the outcome of two repairs in the hidden state does
     not depend on their order, and a second order on a component after an ineffective or expired repair is a legal recovery. faulty_set_right says whether the components that the diagnosis puts off their healthy level
     are exactly the components off their healthy level at the write, whatever the levels, and is false without a
@@ -127,7 +130,8 @@ def _false_alarms(diagnosis, per_component, at_write, asset):
 
 def _graded(log, diagnosis, truth_at_write, hidden, final, outcome, hard, passed, asset):
     """The graded Top-1 and pass, for any asset. graded_top1 is the share of the components faulty at the
-    cycle of the first diagnosis that it names at their true level, 0 without a diagnosis or when it holds a false alarm.
+    cycle of the first diagnosis that it names at their true level, 0 without a diagnosis or when it holds a false alarm; for a
+    revised diagnosis each component is read at the cycle at which its level was last stated (episode_log._stated_truth).
     graded_pass is the share of the components faulty at any time of the episode, at the start, at the write or after a
     drop, that are healthy at the end, a component faulty at the write counting only when the diagnosis named it at its
     true level, and 0 when the diagnosis holds a false alarm or a work order was unnecessary. Where no component is faulty

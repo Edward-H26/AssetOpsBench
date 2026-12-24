@@ -84,6 +84,16 @@ Reading rule: Read the pass difference of each arm against the preset of trainin
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 
+## REVISE_AFTER_REPAIR: the revision after repair of layer 4 on all six big layers, L4r: its arm preset of design.ARM_PRESETS, where one more diagnosis is accepted after a work order of the agent has closed and keeps the level of every component with a work order, against the preset of training, for the two rows of the CausalDiagnosis agent
+
+Hypothesis: the one revision after a close changes the pass of the full environment
+
+Reading rule: Read the pass difference of each row against its line on the preset of training; an interval that excludes zero shows what the revision adds, without deciding a hypothesis, and the reward with the credit at zero beside the reward shows how much of it a declaration earns.
+
+| agent | model | diagnostics_server | config | n | pass | pass_low | pass_high | pass_se | pass_n | diagnosis_all_correct | diagnosis_all_correct_low | diagnosis_all_correct_high | diagnosis_all_correct_se | diagnosis_all_correct_n | success | success_low | success_high | success_se | success_n | success_zero_credit | success_zero_credit_low | success_zero_credit_high | success_zero_credit_se | success_zero_credit_n | reward | reward_low | reward_high | reward_se | reward_n | reward_zero_credit | reward_zero_credit_low | reward_zero_credit_high | reward_zero_credit_se | reward_zero_credit_n | cost_normalized | cost_normalized_low | cost_normalized_high | cost_normalized_se | cost_normalized_n | pass_diff | pass_diff_low | pass_diff_high | pass_diff_se | pass_p | diagnosis_all_correct_diff | diagnosis_all_correct_diff_low | diagnosis_all_correct_diff_high | diagnosis_all_correct_diff_se | diagnosis_all_correct_p | status | pairs | clusters | holm_p | reject |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+|  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+
 ## GEPA: the online loop of GEPA on the preset of training (design.TRAINING_PRESET by default) under the feedback of the verifier and under the control that sends the score alone, one row per finished run of gepa_prompt_optimization.py
 
 Hypothesis: none, since the table states what each loop did, and the gain of its final block over no block is read in TRAINING_pairs from the evaluation runs, which play the test set once
@@ -178,7 +188,7 @@ Reading rule: Read the model calls and the thinking cycles of every agent agains
 
 Hypothesis: none, since the table shows what the charged thinking time is made of, the model's generation, a sleep of the machine or a step of the wall clock, and the rest, serving, the harness and the part of a service of the environment beyond its credit, and what the clock left out for the waits inside calls to tools outside the environment
 
-Reading rule: Read the generation against the seconds charged: the rest is serving, the harness and the part of a service of the environment beyond its credit, the outside seconds are no part of the charge, and a clock step above zero names a run that lost time to a sleep or a clock step.
+Reading rule: Read the generation against the seconds charged: the rest is serving, the harness and the part of a service of the environment beyond its credit, below zero where the spans of the model calls hold a sleep, a clock step or the writes of their start lines to the trace, the outside seconds and the writes of the trace are no part of the charge, and a clock step above zero names a run that lost time to a sleep or a clock step.
 
 | agent | model | config | clock_mode | surface | diagnostics_server | guidance_level | verifier_scope | prices | ranking_model | abstention_rule | training_variant | lora_adapters | abstention_cut | prices_sha256 | fraction | n | unsplit | aliased | thinking_cycles | thinking_cycles_low | thinking_cycles_high | thinking_cycles_se | thinking_cycles_n | seconds_charged | seconds_charged_low | seconds_charged_high | seconds_charged_se | seconds_charged_n | generation_seconds | generation_seconds_low | generation_seconds_high | generation_seconds_se | generation_seconds_n | wall_minus_monotonic_seconds | wall_minus_monotonic_seconds_low | wall_minus_monotonic_seconds_high | wall_minus_monotonic_seconds_se | wall_minus_monotonic_seconds_n | rest_seconds | rest_seconds_low | rest_seconds_high | rest_seconds_se | rest_seconds_n | outside_seconds | outside_seconds_low | outside_seconds_high | outside_seconds_se | outside_seconds_n |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -220,9 +230,9 @@ Hypothesis: none, since the paper reports the steps and the runtime as what a ro
 
 Reading rule: Read the steps and the runtime of a row on single-fault against two-fault starts, as Table 3 of AssetOpsBench reads single-agent against multi-agent tasks.
 
-| agent | model | config | clock_mode | surface | diagnostics_server | guidance_level | verifier_scope | prices | ranking_model | abstention_rule | training_variant | lora_adapters | abstention_cut | prices_sha256 | fraction | faults | n | tool_invocations | tool_invocations_low | tool_invocations_high | tool_invocations_se | tool_invocations_n | tool_invocations_std | wall_s | wall_s_low | wall_s_high | wall_s_se | wall_s_n | wall_s_std | tokens_per_solved | tokens_per_solved_low | tokens_per_solved_high | tokens_per_solved_se | tokens_per_solved_n | seconds_per_solved | seconds_per_solved_low | seconds_per_solved_high | seconds_per_solved_se | seconds_per_solved_n | cached_share | cached_share_low | cached_share_high | cached_share_se | cached_share_n |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-|  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| agent | model | config | clock_mode | surface | diagnostics_server | guidance_level | verifier_scope | prices | ranking_model | abstention_rule | training_variant | lora_adapters | abstention_cut | prices_sha256 | fraction | faults | n | tool_invocations | tool_invocations_low | tool_invocations_high | tool_invocations_se | tool_invocations_n | tool_invocations_std | wall_s | wall_s_low | wall_s_high | wall_s_se | wall_s_n | wall_s_std | tokens_per_solved | tokens_per_solved_low | tokens_per_solved_high | tokens_per_solved_se | tokens_per_solved_n | tokens_per_solved_resamples | seconds_per_solved | seconds_per_solved_low | seconds_per_solved_high | seconds_per_solved_se | seconds_per_solved_n | seconds_per_solved_resamples | cached_share | cached_share_low | cached_share_high | cached_share_se | cached_share_n | cached_share_resamples | wall_limit |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+|  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 
 ## PLANS: the row of AGENTS that makes a plan, Plan-and-Execute and the CausalDiagnosis agent, each clock mode, tool surface and training variant of a preset a row of its own, with the metrics of Table 12 of AssetOpsBench
 
@@ -323,6 +333,16 @@ Reading rule: Read each step against the one before it; a row with a missing epi
 | agent | model | config | clock_mode | surface | diagnostics_server | guidance_level | verifier_scope | prices | ranking_model | abstention_rule | training_variant | lora_adapters | abstention_cut | prices_sha256 | fraction | n | status | played | planned | unscored | unjudged | incomplete | refused | replicates | read | diagnosis_accepted | diagnosis_accepted_k | faulty_set_right | faulty_set_right_k | diagnosis_all_correct | diagnosis_all_correct_k | orders_on_every_faulty | orders_on_every_faulty_k | no_order_on_healthy | no_order_on_healthy_k | finished | finished_k | named_faulty_mean | faulty_at_write_mean | named_more | named_as_many | named_fewer | orders_on_healthy_per_healthy_component | failure_before_order | at_cost_cap | refused_diagnoses | finished_by_harness | runner_limit | cut_replies | failed_calls | replays | wall_limit |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+
+## SERVICE_CUTS: the condition of the agents tables, the rows of FUNNEL
+
+Hypothesis: none, since the table describes and tests nothing
+
+Reading rule: Read the share beside the count of the model request attempts; a flagged design is cut more than every other design of its configuration on the same starts, and a row that is not judged says why. No test.
+
+| agent | model | config | clock_mode | surface | diagnostics_server | guidance_level | verifier_scope | prices | ranking_model | abstention_rule | training_variant | lora_adapters | abstention_cut | prices_sha256 | fraction | n | status | played | planned | unscored | unjudged | incomplete | refused | replicates | read | service_cut | service_cut_low | service_cut_high | service_cut_se | service_cut_k | unclassed_episodes | failed_attempt | failed_model_call | held_at_cut | reply_cut | other_failed_model_call | model_request_attempts | model_calls | episode_attempts | requests_with_queue | requests_without_file | requests_without_line | queue_s_sum | queue_s_median | queue_s_max | runs_in_flight | compared_rows | compared_design | service_cut_diff | service_cut_diff_low | service_cut_diff_high | service_cut_diff_se | pairs | clusters | service_cut_flag |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+|  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 
 ## FAILURES: the condition of the agents tables, every row of the main table, of the cumulative layer study and of the training table
 
@@ -426,13 +446,13 @@ Reading rule: Read the two rows of the pair side by side and each other design a
 
 ## PARALLEL_pairs: the schedule of candidate plans on against off, on the preset of training, matched by seed
 
-Hypothesis: the agent with the schedule of candidate plans on repairs sooner: the paired difference of the time to repair in declared cycles lies below zero, its test rejects, and both margins are met
+Hypothesis: the agent with the schedule of candidate plans on repairs sooner: the paired difference of the time to repair in declared cycles lies below zero and its test rejects, with no detected loss of pass and no detected rise in cost
 
-Reading rule: Read the reading and the two margins: the comparison holds when the reading is holds and both margins are met.
+Reading rule: Read the reading and the two flags: the comparison holds when the reading is holds and neither a loss of pass nor a rise in cost is detected.
 
-| agent | reference | model | surface | config | status | pairs | clusters | repair_declared_diff | repair_declared_diff_low | repair_declared_diff_high | repair_declared_diff_se | repair_declared_p | repair_declared_holm_p | repair_declared_reject | family_tests | pass_diff | pass_diff_low | pass_diff_high | pass_diff_se | margin_pass | margin_pass_met | cost_normalized_diff | cost_normalized_diff_low | cost_normalized_diff_high | cost_normalized_diff_se | margin_cost | margin_cost_met | cost_pairs_without_cost | refuted_pairs | refuted_diff | unrefuted_pairs | unrefuted_diff | reading | holds |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-|  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| agent | reference | model | surface | config | status | pairs | clusters | repair_declared_diff | repair_declared_diff_low | repair_declared_diff_high | repair_declared_diff_se | repair_declared_p | repair_declared_holm_p | repair_declared_reject | family_tests | pass_diff | pass_diff_low | pass_diff_high | pass_diff_se | pass_loss_detected | cost_normalized_diff | cost_normalized_diff_low | cost_normalized_diff_high | cost_normalized_diff_se | cost_rise_detected | cost_pairs_without_cost | refuted_pairs | refuted_diff | unrefuted_pairs | unrefuted_diff | reading | holds |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+|  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 
 ## LABELS: the label of a start: the reference policy's separability, the label of the greedy reference (CausalDiagnosis/environment/reference_policies/diagnosability_label.py) that the verifier reads, against the E18 grade of the CausalDiagnosis MCP, per label table and ranking model
 

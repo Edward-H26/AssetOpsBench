@@ -29,12 +29,12 @@ def pytest_configure(config):
 
 @pytest.fixture(scope="session")
 def registered_test_copy(tmp_path_factory):
-    """The copy of registered_analysis.json that the tests read, written once for the session: the smallest number of clusters of
-    an interval and the largest unscored share of a row open."""
+    """The copy of registered_analysis.json that the tests read, written once for the session: the largest unscored share of a row
+    open. The smallest number of clusters of an interval is no registered value but the structural 2 of every table
+    (table_statistics.SPREAD_CLUSTERS), which the copy cannot open."""
     from CausalDiagnosis.experiments.table_definitions import registered_analysis as registered
 
     data = registered.load()
-    data["intervals"]["min_clusters"] = None
     data["counting"]["max_unscored_share"] = None
     path = tmp_path_factory.mktemp("registered") / registered.PATH.name
     path.write_text(json.dumps(data), encoding="utf-8")
@@ -43,10 +43,9 @@ def registered_test_copy(tmp_path_factory):
 
 @pytest.fixture(autouse=True)
 def read_the_registered_test_copy(request, monkeypatch):
-    """The tests read registered_test_copy. A root of a few starts would print every interval blank under the registered smallest
-    number of clusters, and the registered largest unscored share would refuse every row with one unscored episode; the tests
-    were written with no such limit, so no assertion changes. The effect of each number is
-    tested on a copy of its own, and the tests that read the file as it is carry the mark registered_file."""
+    """The tests read registered_test_copy. The registered largest unscored share would refuse every row with one unscored
+    episode; the tests were written with no such limit, so no assertion changes. The effect of the number is tested on a copy of
+    its own, and the tests that read the file as it is carry the mark registered_file."""
     if request.node.get_closest_marker("registered_file"):
         yield
         return
@@ -84,11 +83,10 @@ def fitted_models():
 @pytest.fixture
 def registered_root_numbers(tmp_path, monkeypatch):
     """The test copy of the registered file with the numbers that the tables of a registered root need (registered.TABLE_VALUES) set
-    where they limit nothing, every interval printed and no row refused, for the tests of registered roots."""
+    where they limit nothing, no row refused, for the tests of registered roots."""
     from CausalDiagnosis.experiments.table_definitions import registered_analysis as registered
 
     data = json.loads(registered.PATH.read_text(encoding="utf-8"))
-    data["intervals"]["min_clusters"] = 1
     data["counting"]["max_unscored_share"] = 1.0
     path = tmp_path / "registered_root" / registered.PATH.name
     path.parent.mkdir()

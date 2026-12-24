@@ -338,8 +338,10 @@ def _run_through(joined):
 
 def _commit(step, board, walked, committed, want, problems, name):
     """A commit step of the walk that does not stand: where a commitment stands it differs, so it is refused as the environment would
-    refuse it, else it is the plan's commitment, which a later commit step of the plan is held against."""
-    if committed:
+    refuse it, else it is the plan's commitment, which a later commit step of the plan is held against. The one exception is the first
+    diagnosis of the plan where the board's diagnosis may be revised after a close (Board.revisable), which the environment accepts
+    once: it is the plan's commitment, and a later commit step of the plan is held against it."""
+    if committed and not (step.kind == "diagnose" and board.revisable() and walked.commitment is None):
         stands = standing_commitment(board, walked)
         if stands is not None:  # an earlier commit step whose rank names no candidate states no commitment, and it cuts the plan already
             problems.append(f"{name}: {second_commitment(stands)}")

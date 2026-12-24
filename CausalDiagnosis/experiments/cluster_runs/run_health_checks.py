@@ -3,6 +3,8 @@ import math
 import statistics
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment.clock.wall_clock import think_cycles
 from CausalDiagnosis.experiments.cluster_runs import run_lines
 from CausalDiagnosis.experiments.run_verification import run_ledger as ledger
 from CausalDiagnosis.experiments.run_verification.public_record import read_private
@@ -12,10 +14,11 @@ from CausalDiagnosis.utils.json_files import read_json
 
 MONOTONIC_GAPS = "think_seconds_monotonic"  # episode.json, the monotonic seconds between the entries of two tool calls
 WALL_GAPS = "think_seconds_wall"  # episode.json, the wall seconds between the same two entries
+CHARGED = "think_seconds"  # episode.json, the seconds charged as thinking time before each tool call
+CONFIG = "config"  # episode.json, the configuration of the episode, which declares the rate think_seconds_per_cycle
 WALL_CLOCK = run_lines.WALL_CLOCK  # the clock mode whose runs record the monotonic seconds, 0.0 in the other modes
 JOB_RECORD = "job_record.txt"  # written by CausalDiagnosis/cluster_jobs/3_run/run_grid.sbatch beside the run folders: the sacct lines of the job
 JOB_STATES_WITHOUT_NOTE = ("COMPLETED", "RUNNING")  # the states of a line of the job record that the suspect check does not name
-SUSPENSION_FLOOR = 1.0  # seconds of wall time beyond the monotonic clock below which a run is not named
 
 
 def call_seconds(run):
@@ -90,15 +93,42 @@ def latest_job(run):
     return starts[-1].get("job") or {}
 
 
+def clock_of(state):
+    """The clock of an episode as think_cycles reads it, its mode and its declared rate think_seconds_per_cycle, from the
+    configuration of its state file; None for a state file that names no rate."""
+    config = state.get(CONFIG) or {}
+    if config.get("think_seconds_per_cycle") is None:
+        return None
+    return SimpleNamespace(clock_mode=config.get("clock_mode"), think_seconds_per_cycle=config["think_seconds_per_cycle"])
+
+
+def changed_charge(clock, charged, wall, monotonic):
+    """The first tool call of an episode, counted from 1, whose charge the wall time beyond the monotonic clock would have
+    changed, or None when it changes no charge. The cycles charged up to a call are think_cycles of the seconds charged up to it,
+    the one rule of the clock, read twice: from the recorded charged seconds, and from those plus max(0, the sum of the wall gap
+    less the monotonic gap over the calls up to it). The difference is summed with its sign before the cut at zero, so that the
+    noise of reading the two clocks one after the other cancels along the calls, and a call whose monotonic gap is None adds
+    nothing to it. An excess names an episode exactly when its record would differ, whatever rate the episode declares."""
+    seconds = difference = 0.0
+    for call, (charge, w, m) in enumerate(zip(charged, wall, monotonic), start=1):
+        seconds += charge
+        difference += 0.0 if m is None else w - m
+        if think_cycles(clock, 0.0, seconds)[0] != think_cycles(clock, 0.0, seconds + max(0.0, difference))[0]:
+            return call
+    return None
+
+
 def suspect(root):
     """The clock charges the monotonic seconds between two counted calls that no start, failed model attempt or wait for a
     call outside the environment credits as thinking time, and a held process advances that clock too, so a run that was held is suspect until the seconds of its
     calls are read. A run is named when its job was requeued (the restart count
     of its ledger), when its job was suspended (the job record, since a stopped process sees its wall clock and its monotonic
-    clock advance alike), or when its wall seconds before the tool calls exceed the monotonic seconds, which a sleep of the
-    machine or a step of the wall clock leaves behind. The monotonic seconds are compared on the generation time clock alone,
-    where the driver records them (the other modes record 0.0), and a call whose entry is null is left out and counted. The notes of
-    job_record_notes come first, and the exit status reads the runs alone."""
+    clock advance alike), or when the wall seconds before the tool calls of one of its episodes beyond the monotonic seconds,
+    which a sleep of the machine or a step of the wall clock leaves behind, would have changed the cycles charged up to one of
+    its calls (changed_charge); the line gives those seconds over the run and names the first such episode and its call. The
+    monotonic seconds are compared on the generation time clock alone, where the driver records them (the other modes record
+    0.0), and a call whose entry is null, or an episode whose state file lacks the seconds charged or the rate, is left out and
+    counted. The notes of job_record_notes come first, and the exit status reads the runs alone."""
     suspended = suspended_seconds(root)
     for note in job_record_notes(root):
         print(note)
@@ -108,7 +138,7 @@ def suspect(root):
         job = latest_job(run)
         meta = json.loads((run / "run.json").read_text(encoding="utf-8")) if (run / "run.json").exists() else {}
         clocked = meta.get("clock_mode") == WALL_CLOCK
-        beyond, longest, recorded = 0.0, (0.0, ""), True
+        beyond, changed, longest, recorded = 0.0, [], (0.0, ""), True
         for path in sorted(run.glob("*/episode.json")):
             state = json.loads(path.read_text(encoding="utf-8"))
             wall, monotonic = state.get(WALL_GAPS) or [], state.get(MONOTONIC_GAPS)
@@ -116,9 +146,13 @@ def suspect(root):
                 longest = (max(wall), path.parent.name)
             if not clocked:
                 continue
+            charged, clock = state.get(CHARGED) or [], clock_of(state)
             pairs = [(w, m) for w, m in zip(wall, monotonic or []) if m is not None]
-            recorded = recorded and monotonic is not None and len(pairs) == len(wall)
+            recorded = recorded and monotonic is not None and len(pairs) == len(wall) and clock is not None and len(charged) >= len(wall)
             beyond += sum(max(0.0, w - m) for w, m in pairs)
+            call = None if clock is None else changed_charge(clock, charged, wall, monotonic or [])
+            if call is not None:
+                changed.append((path.parent.name, call))
         unrecorded += clocked and not recorded
         reasons = []
         restarts = int(job.get("slurm_restart_count") or 0)
@@ -126,8 +160,10 @@ def suspect(root):
             reasons.append(f"job {job.get('slurm_job_id')} restarted {restarts} time{'s' if restarts > 1 else ''}")
         if suspended.get(str(job.get("slurm_job_id")), 0) > 0:
             reasons.append(f"job {job['slurm_job_id']} suspended for {suspended[str(job['slurm_job_id'])]:.0f} s by its job record")
-        if beyond > SUSPENSION_FLOOR:
-            reasons.append(f"{beyond:.1f} s of wall time beyond the monotonic clock before its tool calls")
+        if changed:
+            (episode, call), more = changed[0], len(changed) - 1
+            reasons.append(f"{beyond:.1f} s of wall time beyond the monotonic clock before its tool calls, which change the charge of "
+                           f"{episode} at call {call}" + (f" and of {more} more episode{'s' if more > 1 else ''}" if more else ""))
         if reasons:
             named += 1
             print(f"SUSPECT {run.name}: {', '.join(reasons)}; longest wall gap before a tool call {longest[0]:.1f} s ({longest[1]})")

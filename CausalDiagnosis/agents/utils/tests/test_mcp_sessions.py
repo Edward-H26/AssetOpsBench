@@ -1,5 +1,6 @@
 """The session module on real server processes over stdio, without a model. Every server is a stand-in that the test writes
-into its temporary folder, with tools that count, fail, answer late, block, end their process or break the protocol stream."""
+into its temporary folder, with tools that count, fail, answer late, block, end their process or break the protocol stream,
+or report the environment the process was started with."""
 import asyncio
 import json
 import os
@@ -12,6 +13,7 @@ import pytest
 
 from CausalDiagnosis.utils import model_request_retry as retry
 from CausalDiagnosis.agents.utils.mcp_sessions import TEARDOWN, ToolTransportError, open_sessions
+from CausalDiagnosis.datasets.dataset_loader.dataset_packages import TABLE_COPIES
 
 STAND_IN = '''
 import asyncio
@@ -309,6 +311,53 @@ def test_a_crash_during_a_call_is_no_teardown_and_an_exit_after_the_close_is(tmp
     assert late_lines == ["1", TEARDOWN]
 
 
+CLOSING_STAND_IN = '''
+import os
+import signal
+import sys
+import time
+
+from mcp.server.fastmcp import FastMCP
+
+mcp = FastMCP("stand-in-closing", log_level="ERROR")
+
+
+@mcp.tool()
+def close_then_crash(seconds: float) -> dict:
+    """Close the protocol stream, as a process that ends does before the kernel reports its end, and crash seconds later."""
+    os.close(sys.stdout.fileno())
+    time.sleep(seconds)
+    os.kill(os.getpid(), signal.SIGSEGV)
+    return {}
+
+
+mcp.run(transport="stdio")
+'''
+
+
+def test_a_server_whose_output_ended_before_the_close_is_no_teardown_while_the_kernel_reports_it_running(tmp_path):
+    """The order behind the crash of the test above, held open: a process that ends closes its output before the kernel lets
+    the client wait on it. Here the server closes its output and sleeps for half of the client's wait after the close of its
+    input before it crashes, so the call fails on the end of the output and the block begins to close while the kernel still
+    reports the process running. The client read the end of the output before the close, so the code stays unmarked. Half the
+    wait leaves as much time for the check of the kernel before the crash as for the crash before the client's signal."""
+    from mcp.client import stdio
+
+    from CausalDiagnosis.agents.utils import mcp_sessions
+
+    launcher = tmp_path / "closing_server.py"
+    launcher.write_text(CLOSING_STAND_IN, encoding="utf-8")
+
+    async def play():
+        async with open_sessions({"a": launcher}) as sessions:
+            with pytest.raises(ToolTransportError, match="Connection closed"):
+                await sessions.call("a", "close_then_crash", {"seconds": stdio.PROCESS_TERMINATION_TIMEOUT / 2})
+            return mcp_sessions._waitid(sessions.pids["a"], os.WEXITED | os.WNOHANG | os.WNOWAIT) is None
+
+    assert asyncio.run(play())  # the kernel still reported the server running when the block began to close
+    assert (tmp_path / "hidden" / "a.0.returncode").read_text(encoding="utf-8").split() == [str(-signal.SIGSEGV)]
+
+
 def test_the_close_and_the_mark_hold_without_os_waitid_and_a_failed_query_still_closes(tmp_path, monkeypatch):
     """An os without waitid (macOS before Python 3.13) still closes the sessions and marks a server cut while busy, since the
     kernel is asked through the C library there; a query of the kernel that fails, by an OSError or by any other error, still
@@ -494,3 +543,81 @@ def test_a_transport_that_breaks_under_the_caller_raises_a_transport_error_and_n
         asyncio.run(play())
     assert time.perf_counter() - started < 20 and isinstance(caught.value.__cause__, BaseExceptionGroup)
     assert gone(pid_of(tmp_path, "a"))
+
+
+ENVIRONMENT_STAND_IN = '''
+import os
+import sys
+
+from mcp.server.fastmcp import FastMCP
+
+mcp = FastMCP("stand-in-environment", log_level="ERROR")
+
+
+@mcp.tool()
+def environment() -> dict:
+    """The variables of this process with their values, and whether it runs isolated."""
+    return {"variables": dict(os.environ), "isolated": sys.flags.isolated}
+
+
+mcp.run(transport="stdio")
+'''
+# a variable that the test sets in its own process beside the table copies, which a server must not get
+NOT_FOR_A_SERVER = "NOT_FOR_A_SERVER"
+
+
+def environment_of_a_server(folder):
+    """What a stand-in server started by a block of open_sessions reports of its environment."""
+    path = Path(folder) / "environment_server.py"
+    path.write_text(ENVIRONMENT_STAND_IN, encoding="utf-8")
+
+    async def play():
+        async with open_sessions({"env": path}) as sessions:
+            return answer(await sessions.call("env", "environment", {}))
+
+    return asyncio.run(play())
+
+
+def test_a_server_gets_the_table_copies_of_the_session_and_no_other_variable_of_the_caller(tmp_path, monkeypatch):
+    copies = json.dumps({str(tmp_path / "default.json"): str(tmp_path / "copy.json")})
+    monkeypatch.setenv(TABLE_COPIES, copies)
+    monkeypatch.setenv(NOT_FOR_A_SERVER, "set beside the copies")
+    reported = environment_of_a_server(tmp_path)
+    assert reported["variables"].get(TABLE_COPIES) == copies
+    assert NOT_FOR_A_SERVER not in reported["variables"]
+    assert reported["isolated"] == 1
+
+
+def test_the_table_copies_are_the_one_variable_that_the_caller_adds_to_what_a_server_gets(tmp_path, monkeypatch):
+    """The caller sets a second variable beside the copies when it starts the server with them, and neither when it starts it
+    without them, so what the caller adds to the default set of the client is the difference of the two."""
+    monkeypatch.setenv(TABLE_COPIES, json.dumps({}))
+    monkeypatch.setenv(NOT_FOR_A_SERVER, "set beside the copies")
+    with_copies = environment_of_a_server(tmp_path)
+    monkeypatch.delenv(TABLE_COPIES)
+    monkeypatch.delenv(NOT_FOR_A_SERVER)
+    without = environment_of_a_server(tmp_path)
+    assert set(with_copies["variables"]) == set(without["variables"]) | {TABLE_COPIES}
+    assert TABLE_COPIES not in without["variables"]
+    assert with_copies["isolated"] == without["isolated"] == 1
+
+
+def test_the_table_copies_are_read_when_a_block_opens(tmp_path, monkeypatch):
+    first, second = (json.dumps({str(tmp_path / "default.json"): str(tmp_path / name)}) for name in ("first.json", "second.json"))
+    monkeypatch.setenv(TABLE_COPIES, first)
+    seen_first = environment_of_a_server(tmp_path)
+    monkeypatch.setenv(TABLE_COPIES, second)
+    seen_second = environment_of_a_server(tmp_path)
+    monkeypatch.delenv(TABLE_COPIES)
+    seen_after_removal = environment_of_a_server(tmp_path)
+    assert seen_first["variables"].get(TABLE_COPIES) == first
+    assert seen_second["variables"].get(TABLE_COPIES) == second
+    assert TABLE_COPIES not in seen_after_removal["variables"]
+
+
+def test_a_server_runs_isolated_with_the_table_copies_set_and_without_them(tmp_path, monkeypatch):
+    monkeypatch.setenv(TABLE_COPIES, json.dumps({}))
+    with_copies = environment_of_a_server(tmp_path)
+    monkeypatch.delenv(TABLE_COPIES)
+    without = environment_of_a_server(tmp_path)
+    assert with_copies["isolated"] == without["isolated"] == 1

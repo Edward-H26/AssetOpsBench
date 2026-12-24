@@ -35,9 +35,9 @@ Everything of one dataset lives in its folder `<asset_id>/`: the asset file `ass
 | `replays_repairs` | true when the records show the asset after a change of its condition. When false, no configuration of the asset may switch a rule of the deterioration layer on, and from the close of the first work order on the engine plays no recording |
 | `record_keys` and `check` | the keys of `records` that the kind needs beside the data keys, and a function that returns the problems of a raw asset file that only the kind can find |
 | `loader` | `loader(path, profile)` returns the records, a list that carries `facts_sha256` and whose items each hold an integer `index`, and the blocks, a mapping from a combination to the indices of the records that show it |
-| `source` | `source(profile, records, blocks)` returns an object with the protocol `EvidenceSource` of `evidence_source.py`. Its `play` may return `None` for a cycle without a recording, and an optional `fix_history(state)` returns the recorded work orders of an initial state |
+| `source` | `source(profile, records, blocks)`, with the records keyed by their `index`, returns an object with the protocol `EvidenceSource` of `evidence_source.py`. Its `play` may return `None` for a cycle without a recording, and an optional `fix_history(state)` returns the recorded work orders of an initial state |
 | `truth` | `truth(profile)` returns an object with the protocol `TruthModel` of `ground_truth.py`. The truth of recorded levels is the default |
-| `loop` | `loop(profile)` returns the number of recordings that an unchanged state replays and the number that an episode shows from before its first cycle. A kind whose source does not loop leaves it out |
+| `loops` | true when the readings of the source of the kind loop. The source then has `loop()`, which returns the number of recordings that an unchanged state replays and the number that a start shows from before its first cycle. A kind whose source does not loop leaves it false |
 
 The engine counts time in cycles on every asset, one record a cycle. An asset whose kind states a loop states no sentence on its readings, since the kind gives that sentence.
 
@@ -77,15 +77,15 @@ The question applies to FaultArena, where cases hold a step that needs the machi
 
 ### 3 What of the runs may be published
 
-The question applies to FaultArena and to the three datasets of IndustryAssetEQA.
+The question applies to the three datasets of IndustryAssetEQA.
 
 | | |
 |---|---|
 | Rule on the rig | Every dataset is named by its official page and one fetch command, and no dataset file and no file derived from single records enters a repository. Of a run the repository publishes the aggregate tables and no run folder. |
-| Situation | The release of FaultArena grants no redistribution. A run folder holds fault reports, observation texts and reference answers. |
+| Situation | No official page grants a license for the predictive maintenance files, as question 4 says. A run folder holds questions, observation texts and reference answers. |
 | Option a | Aggregate tables only. |
 | Option b | Aggregate tables, and one row per case and agent with scores and counts, keyed by the case identifier, with no text. The decisions of the matcher per call are not published and enter a report as totals. |
-| Option c | Full run folders. The license does not allow the option. |
+| Option c | Full run folders. |
 | Answer in force | Default, option a. Option b needs the finding that a score row keyed by a case identifier holds no content of a dataset record. |
 | Status | Open. The default is in force until the question is settled, before any run of a port is published. |
 

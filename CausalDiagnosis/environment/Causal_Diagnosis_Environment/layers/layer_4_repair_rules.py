@@ -5,15 +5,19 @@ its component only for a hold, and the fix history lists the work orders on the 
 lookup_fix states them. Off, nothing depends on anything, every priority is 1, a visit costs nothing, the emergency hold is
 0 and the history is empty, the off parameters of the rule cards. An emergency order needs the lead times of the advanced
 real-time clock, since it arrives sooner than a standard order only where standard orders wait their lead time, and the
-dependencies need the priorities, since a visit repairs a dependency first only by its smaller priority number."""
-from CausalDiagnosis.datasets.dataset_loader import rule_cards as rules
+dependencies need the priorities, since a visit repairs a dependency first only by its smaller priority number. The switch
+revise_after_repair, a toggle that the layer leaves off when it is named and only a setting of the switch turns on, accepts one
+further diagnosis after one of the agent's work orders has closed, which keeps the level that stood for every component with an
+agent order; it holds only for an evidence kind that replays repairs, and is inert for any other kind."""
+from CausalDiagnosis.datasets.dataset_loader import evidence_kinds as kinds, rule_cards as rules
+from CausalDiagnosis.datasets.dataset_loader.profile_registry import get_profile
 from CausalDiagnosis.utils.public_rules.visits import visit_schedule
 
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.layers import layer_5_deterioration_and_failure as deterioration
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.layers.small_switch import Switch, asset_value
 
 NAME = "repair_rules"
-FIELDS = ("dependencies", "priority", "prices.visit", "emergency", "fix_history")
+FIELDS = ("dependencies", "priority", "prices.visit", "emergency", "fix_history", "revise_after_repair")
 CARDS = ("fix_history", "emergency", "dependencies", "visits")  # the rule cards of the layer, in the order the briefing states them
 HISTORY_PREFIX = "hist/"
 
@@ -33,6 +37,9 @@ SWITCHES = {s.name: s for s in (
            needs=(("lead_time", "an emergency order arrives sooner than a standard order only where standard orders wait their "
                                 "lead time"),)),
     Switch("fix_history", ("fix_history",), off=lambda profile: {"fix_history": _off("fix_history")(profile)}, on=asset_value("fix_history")),
+    # off in every registered preset but the arm of the revision after repair, which sets it on; off is the lock of one write
+    Switch("revise_after_repair", ("revise_after_repair",), off=lambda profile: {"revise_after_repair": False},
+           on=lambda profile: {"revise_after_repair": True}, toggle=True),
 )}
 
 
@@ -45,6 +52,12 @@ def repair_card_on(config):
     """The dependency or the visit card is on, the two repair rules the briefing states for a visit: a component depends
     on another, or a visit has a charge. Visit semantics follow this card and not the clock."""
     return bool(config.dependencies) or config.prices["visit"] > 0
+
+
+def revision_on(config):
+    """Whether the episode accepts one further diagnosis after a close: the switch is on and the evidence kind of the asset
+    replays repairs, since a kind that replays none shows no reading after the first close that a revision could follow."""
+    return config.revise_after_repair and kinds.kind_of(get_profile(config.asset_id, engine=False).evidence_kind).replays_repairs
 
 
 def depends_on(config, component):

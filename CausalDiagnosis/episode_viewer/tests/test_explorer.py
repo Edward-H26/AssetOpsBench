@@ -39,6 +39,7 @@ from llm.base import LLMResult
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.prompts import ORIENTATION_HEADING, PLANNING_HEADING, SUMMARY_HEADING
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tests import test_causal_diagnosis_agent as causal_tests
 from CausalDiagnosis.agents.utils import idle_hook as idle
+from CausalDiagnosis.agents.utils.mcp_sessions import private_log
 from CausalDiagnosis.datasets.dataset_loader import dataset_packages as ports
 from CausalDiagnosis.datasets.dataset_loader.profile_registry import get_profile
 from CausalDiagnosis.datasets.tests.conftest import PORTS as LAYER_PORTS, mount_port, write_port_records, write_recordings
@@ -47,11 +48,14 @@ from CausalDiagnosis.evaluation.metrics import mcp_metrics
 from CausalDiagnosis.experiments.episode_runners import run_episodes
 from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import CAUSAL_SERVER, METERED_SERVERS
 from CausalDiagnosis.experiments.episode_runners.tests.test_port_rows import NO_PROFILE, CausalDiagnosis_PORTS, STILL_TO_READ, causal_reply, chat_endpoint
+from CausalDiagnosis.experiments.run_verification import public_record, publish_check, run_ledger
+from CausalDiagnosis.experiments.run_verification.tests.compressed_streams import damaged_stream
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.asset_view import profile_view
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tools import answer_levels
 from CausalDiagnosis.mcp_servers.utils import transcript
 from CausalDiagnosis.mcp_servers.utils.profile_levels import raw_of
 from CausalDiagnosis.mcp_servers.utils.response_levels import DEFAULT_LEVEL, text_of
+from CausalDiagnosis.utils import machine_paths
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.scripted_wiring_check import ScriptedBackend
 
 DRIVERS = Path(__file__).resolve().parents[1]
@@ -1151,7 +1155,7 @@ def test_plain_sentences_are_true_for_every_episode(played, serve, tmp_path):
             assert page["served"] is not None and page["served"][2] == probe, (name, page["served"])
         else:
             assert page["served"] is None, (name, page["served"])
-        # the last band of the Timeline tab shows money exactly when the run has a budget, whatever its axis
+        # the last band of the figure view's timeline shows money exactly when the run has a budget, whatever its axis
         assert page["lastband"] == (["Steps taken"] if e["rules"].get("budget") is None else ["Spending"]), (name, page["steps_axis"], page["lastband"])
         assert e.get("cost_unit") in ("money", "calls"), (name, e.get("cost_unit"))
         if e["rules"].get("budget") is None:
@@ -1228,7 +1232,7 @@ print(json.dumps({"pages": out, "errors": errors}))
 def test_record_panel_values_wrap_by_words(played, serve, tmp_path):
     """The readable face of a record nests one list of fields in a value cell of another. Every value cell of the record panel
     keeps a width that its words fit in, at every level, on every step of every played fixture: no plain word breaks across
-    lines. A key column as wide as its longest key left the values of the second level a few letters wide."""
+    lines. A key column as wide as its longest key would leave the values of the second level a few letters wide."""
     python = browser_python()
     if python is None:
         pytest.skip("needs playwright with a browser, in this interpreter or the one EXPLORER_BROWSER_PYTHON names")
@@ -1247,7 +1251,7 @@ def test_record_panel_values_wrap_by_words(played, serve, tmp_path):
     assert set(pages) == set(episodes) and all(rows for rows in pages.values()), sorted(pages)
     broken = {(name, step): row["broken"][:5] for name, rows in pages.items() for step, row in rows.items() if row and row["broken"]}
     assert not broken, broken
-    # the case the defect hit: records of a second level drawn in the panel
+    # the case of the rule: records of a second level drawn in the panel
     assert sum(row["nested"] for rows in pages.values() for row in rows.values() if row) > 0
 
 
@@ -1925,10 +1929,11 @@ def folder_files(episode):
 
 
 def never_read(relative):
-    """Whether a file of an episode folder is one that no route reads, with the hidden option or without: the private launch file, a
-    lock file, a launcher, bytecode, and any name that starts with a dot. The rule is written out here, apart from raw_download."""
+    """Whether a file of an episode folder is one that no route reads, with the hidden option or without: the private launch file, the
+    private file of the raw error output of a server start, a lock file, a launcher, bytecode, and any name that starts with a dot.
+    The rule is written out here, apart from raw_download."""
     parts = relative.split("/")
-    return (parts[-1] == "launch_private.json" or parts[-1].endswith((".lock", "_server.py")) or "__pycache__" in parts
+    return (parts[-1] == "launch_private.json" or parts[-1].endswith((".private", ".lock", "_server.py")) or "__pycache__" in parts
             or any(part.startswith(".") for part in parts))
 
 
@@ -1958,15 +1963,17 @@ def value_on_disk(path, shorten_for=None):
 def test_the_download_holds_every_file_of_the_folder_that_a_route_may_send(played, serve):
     """download.json is the episode folder in one JSON file: every file that no route refuses, each as its JSON, its parsed lines or
     its text, in the order of the sorted paths. Without the hidden option it holds the files the page shows and not a byte of the
-    hidden side; with it, every other file of the folder as well, but never a launcher, a lock file or the private launch file. The
-    expectation is read from the folder by a walk of the test's own, and every fixture holds files of each class."""
+    hidden side; with it, every other file of the folder as well, but never a launcher, a lock file, the private launch file or the
+    private file of the raw error output of a server start. The expectation is read from the folder by a walk of the test's own, and
+    every fixture holds files of each class."""
     runs, episodes, _ = played
     addresses = {False: serve(runs, hidden=False), True: serve(runs, hidden=True)}
     carried_public, carried_hidden, omitted = set(), set(), set()
     for name, episode in episodes.items():
         disk = folder_files(episode)
         assert {"launch_private.json", "hidden/log.json"} <= set(disk) and any(n.endswith(".lock") for n in disk) \
-            and any(n.endswith("_server.py") for n in disk), f"{name}: the folder lacks a class of file, so the test would prove nothing"
+            and any(n.endswith("_server.py") for n in disk) and any(n.endswith(".private") for n in disk), \
+            f"{name}: the folder lacks a class of file, so the test would prove nothing"
         for hidden, address in addresses.items():
             status, headers, body = fetch(address, page_path(episode) + "download.json")
             assert status == 200 and headers["Content-Type"] == "application/json", (name, hidden, status)
@@ -2066,11 +2073,13 @@ def test_the_public_download_carries_the_three_files_and_nothing_under_hidden_or
 def test_a_file_downloads_as_it_lies_on_disk(played, serve):
     """download/ep/<path> and download/run/<name> send the bytes of the file in the folder, with a Content-Disposition that names it,
     for the files the download carries and no others: a file of the hidden side, the scores and the ledger of the run only with the
-    hidden option, and a launcher, a lock file, the private launch file, the job file and the reduced copies of the page never."""
+    hidden option, and a launcher, a lock file, the private launch file, the private file of the raw error output of a server start,
+    the job file and the reduced copies of the page never."""
     runs, episodes, _ = played
     addresses = {False: serve(runs, hidden=False), True: serve(runs, hidden=True)}
     for name, episode in episodes.items():
         run_dir, disk = episode.parent, folder_files(episode)
+        assert any(n.endswith(".private") for n in disk), f"{name}: the folder holds no private file, so the test would prove nothing"
         for hidden, address in addresses.items():
             where = page_path(episode) + "download/"
             want = expected_files(episode, hidden)
@@ -2148,14 +2157,15 @@ def embedded_files(page):
 
 
 def planted_runs(runs, episodes, out):
-    """A copy of the runs folder at out in which every episode holds a made-up path under each top folder that data.ABS_PATH counts
-    as a machine path, read from the pattern itself: in report.md, which every download carries, and in a text file of the hidden
-    side, which only the download with the hidden option carries. The downloads then hold machine paths on any machine, whatever
-    folder its runs lie in, and the played runs folder stays as it was. Returns {name: episode folder of the copy}."""
-    top = re.match(r"/\(\?:([\w|]+)\)/", data.ABS_PATH.pattern)
-    assert top, f"data.ABS_PATH names its top folders in no group that the test reads: {data.ABS_PATH.pattern}"
-    paths = [f"/{root}/made_up_machine/planted_under_{root}" for root in top.group(1).split("|")]
-    assert all(data.ABS_PATH.fullmatch(path) for path in paths), paths
+    """A copy of the runs folder at out in which every episode holds machine paths that no list of folders names, each a machine path
+    of machine_paths.py: made-up paths under made-up roots, and paths under the home folder and under the prefix of the interpreter
+    of the machine that runs the test. They stand in report.md, which every download carries, and in a text file of the hidden side,
+    which only the download with the hidden option carries. The downloads then hold machine paths on any machine, whatever folders
+    its home, its interpreter and its runs lie in, and the played runs folder stays as it was. Returns {name: episode folder of the
+    copy}."""
+    paths = ["/made_up_root/made_up_machine/planted_under_a_made_up_root", "/made_up_mount/made_up_share/planted_under_a_mount",
+             f"{Path.home()}/planted_under_the_home_folder", f"{sys.prefix}/planted_under_the_interpreter_prefix"]
+    assert all(machine_paths.MACHINE_PATH.fullmatch(path) for path in paths), paths
     text = "".join(f"\n{path}" for path in paths) + "\n"
     shutil.copytree(runs, out, symlinks=True)
     planted = {}
@@ -2174,7 +2184,8 @@ def test_the_exported_page_holds_the_download_with_the_machine_paths_shortened(p
     """The page that export writes holds download.json inline, as one string: the files that the server sends for the same episode and
     the same hidden option, with every machine path and the machine name shortened in every file, the hidden side included, as the
     Files tab shortens its copy of a file, while the server keeps them. No text that the page embeds holds a machine path. The
-    episodes are copies that hold made-up machine paths (planted_runs), so the test checks this on any machine."""
+    episodes are copies that hold machine paths under made-up roots, the home folder and the interpreter prefix (planted_runs), so
+    the test checks this on any machine."""
     played_runs, played_episodes, _ = played
     runs = tmp_path / "planted_runs"
     episodes = planted_runs(played_runs, played_episodes, runs)
@@ -2187,13 +2198,13 @@ def test_the_exported_page_holds_the_download_with_the_machine_paths_shortened(p
             inline = embedded["download.json"]
             assert isinstance(inline, str), name
             served = fetch(addresses[hidden], page_path(episode) + "download.json")[2].decode()
-            kept = kept or bool(data.ABS_PATH.search(served))
+            kept = kept or bool(machine_paths.MACHINE_PATH.search(served))
             files, sent = json.loads(inline), json.loads(served)
             assert (files["run"], files["episode"]) == (sent["run"], sent["episode"]) and list(files["files"]) == list(sent["files"]), (name, hidden)
             for rel, path in expected_files(episode, hidden).items():
                 assert files["files"][rel] == value_on_disk(path, episode.parent), (name, hidden, rel)
             assert any(rel.startswith("hidden/") for rel in files["files"]) == hidden, (name, hidden)
-            carrying = {url: data.ABS_PATH.search(text).group(0) for url, text in embedded.items() if data.ABS_PATH.search(text)}
+            carrying = {url: machine_paths.MACHINE_PATH.search(text).group(0) for url, text in embedded.items() if machine_paths.MACHINE_PATH.search(text)}
             assert not carrying, (name, hidden, carrying)
             hosts = [v for v in leaves_of_key(files["files"], "host") if isinstance(v, str)]
             assert all(v == ellipsis + " (machine name left out)" for v in hosts), (name, hosts)
@@ -2214,8 +2225,8 @@ def leaves_of_key(value, key):
 
 def test_the_value_of_a_file_in_the_download(tmp_path):
     """The value of a file is its JSON, its parsed lines or its text, a .gz file as the file it holds. A file that does not read as
-    its name says stands as its text, so no file fails the download, and a file that is no UTF-8 text stands as base64, so no
-    file is left out. Every file here is made up."""
+    its name says stands as its text, a .gz file that does not open (no gzip file, a cut or a damaged one) as its bytes, so no file
+    fails the download, and a file that is no UTF-8 text stands as base64, so no file is left out. Every file here is made up."""
     def made(name, content):
         (tmp_path / name).write_bytes(content if isinstance(content, bytes) else content.encode())
         return raw_download.value_of(tmp_path / name)
@@ -2231,6 +2242,11 @@ def test_the_value_of_a_file_in_the_download(tmp_path):
     assert made("e.json.gz", gzip.compress(b'{"n": 1}')) == {"n": 1}
     broken = b"\x1f\x8bnot a gzip file"
     assert made("f.jsonl.gz", broken) == {"base64": base64.b64encode(broken).decode()}
+    whole = gzip.compress("".join(f'{{"n": {k}}}\n' for k in range(200)).encode(), mtime=0)
+    damaged = damaged_stream(whole)
+    assert damaged is not None, "no flipped byte gives a damaged stream, so the case proves nothing"
+    for name, cut_or_damaged in (("cut.jsonl.gz", whole[: len(whole) // 2]), ("damaged.jsonl.gz", damaged)):
+        assert made(name, cut_or_damaged) == {"base64": base64.b64encode(cut_or_damaged).decode()}, name
     binary = bytes(range(256))
     assert made("g.bin", binary) == {"base64": base64.b64encode(binary).decode()}
     assert made("h.json", b'{"a": "\xff"}') == {"base64": base64.b64encode(b'{"a": "\xff"}').decode()}
@@ -2263,13 +2279,127 @@ def test_a_shortened_download_shortens_every_file(tmp_path):
     assert short["answer.txt"] == f"at {ellipsis}/answer.txt\n" and short["hidden/s.0.stderr"] == f"at {ellipsis}/err.log\n"
 
 
+def test_a_machine_path_under_any_folder_keeps_its_last_segment(tmp_path):
+    """A machine path keeps its last segment after the mark, whatever folder it lies under, and no list of folders decides it: a home
+    folder with a made-up account, an interpreter under an environment folder and a file of its site-packages, a scratch folder of a
+    node and a mount, each under a root that no list names, a path inside backticks, a path after file://, a path with a segment
+    outside ASCII, a path from a tilde and a folder written with its ending slash, which goes with it. The shortened text holds none
+    of their roots and accounts. A URL with a host and a port, a unit, a fraction and a relative path beside them stay as they are,
+    and a text with no machine path stays byte for byte. Every path here is made up but the run folder."""
+    ellipsis = chr(0x2026)
+    run = tmp_path / "run_x"
+    home = "/made_up_home/made_up_account"
+    interpreter = "/made_up_envs/made_up_env/bin/python3.12"
+    site_file = "/made_up_envs/made_up_env/lib/python3.12/site-packages/made_up_package/module.py"
+    scratch, mount = "/made_up_node_scratch/made_up_job/work.log", "/made_up_mount/made_up_share/table.csv"
+    outside_ascii = "/made_up_root/caf\u00e9_made_up/r\u00e9sum\u00e9.txt"
+    folder = "/made_up_cache_root/made_up_account/cache/"
+    beside = "3.5 m/s for 1/2 of runs/seed000001/x.json on http://made-up-host:8080/v1/chat"
+    text = (f"started {interpreter} -I {site_file}\n"
+            f"wrote `{home}/notes.md` and file://{mount}\n"
+            f'{{"log": "{scratch}", "out": "{outside_ascii}", "config": "~/made_up_folder/settings.toml", "cache": "{folder}"}}\n'
+            f"read {run}/seed000001/x.json at {beside}\n")
+    short = data.shorten_paths(text, run)
+    assert short == (f"started {ellipsis}/python3.12 -I {ellipsis}/module.py\n"
+                     f"wrote `{ellipsis}/notes.md` and file://{ellipsis}/table.csv\n"
+                     f'{{"log": "{ellipsis}/work.log", "out": "{ellipsis}/r\u00e9sum\u00e9.txt", "config": "{ellipsis}/settings.toml", '
+                     f'"cache": "{ellipsis}/cache"}}\n'
+                     f"read seed000001/x.json at {beside}\n"), short
+    words = ("made_up_home", "made_up_account", "made_up_envs", "made_up_env", "made_up_package", "made_up_node_scratch", "made_up_job",
+             "made_up_mount", "made_up_share", "made_up_root", "caf\u00e9_made_up", "made_up_folder", "made_up_cache_root")
+    assert not [word for word in words if word in short], short
+    plain = f"no machine path: {beside}, one / alone, a/b and /single"
+    assert data.shorten_paths(plain, run) == plain
+
+
+# The pattern that data.py held for machine paths before machine_paths.py, kept as the old rule: every path that it shortened stays
+# shortened, but in its two mistakes, a path after a drive letter and a relative path with an inner folder of its list.
+OLD_RULE = re.compile(r"/(?:private|Users|tmp|var|home|scratch|opt)/[^\s\"',;)\]]*")
+
+
+def test_the_shortening_covers_every_path_that_the_old_rule_shortened(tmp_path):
+    """data.shorten_paths on generated texts, every pair of the pieces below joined by each separator, each text as it stands and as
+    a JSON string, as the files of a run hold it: shortening twice gives what shortening once gives; every match of OLD_RULE is gone
+    but in its two mistakes, which stay whole; every machine path, under a folder of the old list or of none, from its root or from an
+    inner folder, a folder with its ending slash among them, keeps nothing but its last segment; and no machine path of machine_paths.py
+    is left. Every path here is made up but the run folder."""
+    from CausalDiagnosis.utils import machine_paths
+
+    run = tmp_path / "run_x"
+    listed = re.match(r"/\(\?:([\w|]+)\)/", OLD_RULE.pattern).group(1).split("|")
+    # each piece with the words that no shortened text holding it may hold
+    pieces = [(f"/{name}/account_under_{name}/file.txt", (f"account_under_{name}",)) for name in listed]
+    pieces += [(f"/mount_above_{name}/{name}/account_inner_{name}/file.txt", (f"mount_above_{name}", f"account_inner_{name}")) for name in listed]
+    pieces += [(f"/{name}/account_folder_{name}/folder/", (f"account_folder_{name}",)) for name in listed]
+    pieces += [("/made_up_root/made_up_account/file.txt", ("made_up_root", "made_up_account")), ("~/made_up_folder/file.txt", ("made_up_folder",)),
+               ("/made_up_r\u00e9pertoire/made_up_\u00fcber/file.txt", ("made_up_r\u00e9pertoire", "made_up_\u00fcber"))]
+    pieces += [(f"{left}/made_up_{kind}/account_{kind}/file.txt{right}", (f"made_up_{kind}", f"account_{kind}"))
+               for kind, left, right in (("backtick", "`", "`"), ("parenthesis", "(", ")"), ("bracket", "[", "]"), ("angle", "<", ">"),
+                                         ("equals", "x=", ""), ("scheme", "file://", ""))]
+    pieces += [(f"{run}/seed000001/x.json", (str(run),)), ('"host": "made-up-machine"', ())]
+    pieces += [(text, ()) for text in ("http://made-up-host:8080/v1/chat", "3.5 m/s", "1/2", "runs/seed000001/x.json", "plain words")]
+    mistakes = [form for name in listed for form in (f"C:/{name}/account_drive_{name}/file.txt", f"runs/{name}/account_relative_{name}/file.txt")]
+    assert all(OLD_RULE.search(form) and data.shorten_paths(form, run) == form for form in mistakes), mistakes
+    pieces += [(form, ()) for form in mistakes]
+    whole = tuple(form[form.index("/"):] for form in mistakes)  # where the old rule starts its match in each mistake
+    for (a, words_a), separator, (b, words_b) in itertools.product(pieces, (" ", "\n", "\t", '"', "'", ", "), pieces):
+        joined = a + separator + b
+        for text, words in ((joined, words_a + words_b), (json.dumps(joined), [json.dumps(word)[1:-1] for word in words_a + words_b])):
+            once = data.shorten_paths(text, run)
+            assert data.shorten_paths(once, run) == once, text
+            for m in OLD_RULE.finditer(text):
+                cut = m.group(0).rstrip("/").rsplit("/", 1)[0]  # what the old rule left out of its match
+                assert m.group(0).startswith(whole) or not cut or cut not in once, (text, m.group(0), once)
+            assert not [word for word in words if word in once], (text, once)
+            assert not machine_paths.MACHINE_PATH.search(once), (text, once)
+
+
+def test_an_exported_page_shortens_a_planted_interpreter_and_traceback_under_any_folder(played, serve, tmp_path):
+    """The page that export writes of a copy of a played episode whose ready lines name a made-up interpreter, and one of whose error
+    logs of the hidden side ends in a made-up traceback line, both under a root that no list names: no text that the page embeds
+    holds a folder of either path, with the hidden option or without, the download that the page holds gives each path as its last
+    segment, and the download that the server sends keeps both paths whole."""
+    ellipsis = chr(0x2026)
+    _, episodes, _ = played
+    source = episodes["bench_priced"]
+    runs = tmp_path / "runs"
+    shutil.copytree(source.parent, runs / source.parent.name, symlinks=True)
+    episode = runs / source.parent.name / source.name
+    interpreter = "/made_up_cluster_root/made_up_account/envs/made_up_env/bin/python3"
+    module = "/made_up_cluster_root/made_up_account/envs/made_up_env/lib/python3.12/site-packages/made_up_package/module.py"
+    lines = (episode / transcript.NAME).read_text().splitlines(keepends=True)
+    ready = [k for k, line in enumerate(lines) if line.strip() and json.loads(line).get("kind") == "ready"]
+    assert ready, episode
+    for k in ready:
+        lines[k] = json.dumps(json.loads(lines[k]) | {"executable": interpreter}, separators=(",", ":")) + "\n"
+    (episode / transcript.NAME).write_text("".join(lines))
+    logs = sorted((episode / "hidden").glob("*.stderr"))
+    assert logs, episode
+    traceback = f'  File "{module}", line 7, in made_up_function\n'
+    with open(logs[0], "a", encoding="utf-8") as f:
+        f.write(traceback)
+    words = ("made_up_cluster_root", "made_up_account", "made_up_env", "made_up_package")
+    for hidden in (False, True):
+        embedded = embedded_files(cli.export(episode, tmp_path / f"export_{hidden}.html", hidden=hidden))
+        holding = sorted({(url, word) for url, text in embedded.items() for word in words if word in text})
+        assert not holding, (hidden, holding)
+        files = json.loads(embedded["download.json"])["files"]
+        assert [line["executable"] for line in files[transcript.NAME] if line.get("kind") == "ready"] == [ellipsis + "/python3"] * len(ready), hidden
+        assert (f"hidden/{logs[0].name}" in files) == hidden, (hidden, sorted(files))
+        assert not hidden or files[f"hidden/{logs[0].name}"].endswith(traceback.replace(module, ellipsis + "/module.py")), hidden
+    served = fetch(serve(runs, hidden=True), page_path(episode) + "download.json")[2].decode()
+    assert interpreter in served and module in served
+
+
 def test_the_files_of_a_download_by_class(tmp_path):
     """The enumerator on a made-up folder: the files the page shows go to every download, every other file only with the hidden
-    option, and a link, a dot name, a launcher, a lock file, the private launch file and bytecode never, at any depth."""
+    option, and a link, a dot name, a launcher, a lock file, the private launch file, the private file of the raw error output of a server start
+    and bytecode never, at any depth."""
     run = tmp_path / "run_a"
     folder = run / "seed000001"
     for rel in ("trajectory.json", "answer.txt", "run_a-seed000001.json", "trace.jsonl", "aob_documents.json", "raw_answers.jsonl.gz", "notes/extra.json",
                 "hidden/log.json", "hidden/s.0.stderr", "hidden/.cache", ".DS_Store", "launch_private.json", "x_server.py", "hidden/y_server.py",
+                private_log(Path("hidden/s.0.stderr")).as_posix(),
                 "episode.json.lock", "notes/deep/trace.jsonl.lock", "__pycache__/m.pyc", "notes/__pycache__/m.pyc", "other-seed000001.json",
                 "attempt1/trace.jsonl", "attempt1/hidden/log.json", "attempt1/launch_private.json", "attempt1/task_server.py"):
         (folder / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -2287,6 +2417,23 @@ def test_the_files_of_a_download_by_class(tmp_path):
     assert list(raw_download.run_files(run, True)) == ["ledger.json", "run.json", "scores.csv", "summary.md"]
     assert raw_download.file_of(run, folder, "ep", "notes/extra.json", True) and raw_download.file_of(run, folder, "ep", "notes/extra.json", False) is None
     assert raw_download.file_of(run, folder, "run", "job.json", True) is None and raw_download.file_of(run, folder, "elsewhere", "answer.txt", True) is None
+
+
+def test_the_published_set_of_every_played_run_holds_no_machine_path(played, played_no_call):
+    """Check 1 of the publish check on the published set of every run that the fixtures played finds no absolute path: each ready
+    line names its interpreter in its public form, and the error log of each server start holds its text with every machine path
+    shortened (machine_paths.shorten), while the raw text lies only in the private file beside it, which no ledger records."""
+    _, episodes, _ = played
+    folders = sorted({*(episode.parent for episode in episodes.values()), played_no_call.parent})
+    found = [problem for folder in folders for path in public_record.published_files(folder)
+             for problem in publish_check.text_problems(folder / path, ()) if ": absolute path " in problem]
+    assert not found, found[:5]
+    logs = sorted(log for folder in folders for log in folder.rglob("*.stderr"))
+    assert logs, folders
+    for log in logs:
+        raw = private_log(log)
+        assert run_ledger.ignored(raw.relative_to(log.parent)), raw
+        assert log.read_text(encoding="utf-8") == machine_paths.shorten(raw.read_text(encoding="utf-8", errors="replace")), log
 
 
 DOWNLOAD_SCRIPT = r'''
@@ -2378,8 +2525,9 @@ def test_the_page_saves_the_raw_json_and_each_file(played, serve, tmp_path):
     python = browser_python()
     if python is None:
         pytest.skip("needs playwright with a browser, in this interpreter or the one EXPLORER_BROWSER_PYTHON names")
-    runs, episodes, _ = played
-    episode = episodes["bench_priced"]
+    played_runs, played_episodes, _ = played
+    runs = tmp_path / "planted_runs"
+    episode = planted_runs(played_runs, played_episodes, runs)["bench_priced"]
     run_dir, route = episode.parent, page_path(episode)
     public, people = serve(runs, hidden=False), serve(runs, hidden=True)
     page_of = lambda address: "http://%s:%d" % address + route  # noqa: E731
@@ -2404,7 +2552,8 @@ def test_the_page_saves_the_raw_json_and_each_file(played, serve, tmp_path):
     rows = result["pages"]
     sent = {"served": fetch(public, route + "download.json")[2], "served_hidden": fetch(people, route + "download.json")[2]}
     sent["export"], sent["export_hidden"] = (embedded_files(tmp_path / f"{n}.html")["download.json"].encode() for n in ("export", "export_hidden"))
-    # the exported page shortens the machine paths of the files the page shows, which the fixture's transcript holds, and the served file keeps them
+    # the exported page shortens the machine paths that the copy holds in report.md (planted_runs), and the served file keeps them
+    assert machine_paths.MACHINE_PATH.search(sent["served"].decode()), "the served download holds no machine path, so the comparison proves nothing"
     assert sent["export"] != sent["served"] and sent["export_hidden"] != sent["served_hidden"] and sent["served"] != sent["served_hidden"]
     assert all(list(json.loads(sent[a])["files"]) == list(json.loads(sent[b])["files"]) for a, b in (("export", "served"), ("export_hidden", "served_hidden")))
     page_files = json.loads(fetch(public, route + "data/data.json")[2])["episode"]["files"]

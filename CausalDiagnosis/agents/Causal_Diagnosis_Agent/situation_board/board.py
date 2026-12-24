@@ -44,6 +44,12 @@ ALL_CONFIRMED = "Every work order has closed and every repair is verified, the l
 TIED_RANKING = "The first {n} candidates hold equal mass, so none is ahead of the others and their order carries no information."
 TIED_PLANS = "The candidates of the ranking tie, so these plans are in no order of evidence."
 STANDING_ORDER_MARK = "; your work order {id} on it is {status}"  # a repair step whose component holds a standing order of the agent's
+# the key of a row of the profile's tool table that accepts one further commitment after the close of a write of its value, which the
+# engine's profile states on the row of the diagnosis while its switch revise_after_repair holds, and the line of the status while that
+# revision is open
+REVISION_KEY = "revisable_after"
+REVISION_OPEN = ("Revision: one more diagnosis is accepted now, once, and it can change only the levels of {components}, the components "
+                 "without a work order of yours; a component with a work order keeps the level it was first diagnosed at.")
 
 
 def call_text(kind, request):
@@ -52,6 +58,12 @@ def call_text(kind, request):
     from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.plan_schema import TOOL_OF_HANDLER  # plan imports this module
     tool = TOOL_OF_HANDLER.get(kind, kind)
     return f"{tool} {request}" if request else tool
+
+
+def revision_offered(profile):
+    """Whether the profile of the episode accepts one revision of the diagnosis after a close: a row of its tool table states the key
+    revisable_after, which no profile states while the switch is off."""
+    return any(row.get(REVISION_KEY) for row in (profile or {}).get("tools", ()))
 
 
 def commitment_text(kind, value):
@@ -193,6 +205,18 @@ class Board:
     @property
     def committed(self):
         return self.diagnosis is not None or self.declaration is not None
+
+    def revisable(self):
+        """Whether a diagnosis now is the one revision that the profile accepts (revision_offered): a diagnosis stands that is no
+        revision itself, since the answer of a revision names the components it kept, no declaration was made, and a work order of
+        the agent has closed."""
+        return (revision_offered(self.profile) and self.diagnosis is not None and "kept" not in self.diagnosis
+                and self.declaration is None and bool(self.closed_orders))
+
+    def revisable_components(self):
+        """The components whose level the revision can still change, those without a work order of the agent, in profile order."""
+        ordered = {o["component"] for o in self.orders.values()}
+        return [c for c in self.profile["components"] if c not in ordered]
 
     # ----- the rules of the asset -----
     def read_price(self, group, cycles=1):
@@ -612,7 +636,7 @@ class Board:
                 self.orders[order["id"]].update(status="closed", closed_t=order.get("closed_t"))
 
     def add_notifications(self, items):
-        """The public events a tool response carries since the previous call: work orders executed and
+        """The public events a tool response carries since the previous step: work orders executed and
         closed, failures and alarms of the paid groups. They are evidence rows of their own kind,
         with no reading, and the closes and alarms among them update the orders and the timeline as a change summary does."""
         for item in items or []:
@@ -1127,8 +1151,8 @@ class Board:
         return "# Situation board\n" + "\n".join(lines)
 
     def _render_status(self):
-        """The last part of the board, which changes every turn: the time, the budget and the steps left, the commitment, the counts
-        of the evidence, what the board holds (_held_lines), a stall of the planning turns, the reads the row still requires and the
+        """The last part of the board, which changes every turn: the time, the budget and the steps left, the commitment, while the
+        revision after a close is open the components it can still change, the counts of the evidence, what the board holds (_held_lines), a stall of the planning turns, the reads the row still requires and the
         controller's notes."""
         commitment = "none"
         if self.diagnosis is not None:
@@ -1137,6 +1161,8 @@ class Board:
             test = self.declaration["separating_test"]
             commitment = commitment_text("declare", (test["sensor_group"], test["cycles"]))
         lines = [f"{self.limits_line()} Commitment: {commitment}."]
+        if self.revisable() and self.revisable_components():
+            lines.append(REVISION_OPEN.format(components=", ".join(self.revisable_components())))
         if self.evidence or self.summaries:
             lines.append(f"Evidence so far: {len(self.evidence) + len(self.absorbed_ids)} values from {self.observations} observation(s).")
         lines += self._order_lines()
