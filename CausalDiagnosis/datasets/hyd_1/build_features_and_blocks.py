@@ -99,7 +99,7 @@ def records(labels, by_sensor, ddof):
 
 def write_blocks(blocks, path):
     data = {"components": list(COMPONENTS), "blocks": [{"combo": list(c), "cycles": idx} for c, idx in sorted(blocks.items())]}
-    Path(path).write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
+    Path(path).write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8", newline="\n")
 
 
 def write_outputs(recs, out_dir):
@@ -107,7 +107,7 @@ def write_outputs(recs, out_dir):
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     cycles_path = out_dir / CYCLES_FILE
-    with open(cycles_path, "w", encoding="utf-8") as f:
+    with open(cycles_path, "w", encoding="utf-8", newline="\n") as f:
         f.writelines(json.dumps(r) + "\n" for r in recs)
     blocks = hyd_1.build_blocks(hyd_1.load_cycles(cycles_path))
     write_blocks(blocks, out_dir / BLOCKS_FILE)
