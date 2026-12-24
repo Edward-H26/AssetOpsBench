@@ -1,0 +1,39 @@
+{
+  "name": "development_s7_joint",
+  "description": "Separate declaration control. Require both reference labels to be inseparable before use.",
+  "layers": [],
+  "guidance_level": 2,
+  "verifier_scope": "writes",
+  "diagnostics_server": true,
+  "anchors": null,
+  "start": {
+    "combination": [
+      100,
+      73,
+      0,
+      115
+    ],
+    "entry_offset": 0
+  },
+  "question": null,
+  "allowed": [
+    [
+      100,
+      73,
+      0,
+      115
+    ]
+  ],
+  "switches": {
+    "clock_mode": "declared",
+    "time_tools": "off",
+    "read_per_cycle": "off",
+    "lead_time": "off",
+    "repair_downtime": "off",
+    "downtime_rate": "off",
+    "deterioration": "none",
+    "failure": "off",
+    "emergency": "off",
+    "collateral": "off"
+  }
+}

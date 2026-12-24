@@ -143,7 +143,10 @@ def _repair_rule_sentences(config, noun):
 def _level2(profile, config, row):
     table = {t["name"]: t for t in profile["tools"]}
     rates = "; ".join(f"{c}: " + ", ".join(f"level {lv} {r}" for lv, r in profile["downtime_rate"][c].items()) for c in profile["components"])
-    text = f"""{level_line(profile)}
+    catalog = level_line(profile)
+    if not config.has_clock():
+        catalog = "Reference only. Each component lists its allowed values. No current state is shown here.\n" + catalog
+    text = f"""{catalog}
 
 {_telemetry_paragraph(profile, config)}
 

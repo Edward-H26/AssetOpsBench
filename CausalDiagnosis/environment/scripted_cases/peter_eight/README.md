@@ -9,7 +9,9 @@ python -m pytest -q CausalDiagnosis/environment/scripted_cases/peter_eight
 python -m CausalDiagnosis.environment.scripted_cases.peter_eight.check_s7
 ```
 
-The second command also needs fitted diagnostic models and the label tables. It reports a candidate separately without writing an alternative into the original preset.
+The second command needs fitted diagnostic models and label tables. For the separate declaration demonstration, run it with `--require candidate` before using `configs/development_s7_joint.json`. It exits unsuccessfully when either label marks the candidate separable. Use `--require archived` to check the original. Keep the original preset in every historical comparison.
+
+Static level-2 AOB briefs label the level catalog as reference data for all agents. The controller still rejects a conflicting cached expectation. A backfill is checked against the rows retrieved by that call, while the static board displays the newest timestamp and uses that timestamp for a cached repeat. Tests check the available actions after a full history read and a pump order, including the remaining cooler order in S2. No step is chosen for the model.
 
 | ID | Seed | Clock | Control |
 |---|---:|---|---|

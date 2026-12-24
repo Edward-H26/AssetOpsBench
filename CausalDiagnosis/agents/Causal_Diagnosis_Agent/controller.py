@@ -628,7 +628,8 @@ class CausalLoopRunner:
         change, and the step keeps its clause."""
         if self.server and not self.board.ranking_is_current():
             await self._rank()
-        judged = self._judge_reading(step, record, {}, self.board.ranked_top() if self.server else None)
+        cached = {} if self.board.clock_runs else {"new_observations": 0}
+        judged = self._judge_reading(step, record, cached, self.board.ranked_top() if self.server else None)
         if judged.status == "done":
             return self._stand(step, stands, judged.observed)
         return self._fail(step, core_texts.STANDS_EXPECTATION.format(stands=stands.reason, detail=judged.note),
@@ -686,16 +687,22 @@ class CausalLoopRunner:
             if ceiling is not None and effective is not None and effective > ceiling * (1 + self.options.expectation_tolerance):
                 return self._fail(step, f"after the reading the belief holds {fmt(effective)} effective hypotheses, more than the {fmt(ceiling)} "
                                         "before it, so the reading eliminated nothing", observed)
-        inside = self._expected_outside_but_inside(step.expect.get("outside"), group)
+        cached = observed.get("new_observations") == 0
+        inside = self._expected_outside_but_inside(step.expect.get("outside"), group, cached=cached)
         if self.options.expectations and inside:
+            if cached:
+                return self._fail(step, f"No new reading was taken. The latest stored values within the normal range "
+                                        f"contradict the expected outliers: {', '.join(inside)}", observed)
             return self._fail(step, f"after the reading {', '.join(inside)} lies inside its normal range, against the expectation that it lies outside",
                               observed)
         return self._done(step, observed)
 
-    def _expected_outside_but_inside(self, names, group):
+    def _expected_outside_but_inside(self, names, group, *, cached=False):
         """The channels a read step expected outside their normal ranges that its latest cycle served inside them; a name matches a field by
         itself or as its tag, PS1 for PS1_Pressure_bar_100Hz_mean, and a channel the group did not serve is not judged."""
         latest = self.board.latest_cycles.get(group) or {}
+        if cached:
+            latest = self.board.newest_static.get(group, latest)
         outside = {name for name, _side in latest.get("outside") or []}
         missing = []
         for name in names or []:

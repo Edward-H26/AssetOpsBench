@@ -137,6 +137,7 @@ class Board:
     clock_runs: bool = True  # a cycle runs after a close on this row, so a reading can verify a repair (tools/, can_observe_after)
     model_candidates: list = field(default_factory=list)  # the candidates of the model's latest plan without the server
     plan_basis: int = 0  # the observations the model had seen at its latest plan, which compaction counts as absorbed without a ranking
+    newest_static: dict = field(default_factory=dict)  # latest timestamp even when a later request backfills older rows
     latest_cycles: dict = field(default_factory=dict)  # per sensor group, its latest cycle read with the channel means outside and within their normal range
     read_advice: str = "gain"  # the arm of Ag7 whose read the advice names (plan.advice)
     backtracking: bool = True  # Ag8: a refuted repair set is recorded, marked and the cheapest other plan advised
@@ -518,6 +519,10 @@ class Board:
             self.observations = max(self.observations, served["n"])
             self.latest_cycles[result.get("sensor_group")] = {"n": served["n"], "t": served["t"], "outside": outside, "banded": len(banded),
                                                               "inside": [name for name in banded if name not in {o for o, _side in outside}]}
+            if not self.clock_runs:
+                group = result.get("sensor_group")
+                if group not in self.newest_static or served["t"] >= self.newest_static[group]["t"]:
+                    self.newest_static[group] = self.latest_cycles[group]
             cycles.append([served["n"], served["t"], dict(served["values"])])
         return cycles
 
@@ -1350,7 +1355,8 @@ class Board:
             return "## Channels outside their normal range\nNo reading yet."
         lines = [f"- {group}, observation {c['n']} at cycle {c['t']}: {len(c['outside'])} of {c['banded']} channel {self.statistic}s outside"
                  + (", " + ", ".join(f"{name} {side}" for name, side in c["outside"]) if c["outside"] else "")
-                 for group, c in self.latest_cycles.items()]
+                 for group, latest in self.latest_cycles.items()
+                 for c in [self.newest_static.get(group, latest)]]
         return "## Channels outside their normal range (the latest cycle of every sensor group read)\n" + "\n".join(lines)
 
     def _render_candidates(self):

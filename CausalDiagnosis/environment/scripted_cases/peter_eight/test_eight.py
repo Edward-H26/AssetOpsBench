@@ -30,7 +30,7 @@ def act(env, kind, think=0, **args):
     return reply
 
 
-def start(world, number, server=True):
+def start(world, number, server=True, *, full=False):
     _, cfg = load_config(str(CONFIGS / f"local_eight_scn{number}.json"))
     cfg.diagnostics_server = server
     seed = int(number in (5, 6))
@@ -40,7 +40,9 @@ def start(world, number, server=True):
     env.reset(seed)
     assert tuple(env.initial) == START[number]
     assert config.has_clock() == (3 <= number <= 6)
-    history = act(env, "read_recorded", tool="history", sensor_group="tier1", fields=[FIELD],
+    group = "tier3" if full else "tier1"
+    fields = sorted(env._group_fields(group)) if full else [FIELD]
+    history = act(env, "read_recorded", tool="history", sensor_group=group, fields=fields,
                   start=-5, end=0, offset=0, limit=5)
     assert history["result"]["cycles"] == [-5, -4, -3, -2, -1]
     assert history["result"]["observations"] == [1, 2, 3, 4, 5]
@@ -246,3 +248,82 @@ def test_static_board_tracks_visit_without_a_clock(world, server, number, parts,
     assert all(o["status"] == "closed" and o["closed_t"] == 0 for o in board.orders.values())
     assert "wo/wo-1 on the pump closed" in board._render_timeline()
     assert not board.closed_orders  # no invented notifications or ranking refresh
+
+
+@pytest.mark.parametrize("number", [1, 2, 7, 8])
+def test_static_catalog_and_idle_choices(world, number):
+    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.controller import CausalLoopRunner
+    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.offered_steps import offered_steps
+    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.situation_board.board import Board
+    from CausalDiagnosis.experiments.episode_runners.run_episodes.agent_runs import causal_surface
+    from CausalDiagnosis.frameworks.AssetOpsBench.agents.causal_diagnosis_agent_surface import AOB_SERVERS
+    from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import aob_briefing, aob_tool_contract
+
+    env = start(world, number, False, full=True)
+    profile = env.public_profile()
+    brief = aob_briefing._level2(profile, env.config, aob_tool_contract.row_of(env.config))
+    assert "No current state is shown here.\nCondition levels:" in brief
+    surface = causal_surface(env.config.asset_id, {"kind": "memory"})
+    runner = CausalLoopRunner(None, dict.fromkeys(AOB_SERVERS), surface=surface)
+    board = runner.board = Board(clock_runs=False, server=False)
+    board.set_profile(profile)
+    board.status.update(recorded_from=-5, recorded_until=-1, steps_left=50)
+    board.add_reading(dict(sensor_group="tier3", served=events(env, "read")[0]["served"]))
+    board.set_candidates([dict(levels=dict(zip(env.config.components, env.initial)), failure_mode_ids=[])])
+
+    def available():
+        return [x.step.tool for x in offered_steps(board, runner.table, runner.forms, None, True, runner._unverified_reason)]
+
+    assert "submit_diagnosis" in available()
+    assert "read_sensors" not in available()
+    board.diagnosis = {"diagnosis": dict(zip(env.config.components, env.initial)), "evidence_ids": CITE}
+    if number == 8:
+        assert "create_work_order" not in available()
+    else:
+        assert "create_work_order" in available()
+        diagnose(env)
+        board.add_order(order(env, "pump")["result"], "")
+        assert ("create_work_order" in available()) == (number == 2)
+    assert "finish" in available()
+
+
+def test_newest_static_sample_survives_backfill_and_cached_miss():
+    import asyncio
+    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.controller import CausalLoopRunner
+    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import Step
+    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.standing import NOTHING_NEW, Standing
+    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.situation_board.board import Board
+    from CausalDiagnosis.experiments.episode_runners.run_episodes.agent_runs import causal_surface
+    from CausalDiagnosis.frameworks.AssetOpsBench.agents.causal_diagnosis_agent_surface import AOB_SERVERS
+
+    runner = CausalLoopRunner(None, dict.fromkeys(AOB_SERVERS), surface=causal_surface("hyd_1", {"kind": "memory"}))
+    board = runner.board = Board(clock_runs=False, server=False)
+    board.set_profile({"sensor_groups": {"tier1": ["CE"]}, "normal_ranges": {FIELD: {"low": 10, "high": 20}}})
+    for n, t, value in [(1, -1, 15), (2, -5, 30)]:
+        board.add_reading({"sensor_group": "tier1", "served": [{"n": n, "t": t, "values": {FIELD: value}}]})
+    assert "cycle -1: 0 of 1" in board._render_outside()
+    step = Step("read_sensors", {"sensor_group": "tier1", "cycles": 1}, expect={"outside": ["CE"]})
+    assert runner._judge_reading(step, None, {}, None).status == "done"
+    blocked = asyncio.run(runner._stand_read(step, None, Standing(NOTHING_NEW, "already read")))
+    assert blocked.status == "surprise" and blocked.observed["new_observations"] == 0
+    assert "No new reading was taken" in blocked.note
+    assert len(board.evidence) == 2 and board.diagnosis is None
+
+
+def test_declaration_candidate_is_separate_and_only_changes_start(world):
+    import json
+    original, candidate = [json.loads((CONFIGS / filename).read_text(encoding="utf-8"))
+                           for filename in ("local_eight_scn7.json", "development_s7_joint.json")]
+    assert original["start"]["combination"] == [100, 100, 1, 130]
+    assert candidate["start"]["combination"] == [100, 73, 0, 115]
+    assert candidate["allowed"] == [candidate["start"]["combination"]]
+    for key in ("name", "description", "allowed"):
+        original.pop(key)
+        candidate.pop(key)
+    original["start"].pop("combination")
+    candidate["start"].pop("combination")
+    assert original == candidate
+    _, cfg = load_config(str(CONFIGS / "development_s7_joint.json"))
+    env = RecordedRigEnv(*world, cfg)
+    env.reset(0)
+    assert tuple(env.initial) == (100, 73, 0, 115) and not cfg.has_clock()
