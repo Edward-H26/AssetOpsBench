@@ -173,7 +173,12 @@ def test_close_and_new_drop_same_cycle(world):
     order(env, "pump")
     act(env, "no_call", think=9)
     order(env, "cooler")
-    act(env, "no_call", think=5)
+    outcome = act(env, "no_call", think=5)
+    closed = [n for n in outcome["notifications"] if n["event"] == "work_order_closed"]
+    assert len(closed) == 1 and closed[0]["component"] == "cooler"
+    assert "Restoration has not been confirmed by this notice." in closed[0]["message"]
+    assert "combination_after" not in closed[0]
+    assert all(n["event"] != "scheduled_drop" for n in outcome["notifications"])
     assert [e["event"] for e in env.log if e.get("component") == "cooler" and e["t_start"] == 13] == [
         "work_order_closed", "scheduled_drop"]
     order(env, "cooler")

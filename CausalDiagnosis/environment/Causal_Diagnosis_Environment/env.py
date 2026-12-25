@@ -358,7 +358,9 @@ class HydraulicRigEnv:
         text = {
             "work_order_executed": lambda: (f"The technician began the repair of work order {public['id']}, and the "
                                             f"{self.profile.text['short_noun']} is stopped until it closes."),
-            "work_order_closed": lambda: f"Work order {public['id']} on the {public['component']} closed.",
+            "work_order_closed": lambda: (f"Work order {public['id']} on the {public['component']} closed."
+                                         + (" Restoration has not been confirmed by this notice."
+                                            if self.config.has_clock() else "")),
             "failure": lambda: "A component failed.",
             "alarm": lambda: f"The channel {public['channel']} left its normal range at cycle {entry['t_end']}.",
         }[entry["event"]]()
