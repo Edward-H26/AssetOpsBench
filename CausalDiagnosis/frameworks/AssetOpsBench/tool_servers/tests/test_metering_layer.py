@@ -190,8 +190,24 @@ async def test_an_order_the_database_would_refuse_writes_nothing_and_costs_nothi
     engine.step({"type": "submit_diagnosis", "diagnosis": {}})
     reply = await meter.call("wo", "generate_work_order", {"description": "x", "asset_num": "hyd_1_cooler", "site_id": "MAIN",
                                                            "aob_source": {"agent": "causal"}})
-    assert reply.is_error and "HTTP 403" in reply.text
+    error = json.loads(reply.text)["error"]
+    assert reply.is_error and error.startswith("aob_source.agent must be one of ")
+    assert "This field is optional." in error
     assert sessions.actions[-1][0]["type"] == "aob_read" and store.all_docs(NAMES.workorder) == []
+
+
+async def test_plan_execute_order_with_invalid_provenance_reports_the_argument(base):
+    meter, engine, store, sessions = base
+    arguments = {"description": "repair pump internal leakage", "asset_num": "hyd_1", "site_id": "MAIN",
+                 "priority": 2, "work_type": "CM",
+                 "aob_source": {"agent": "Telemetry Analysis", "trigger": "component analysis"}}
+    reply = await meter.call("wo", "generate_work_order", arguments)
+    assert json.loads(reply.text)["error"].startswith("aob_source.agent must be one of ")
+    assert sessions.actions[-1][0]["type"] == "aob_read"
+    assert store.all_docs(NAMES.workorder) == []
+    reply = await meter.call("wo", "generate_work_order", {**arguments, "asset_num": "hyd_1_pump", "aob_source": {}})
+    assert json.loads(reply.text) == {"error": engine_stub.ORDER_BEFORE_WRITE_REASON}
+    assert store.all_docs(NAMES.workorder) == []
 
 
 async def test_an_order_of_a_work_type_that_orders_no_repair_is_refused_in_the_words_of_its_arguments(base):

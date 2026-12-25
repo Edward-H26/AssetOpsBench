@@ -340,9 +340,16 @@ class Meter:
         """generate_work_order. A call AssetOpsBench or the work order database would refuse writes nothing and costs
         nothing, so it is a free read that returns AssetOpsBench's own error, and every other call is the engine's order."""
         parsed = _validated("wo", "generate_work_order", self.config.served(arguments))
-        if parsed is None or _order_problem(parsed):
-            return await self._free(session, "wo", "generate_work_order", arguments, before,
-                                    {"type": "aob_read", "server": "wo", "tool": "generate_work_order"})
+        problem = _order_problem(parsed) if parsed is not None else None
+        rejected_call = {"type": "aob_read", "server": "wo", "tool": "generate_work_order"}
+        if problem in ("aob_source.agent", "aob_source.trigger_type"):
+            allowed = SOURCE_AGENTS if problem == "aob_source.agent" else SOURCE_TRIGGERS
+            envelope, refusal = await self._step(session, rejected_call)
+            reason = refusal or (f"{problem} must be one of {', '.join(sorted(allowed))} "
+                                 "when supplied. This field is optional.")
+            return self._close(session, "wo", "generate_work_order", arguments, before, envelope, None, 0, {}, reason)
+        if parsed is None or problem:
+            return await self._free(session, "wo", "generate_work_order", arguments, before, rejected_call)
         source = parsed.get("aob_source") or {}
         component = self.config.component_of(parsed["asset_num"], parsed["site_id"])
         work_type = parsed["work_type"]
@@ -584,10 +591,10 @@ def _order_problem(arguments):
     if arguments["work_type"] not in workorders.WORKTYPES:
         return "work_type"
     source = arguments.get("aob_source") or {}
-    if source.get("agent") not in (None, "") and source["agent"] not in SOURCE_AGENTS:
-        return "aob_source.agent"
-    if source.get("trigger_type") not in (None, "") and source["trigger_type"] not in SOURCE_TRIGGERS:
-        return "aob_source.trigger_type"
+    for field, allowed in (("agent", SOURCE_AGENTS), ("trigger_type", SOURCE_TRIGGERS)):
+        value = source.get(field)
+        if value not in (None, "") and (not isinstance(value, str) or value not in allowed):
+            return f"aob_source.{field}"
     return None
 
 
