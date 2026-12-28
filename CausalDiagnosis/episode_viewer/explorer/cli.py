@@ -9,7 +9,8 @@ the fork. The page also holds the one JSON file that its Download raw JSON butto
 has its machine paths and the machine name shortened, as the Files tab shortens its copy of a file. --hidden, off by default,
 adds the hidden side (the true combination, the verdict, the hidden log and losses, and in that JSON file every file of the folder
 that the page does not show) for a person who reads the page on their own machine; the page opens with that side switched off
-all the same.
+all the same. An episode of a declared run, whose run.json has the format declared_episode_run, gets the page of declared_page.py
+in place of the explorer's.
 """
 import argparse
 import json
@@ -39,6 +40,11 @@ def export(episode, out_file, hidden=False):
     refuse_page_output(target)
     if target.is_relative_to(folder.parent):
         raise SystemExit(f"{target} lies inside the run folder, whose files the run ledger hashes")
+    from . import declared_page  # here and not at module level, as the two below
+    if declared_page.is_declared(folder):
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(declared_page.page(folder, hidden), encoding="utf-8", errors="replace")  # a reply may hold half of a character pair
+        return target
     from . import data, raw_download  # here and not at module level, so the module also loads by its path alone, as a script does
     with tempfile.TemporaryDirectory(prefix="explorer_export_") as tmp:
         data.build(folder, Path(tmp), hidden=hidden)
