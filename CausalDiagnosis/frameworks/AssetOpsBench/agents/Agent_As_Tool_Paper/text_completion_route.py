@@ -92,6 +92,7 @@ class CompletionRoute:
         self.calls: list[dict] = []
         self._agents = [SUPERVISOR]
         self._context_length = None
+        self.chat_room = None
         self._stopped = threading.Event()
         self.stop_reason = None
 
@@ -135,6 +136,21 @@ class CompletionRoute:
     def _post(self, path, body, model_reply=True):
         return self._request("POST", path, body, model_reply).json()
 
+    def _chat(self, body):
+        # Chat services generally strip stop sequences. The paper parser needs the delimiter itself.
+        payload = {k: body[k] for k in ("model", "temperature", "max_tokens", "seed") if k in body}
+        payload["messages"] = [{"role": "user", "content": body["prompt"]}]
+        answer = self._post("chat/completions", payload)
+        choice = answer["choices"][0]
+        text = choice["message"].get("content") or ""
+        matches = [(text.index(s), i, s) for i, s in enumerate(body["stop"]) if s and s in text]
+        if matches:
+            pos, _, delimiter = min(matches)
+            text = text[:pos + len(delimiter)]
+            choice.update(matched_stop=delimiter, finish_reason="stop")
+        choice["text"] = text
+        return answer
+
     def generate(self, prompt, temperature=0.0, max_tokens=500, stop=None, seed=None):
         """watsonx_llm's result for one call: generated_text, generated_token_count, input_token_count, stop_reason."""
         self.check()
@@ -150,7 +166,7 @@ class CompletionRoute:
         with episode_trace.recorded(episode_trace.MODEL_CALL, self.calls, record):
             started = time.perf_counter()
             try:
-                answer = self._post("completions", body)
+                answer = self._chat(body) if self.chat_room else self._post("completions", body)
             except Exception as exc:
                 record["error"] = f"{type(exc).__name__}: {exc}"
                 if context_refusal(exc):
@@ -175,6 +191,8 @@ class CompletionRoute:
 
     def count_tokens(self, text):
         self.check()
+        if self.chat_room:
+            return self.chat_room.count_tokens(text)
         # /v1/tokenize reports the tokenizer's model_max_length (2^63 - 1 for granite), not the served context, so the
         # context length comes from /v1/models alone
         started_at, started = time.time(), time.perf_counter()
@@ -192,6 +210,8 @@ class CompletionRoute:
         base model, since SGLang lists the adapter of a base:adapter name as a card of its own without a context length
         and splits the name at its first colon (serving_base._parse_model_parameter), by the rule the driver records
         (CausalDiagnosis.utils.model_reply_room.card_context_length)."""
+        if self.chat_room:
+            return self.chat_room.context_length
         if self._context_length is None:
             cards = self._request("GET", "models", model_reply=False).json().get("data") or []
             length = card_context_length(cards, self.model)

@@ -228,6 +228,8 @@ class EpisodeRunner:
         episode before its handover, written into the state as cache_flush with the epoch second of its request: None, and nothing written, on another
         clock or for an agent without a model endpoint. CacheNotFlushed propagates, so the episode does not start and the attempt
         is the harness's."""
+        if (self.served or {}).get("source") == "api":
+            return None  # an external service does not expose SGLang cache administration
         if not charges_wall_seconds(episode_config) or self.agent not in agent_kinds.MODEL_AGENTS or not self.base_url:
             return None
         started_at = time.time()

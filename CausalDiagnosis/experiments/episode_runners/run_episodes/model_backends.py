@@ -83,7 +83,7 @@ def full_group_of(groups):
     return max(groups, key=lambda group: len(groups[group]))
 
 
-def router_backend(model, base_url=agent_kinds.ROUTER_BASE_URL):
+def router_backend(model, base_url=agent_kinds.ROUTER_BASE_URL, *, api_profile=None):
     key = os.environ.get("API_KEY")
     if not key:
         raise SystemExit("API_KEY is not set; configure a key or run with --agent scripted")
@@ -91,8 +91,14 @@ def router_backend(model, base_url=agent_kinds.ROUTER_BASE_URL):
     # Development opt-in for agent chat only. The backend records the cap in
     # decoding metadata. Paper completions and the judge have separate routes.
     raw = os.environ.get("CD_AGENT_CHAT_MAX_TOKENS")
+    options = {}
+    if api_profile:
+        from .model_source import api_room
+        options["room"] = api_room(api_profile, base_url, key, model)
+        if raw is None:
+            raw = "2048"
     if raw is None:
         return EndpointChatBackend(f"tokenrouter/{model}", base_url=base_url, api_key=key)
     if not raw.isdecimal() or int(raw) < 1:
         raise ValueError("CD_AGENT_CHAT_MAX_TOKENS must be a positive integer")
-    return EndpointChatBackend(f"tokenrouter/{model}", base_url=base_url, api_key=key, max_tokens=int(raw))
+    return EndpointChatBackend(f"tokenrouter/{model}", base_url=base_url, api_key=key, max_tokens=int(raw), **options)

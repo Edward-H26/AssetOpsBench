@@ -81,11 +81,14 @@ def run_agent_as_tool(launchers, question, run_id, ep_dir, base_url, api_key, mo
     variant is that of the run (EpisodeRunner.variant).
     A supervisor step whose subtree made no counted call takes the episode's no_call step through CausalDiagnosis.agents.utils.idle_hook, as a turn without a
     call does for every design."""
+    api_room = variant.pop("api_room", None)
     set_run_context(run_id=run_id, scenario_id=ep_dir.name)
     os.environ["AGENT_TRAJECTORY_DIR"] = str(ep_dir)
     runner = agent_as_tool_runner_class()(server_paths=dict(launchers), base_url=base_url, api_key=api_key, model=model,
                                           temperature=temperature, log_path=ep_dir / "react_log.txt", example_start=example_start,
                                           on_idle=idle.no_call, example_asset=example_asset, example_ranked=example_ranked, **variant)
+    if api_room is not None:
+        runner.route.chat_room = api_room
     return (*run_limited(lambda: runner.run(question)), runner)
 
 
@@ -120,11 +123,14 @@ def run_plan_execute_paper(launchers, question, run_id, ep_dir, base_url, api_ke
     A planning round, which calls no tool of the row, and a pass of the
     step agents without a counted call take the episode's no_call step through CausalDiagnosis.agents.utils.idle_hook, as a turn without a call does for every
     design."""
+    api_room = variant.pop("api_room", None)
     set_run_context(run_id=run_id, scenario_id=ep_dir.name)
     os.environ["AGENT_TRAJECTORY_DIR"] = str(ep_dir)
     runner = plan_execute_runner_class()(server_paths=dict(launchers), base_url=base_url, api_key=api_key, model=model,
                                          temperature=temperature, log_path=ep_dir / "react_log.txt", example_start=example_start,
                                          on_idle=idle.no_call, example_asset=example_asset, example_ranked=example_ranked, **variant)
+    if api_room is not None:
+        runner.route.chat_room = api_room
     return (*run_limited(lambda: runner.run(question)), runner)
 
 
@@ -192,17 +198,25 @@ class PaperAgent:
                 f"the endpoint {shown}")
 
 
+def _variant(runner):
+    profile = getattr(runner, "served", None) or {}
+    if profile.get("source") != "api":
+        return runner.variant
+    from CausalDiagnosis.experiments.episode_runners.run_episodes.model_source import api_room
+    return dict(runner.variant, api_room=api_room(profile, runner.base_url, os.environ["API_KEY"], runner.served_model))
+
+
 def play_agent_as_tool(runner, launchers, task, run_id, ep_dir):
     result, error, _, agent = run_agent_as_tool(launchers, task, run_id, ep_dir, runner.base_url, os.environ.get("API_KEY", ""),
                                                 runner.served_model, runner.temperature, runner.diagnosis_example["levels"],
-                                                runner.config.asset_id, runner.diagnosis_example["ranked"], **runner.variant)
+                                                runner.config.asset_id, runner.diagnosis_example["ranked"], **_variant(runner))
     return result, error, record_agent_as_tool(ep_dir, result, agent.calls, agent.trajectory), agent.calls, agent.trajectory
 
 
 def play_plan_execute(runner, launchers, task, run_id, ep_dir):
     result, error, _, agent = run_plan_execute_paper(launchers, task, run_id, ep_dir, runner.base_url, os.environ.get("API_KEY", ""),
                                                      runner.served_model, runner.temperature, runner.diagnosis_example["levels"],
-                                                     runner.config.asset_id, runner.diagnosis_example["ranked"], **runner.variant)
+                                                     runner.config.asset_id, runner.diagnosis_example["ranked"], **_variant(runner))
     return result, error, record_plan_execute_paper(ep_dir, result, agent), agent.calls, agent.trajectory
 
 

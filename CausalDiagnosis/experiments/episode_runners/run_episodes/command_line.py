@@ -44,8 +44,9 @@ def build_parser():
                     help="the registered asset the episodes play, over whose defaults the preset is composed (default: the asset the "
                          f"preset names, {DEFAULT_ASSET} when it names none)")
     ap.add_argument("--agent", choices=agent_kinds.AGENTS, default="scripted")
-    ap.add_argument("--model", default=agent_kinds.DEFAULT_MODEL, help="the model name the model agents send to the endpoint")
-    ap.add_argument("--base-url", default=agent_kinds.ROUTER_BASE_URL, help="OpenAI compatible endpoint of the model agents (default: TokenRouter)")
+    ap.add_argument("--model-source", choices=("local", "api"), help="Model transport from model_sources.json (default local)")
+    ap.add_argument("--model", help="the model name the model agents send to the endpoint")
+    ap.add_argument("--base-url", help="Explicit local/cluster endpoint, including /v1")
     ap.add_argument("--seeds", type=int, default=1, help="number of seeds (per scenario for the anchored preset)")
     ap.add_argument("--first-seed", type=int, default=0)
     ap.add_argument("--starts", choices=start_check.START_SETS, default="seeds",
@@ -203,7 +204,13 @@ def refuse_bound_parts(a, config):
 
 
 def main(argv):
+    from . import model_source
     a = build_parser().parse_args(argv)
+    with model_source.select(a):
+        return _run(a, argv)
+
+
+def _run(a, argv):
     # checked here and not in configure(), which also resolves the lines that pending_grid_lines.py prints, each with its --replicate
     if a.replicate is not None and a.starts != "sampled":
         raise SystemExit("--replicate names a replicate of the evaluation set, so it needs --starts sampled")
@@ -240,6 +247,8 @@ def main(argv):
     plan = planned_episodes.episode_plan(config, a.seeds_list, cycles, blocks, a.scenario_ids)
     # the start check, before any table is fitted and before the run folder exists
     reasons = start_check.registration(a, config, config_name, facts_path)
+    if a.api_profile:
+        reasons.append("External chat API development run with provider-managed cache")
     if a.starts == "training":
         start_check.refuse_registered_training(a, reasons, "--starts training")
     hold_tables(reasons)

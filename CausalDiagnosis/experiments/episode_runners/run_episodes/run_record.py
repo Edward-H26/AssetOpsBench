@@ -159,6 +159,8 @@ def agent_settings(a, runner):
     if a.agent in agent_kinds.PAPER_ERA_AGENTS:
         paper = frameworks.code("AGENTS", a.agent)
         settings = paper.request_settings(runner.temperature, runner.servers)
+        if getattr(a, "api_profile", None):
+            settings["decoding"].update(route="/v1/chat/completions", min_tokens=None, no_stop_trim=None, stop_handling="client")
         limits = paper.settings(runner.servers, runner.temperature, **getattr(runner, "variant", {}))
     elif a.agent == "causal":
         from CausalDiagnosis.agents.Causal_Diagnosis_Agent.agent_options import CausalLoopOptions

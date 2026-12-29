@@ -3,7 +3,7 @@ its log (CausalDiagnosis/docs/experiments.md).
 
 usage, from the fork root with the fork's virtual environment first on PATH (the runner starts every tool server as python):
   python -m CausalDiagnosis.experiments.episode_runners.run_episodes [--config static|timed|anchored|<json>] [--agent AGENT] [--seeds N] [--first-seed S]
-      [--model NAME] [--base-url URL] [--clock-mode declared|generation_time|instant|generated_tokens] [--guidance 1|2|3] [--no-diagnostics]
+      [--model-source local|api] [--model NAME] [--base-url URL] [--clock-mode declared|generation_time|instant|generated_tokens] [--guidance 1|2|3] [--no-diagnostics]
       [--servers rig|aob] [--store memory|couchdb]
       [--prices default|full_tier_high|sme|<json>] [--verifier-scope writes|all] [--judge none|local] [--judge-model NAME]
       [--judge-base-url URL] [--judge-protocol single|paper] [--ranking-model joint_block|joint|discriminant_urn]
@@ -23,7 +23,7 @@ Agent-As-Tool port's sub-agents with their examples, and a summarization step, o
 AssetOpsBench's servers only. scripted runs AssetOpsBench's released Plan-Execute runner unchanged with a fixed plan that
 calls every tool of both servers, a wiring check without a model. causal runs the CausalDiagnosis agent of
 CausalDiagnosis/agents/Causal_Diagnosis_Agent, which reaches the model through AssetOpsBench's own OpenAI compatible backend at the endpoint
---base-url names (TokenRouter by default) with the key in API_KEY, the only key the drivers read, over the action servers and the diagnostics
+--base-url names (local by default, see model_sources.json) with the key in API_KEY, the only key the drivers read, over the action servers and the diagnostics
 server, or with --no-diagnostics over the action servers alone, the switch of the agents table that the released agents share:
 the model plans every step, the opening included, in plans of several steps with an expectation checked after every
 step, the server's ranking and advice inform the plans without taking a step, a new plan follows a surprise, and every closed

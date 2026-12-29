@@ -94,6 +94,7 @@ def build_runner(a, config_name, config, price_table, cycles, blocks, facts_path
     # the server serves the run or the grade reads them, except in a registered run, which opens the generated tables as they are
     models_path = diagnostics_models(config.asset_id, servers, blocks, facts_path,
                                      fit_models=(CAUSAL_SERVER in servers or not a.no_grade) and not registered)
+    api = getattr(a, "api_profile", None)
     backend = scripted = classifiers = None
     adapter = adapter_of(a.agent, a.training_variant, a.training_fold, config.asset_id, served_started=run_record.serving_started(a.base_url),
                          split=a.training_split)
@@ -109,7 +110,8 @@ def build_runner(a, config_name, config, price_table, cycles, blocks, facts_path
     elif a.agent not in agent_kinds.POLICY_AGENTS:
         scripted = (frameworks.code("AGENTS", a.agent).backend(servers, play_one_episode.get_profile(config.asset_id)) if a.agent in agent_kinds.SCRIPTED_AGENTS
                     else None)
-        backend = model_backends.RecordingBackend(scripted or model_backends.router_backend(served, a.base_url), temperature=temperature)
+        options = {"api_profile": api} if api else {}
+        backend = model_backends.RecordingBackend(scripted or model_backends.router_backend(served, a.base_url, **options), temperature=temperature)
         if scripted is None:  # a row with a served model
             require_context_count(backend.inner)
     causal = causal_options(a) if a.agent == "causal" else None
@@ -120,7 +122,7 @@ def build_runner(a, config_name, config, price_table, cycles, blocks, facts_path
         needs_server = [flag for switch in SWITCHES if switch.owner != CORE for flag in switch.flags if getattr(a, flag_dest(flag))]
         if needs_server:
             raise SystemExit(f"{', '.join(needs_server)} change what the CausalDiagnosis MCP advises and need it. Drop them or drop --no-diagnostics")
-    served_record = served_facts(a.base_url, served) if a.agent in agent_kinds.MODEL_AGENTS else None
+    served_record = (api or served_facts(a.base_url, served)) if a.agent in agent_kinds.MODEL_AGENTS else None
     if a.agent in agent_kinds.PAPER_ERA_AGENTS and (refusal := frameworks.code("AGENTS", a.agent).served_refusal(servers, served_record)):
         raise SystemExit(refusal)
     repaired = getattr(a, "repaired", False)
