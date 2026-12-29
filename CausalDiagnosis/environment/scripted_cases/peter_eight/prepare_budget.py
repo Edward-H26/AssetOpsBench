@@ -1,0 +1,35 @@
+"""Prepare a separate development grid. Keep the checked-in presets unchanged."""
+import argparse
+import json
+from pathlib import Path
+
+from CausalDiagnosis.experiments.episode_runners.run_configuration import load_config
+
+CONFIGS = Path(__file__).parent / "configs"
+
+
+def prepare(output, dynamic_budget):
+    if dynamic_budget not in (300, 600):
+        raise ValueError("choose 300 or 600 for this comparison")
+    output.mkdir(parents=True, exist_ok=False)
+    for n in range(1, 9):
+        source = CONFIGS / f"local_eight_scn{n}.json"
+        target = output / source.name
+        _, config = load_config(str(source))
+        if config.has_clock() and dynamic_budget != config.budget:
+            preset = json.loads(source.read_text(encoding="utf-8"))
+            preset.setdefault("switches", {})["budget"] = dynamic_budget
+            target.write_text(json.dumps(preset, indent=2) + "\n", encoding="utf-8")
+        else:
+            target.write_bytes(source.read_bytes())
+        _, actual = load_config(str(target))
+        if actual.budget != (dynamic_budget if config.has_clock() else config.budget):
+            raise ValueError(f"unexpected budget for {target}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dynamic-budget", type=int, choices=(300, 600), required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    prepare(args.output, args.dynamic_budget)

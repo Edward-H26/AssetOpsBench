@@ -332,3 +332,30 @@ def test_declaration_candidate_is_separate_and_only_changes_start(world):
     env = RecordedRigEnv(*world, cfg)
     env.reset(0)
     assert tuple(env.initial) == (100, 73, 0, 115) and not cfg.has_clock()
+
+
+@pytest.mark.parametrize("budget", [300, 600])
+def test_budget_grid_changes_only_dynamic_budget(tmp_path, world, budget):
+    from CausalDiagnosis.environment.scripted_cases.peter_eight.prepare_budget import prepare
+
+    directory = tmp_path / "configs"
+    prepare(directory, budget)
+    for n in range(1, 9):
+        name = f"local_eight_scn{n}.json"
+        _, initial = load_config(str(CONFIGS / name))
+        _, cfg = load_config(str(directory / name))
+        if budget == 300 or not initial.has_clock():
+            assert (directory / name).read_bytes() == (CONFIGS / name).read_bytes()
+        else:
+            assert initial.budget == 300
+            initial.budget = budget
+            assert vars(initial) == vars(cfg)
+        if initial.has_clock():
+            seed = int(n in (5, 6))
+            [(_, _, _, config)] = episode_plan(cfg, [seed], *world, None)
+            env = RecordedRigEnv(*world, config)
+            env.reset(seed)
+            assert env.budget_left() == env.public_profile()["budget"] == budget
+            reply = act(env, "read_recorded", tool="history", sensor_group="tier1", fields=[FIELD],
+                        start=-5, end=0, offset=0, limit=5)
+            assert reply["budget_left"] == budget - 5

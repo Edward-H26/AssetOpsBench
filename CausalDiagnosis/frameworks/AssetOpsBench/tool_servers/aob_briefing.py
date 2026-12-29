@@ -31,7 +31,7 @@ from CausalDiagnosis.environment.Causal_Diagnosis_Environment.briefing import (D
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.briefing import listed as _listed
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.work_order_progress import DOCUMENT_STATUS
 
-BRIEFING_VERSION = "aob-v1.23"
+BRIEFING_VERSION = "aob-v1.23-peter.v1"
 EVIDENCE_FORMS = ("obs/<timestamp>/<field> for a value of a telemetry row, with the timestamp and the field as the row shows them",
                   "wo/<wonum> for a work order", "fmea/<source>/<code> for a failure mode")
 ALARM_FORM = "alarm/<cycle>/<channel> for the alarm of a notification"

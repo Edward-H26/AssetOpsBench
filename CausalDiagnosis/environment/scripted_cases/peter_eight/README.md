@@ -31,3 +31,24 @@ The idle tests toggle the diagnostic-server flag on the same engine. They check 
 The AOB adapter previously treated every order without a clock as closed immediately. On S1 and S2 the public profile enables visits. The board now keeps consecutive orders open across idle turns and records closure on a non-order environment call or episode end. S7 and S8 still close inline. The environment, WO reply, duplicate guard, ranking freshness and verifier are unchanged. Both diagnostic settings share the correction to the tool description.
 
 The board tests use scripted AOB response shapes and compare them with the recorded engine at each boundary (finish, a real history call, or the step cap). They exercise both diagnostic flags and check that finish is legal while a static visit remains open. They do not measure whether a model chooses to finish.
+
+## Peter V1 development comparison
+
+Keep the archived presets, AOB questions, seeds, model settings and verifier fixed.
+Generate two separate config directories from the repository root. Use the same directory
+for all three agent configurations in each arm. Both commands require a new output path.
+
+```sh
+python -m CausalDiagnosis.environment.scripted_cases.peter_eight.prepare_budget --dynamic-budget 300 --output /tmp/peter-v1-standard
+python -m CausalDiagnosis.environment.scripted_cases.peter_eight.prepare_budget --dynamic-budget 600 --output /tmp/peter-v1-expanded
+```
+
+Compare V0 with V1 at the original budget first. Then compare V1 with itself on S3-S6
+at 300 and 600. The expanded arm only changes the budget switch on clocked presets.
+Keep each arm in a separate run directory and check label tables for each configuration.
+Static presets are identical across arms and their results can be reused.
+
+The order table shows public repair starts without updating controller scheduling.
+Closure does not confirm restoration. Scheduled deterioration uses fixed target levels.
+The original alarm policy remains in force. A channel in a group with released readings
+can notify once per episode. A later excursion may require a new reading.
