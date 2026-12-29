@@ -37,7 +37,7 @@ DEFAULT_ASSET = "hyd_1"  # the asset whose profile gives the defaults of Episode
 OMITTED_AT_NONE = ("seconds_per_token", "agent_design")
 # the fields that the JSON of a configuration leaves out while they are off: the time reminder and the revision after repair, each
 # off in every registered preset but its arm, so that the configuration of every other preset keeps its bytes
-OMITTED_AT_OFF = ("time_reminder", "revise_after_repair")
+OMITTED_AT_OFF = ("rearm_alarms", "time_reminder", "revise_after_repair")
 
 
 def asset_channels(asset_id):
@@ -113,6 +113,7 @@ class EpisodeConfig:
     seconds_per_token: float = None
     time_tools: bool = True
     time_reminder: bool = False
+    rearm_alarms: bool = False
     guidance_level: int = 1
     question: str = None
     anchors: dict = None
@@ -481,6 +482,10 @@ class EpisodeConfig:
                             "finite number")
         if not isinstance(self.time_tools, bool):
             problems.append("time_tools must be a boolean")
+        if not isinstance(self.rearm_alarms, bool):
+            problems.append("rearm_alarms must be a boolean")
+        elif self.rearm_alarms and not self._clock_runs():
+            problems.append("rearm_alarms needs a clock")
         if not isinstance(self.time_reminder, bool):
             problems.append("time_reminder must be a boolean")
         elif self.time_reminder and not self._clock_runs():

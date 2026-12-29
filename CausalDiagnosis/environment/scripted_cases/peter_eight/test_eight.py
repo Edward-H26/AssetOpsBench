@@ -359,3 +359,75 @@ def test_budget_grid_changes_only_dynamic_budget(tmp_path, world, budget):
             reply = act(env, "read_recorded", tool="history", sensor_group="tier1", fields=[FIELD],
                         start=-5, end=0, offset=0, limit=5)
             assert reply["budget_left"] == budget - 5
+
+
+@pytest.mark.parametrize("budget", [300, 600])
+def test_alarm_grid_preserves_questions_and_static_presets(tmp_path, budget):
+    from CausalDiagnosis.environment.scripted_cases.peter_eight.prepare_budget import prepare
+    from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import EpisodeConfig
+    from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.aob_briefing import _receipt_sentence
+    from CausalDiagnosis.environment.Causal_Diagnosis_Environment.layers import row_of
+
+    prepare(tmp_path / "grid", budget, rearm=True)
+    for n in range(1, 9):
+        name = f"local_eight_scn{n}.json"
+        _, initial = load_config(str(CONFIGS / name))
+        _, cfg = load_config(str(tmp_path / "grid" / name))
+        if not initial.has_clock():
+            assert (tmp_path / "grid" / name).read_bytes() == (CONFIGS / name).read_bytes()
+            assert "rearm_alarms" not in cfg.to_json()
+        else:
+            assert cfg.to_json() == dict(initial.to_json(), budget=budget, rearm_alarms=True)
+            assert EpisodeConfig.from_json(cfg.to_json()) == cfg
+            text = _receipt_sentence(cfg, row_of(cfg))
+            assert "3 consecutive" in text and "once per channel" not in text
+
+
+@pytest.mark.parametrize("rearm", [False, True])
+def test_s3_recurrence_after_full_repair(world, rearm):
+    _, cfg = load_config(str(CONFIGS / "local_eight_scn3.json"))
+    cfg.rearm_alarms = rearm
+    [(_, _, _, config)] = episode_plan(cfg, [0], *world, None)
+    env = RecordedRigEnv(*world, config)
+    env.reset(0)
+    act(env, "no_call", think=4)
+    assert not events(env, "alarm")
+    act(env, "read_recorded", tool="history", sensor_group="tier3", fields=sorted(env._group_fields("tier3")),
+        start=-5, end=0, offset=0, limit=5)
+    diagnose(env)
+    act(env, "no_call", think=8 - env.time)
+    for component in ("valve", "pump", "accumulator"):
+        order(env, component)
+    act(env, "no_call", think=20 - env.time)
+    assert tuple(env.hidden) == HEALTHY
+    before = env.budget_left()
+    reply = act(env, "wait_for_notification", timeout=3)
+    alarms = [x for x in reply["notifications"] if x.get("event") == "alarm"]
+    assert env.budget_left() == before
+    assert all("component" not in x and "to_level" not in x and "value" not in x for x in alarms)
+    assert (env.time, len(alarms)) == ((22, 13) if rearm else (23, 0))
+    assert all(x["t"] == 21 for x in alarms)
+    assert len({x["channel"] for x in alarms}) == len(alarms)
+    assert not act(env, "no_call")["notifications"]
+
+
+def test_alarm_rearming_requires_normal_samples_not_elapsed_time(world, monkeypatch):
+    env = start(world, 3)
+    env.config.rearm_alarms = True
+    env._alarm_paid = env._paid_sensors()
+    env._alarm_checked = len(env.clock.played)
+    env._normal_runs.clear()
+    probe = env._alarm_paid[0]
+
+    def alarms(played, since, paid):
+        return [{"channel": probe, "first_t": t} for t, index in played if index == 1 and probe in paid]
+
+    monkeypatch.setattr(env.source, "alarms", alarms)
+    # Repeated abnormal, two normal readings with a stop, then three normal readings.
+    env.clock.played.extend(enumerate([1, 1, 0, None, 0, 1, 0, 0, 0, 1], start=10))
+    before = len(events(env, "alarm"))
+    env._record_alarms()
+    env._record_alarms()
+    assert [e["t_end"] for e in events(env, "alarm")[before:]] == [10, 19]
+    env.reset(0)
+    assert not env._normal_runs and not env._alarm_paid

@@ -50,5 +50,26 @@ Static presets are identical across arms and their results can be reused.
 
 The order table shows public repair starts without updating controller scheduling.
 Closure does not confirm restoration. Scheduled deterioration uses fixed target levels.
-The original alarm policy remains in force. A channel in a group with released readings
+The default alarm policy remains in force. A channel in a group with released readings
 can notify once per episode. A later excursion may require a new reading.
+
+### Optional alarms after recovery
+
+Append `--rearm-alarms` to either command with a fresh output directory. The switch
+`rearm_alarms` applies only to clocked scenarios. Compare it at fixed budget first.
+Keep model settings, seeds, server access and the original AOB questions fixed.
+
+| Public event or action | Information available |
+| --- | --- |
+| Order accepted | Tool response and receipt with the outstanding orders |
+| Technician starts or closes an order | Public notification, without an effectiveness verdict |
+| Previously read sensor group | First excursion per channel, then a new excursion after three consecutive normal operating samples when enabled |
+| Failure or episode end | Public failure or end notification under the configured rules |
+| Measurement, history, diagnosis and repair verification | Agent requests evidence via tools under the existing prices |
+| Internal deterioration, true levels and future events | Hidden from the agent |
+
+A new group's history contributes its first alarm only. Stops supply no sample.
+The next interaction delivers all channel notifications together, preserving each
+alarm/cycle/channel evidence ID. A wait can wake up early. No action is forced.
+An abnormal channel that continues outside its band does not trigger another alert.
+Three samples is a development parameter, not a calibrated threshold.

@@ -8,7 +8,7 @@ from CausalDiagnosis.experiments.episode_runners.run_configuration import load_c
 CONFIGS = Path(__file__).parent / "configs"
 
 
-def prepare(output, dynamic_budget):
+def prepare(output, dynamic_budget, *, rearm=False):
     if dynamic_budget not in (300, 600):
         raise ValueError("choose 300 or 600 for this comparison")
     output.mkdir(parents=True, exist_ok=False)
@@ -16,9 +16,13 @@ def prepare(output, dynamic_budget):
         source = CONFIGS / f"local_eight_scn{n}.json"
         target = output / source.name
         _, config = load_config(str(source))
-        if config.has_clock() and dynamic_budget != config.budget:
+        if config.has_clock() and (rearm or dynamic_budget != config.budget):
             preset = json.loads(source.read_text(encoding="utf-8"))
-            preset.setdefault("switches", {})["budget"] = dynamic_budget
+            switches = preset.setdefault("switches", {})
+            if dynamic_budget != config.budget:
+                switches["budget"] = dynamic_budget
+            if rearm:
+                switches["rearm_alarms"] = "on"
             target.write_text(json.dumps(preset, indent=2) + "\n", encoding="utf-8")
         else:
             target.write_bytes(source.read_bytes())
@@ -31,5 +35,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dynamic-budget", type=int, choices=(300, 600), required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--rearm-alarms", action="store_true")
     args = parser.parse_args()
-    prepare(args.output, args.dynamic_budget)
+    prepare(args.output, args.dynamic_budget, rearm=args.rearm_alarms)

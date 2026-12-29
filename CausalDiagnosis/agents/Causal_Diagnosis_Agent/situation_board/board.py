@@ -663,7 +663,10 @@ class Board:
                 self.add_changes({"alarms": [], "work_orders_closed": [{"id": item.get("id"), "component": item.get("component"),
                                                                         "source": item.get("source", "agent"), "closed_t": t}]})
             elif kind == "alarm" and item.get("channel"):
-                self.add_changes({"alarms": [{"channel": item["channel"], "first_t": item.get("first_t", t)}], "work_orders_closed": []})
+                # Summaries can repeat a continuous excursion. Only actual notifications establish a new alarm.
+                first = item.get("first_t", t)
+                if not any(a["channel"] == item["channel"] and a["first_t"] == first for a in self.alarms):
+                    self.alarms.append({"channel": item["channel"], "first_t": first})
             detail = item.get("message") or ", ".join(f"{k} {text_formatting.fmt(v)}" for k, v in item.items()
                                                        if k not in ("event", "kind", "t", "t_end", "t_start", "class", "step", "cost", "message_type"))
             self.notifications.append({"t": t, "event": kind, "detail": detail})

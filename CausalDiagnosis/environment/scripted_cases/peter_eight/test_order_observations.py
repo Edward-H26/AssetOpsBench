@@ -67,3 +67,13 @@ def test_scheduled_targets_are_distinct_from_random_one_level_drops():
     text = " ".join(deterioration_sentences(config))
     assert "target levels fixed" in text and "several levels" in text
     assert "target levels fixed" not in " ".join(deterioration_sentences(EpisodeConfig()))
+
+
+@pytest.mark.parametrize("server", [False, True])
+def test_two_excursions_have_distinct_evidence_even_if_notifications_repeat(server):
+    board = Board(clock_runs=True, server=server)
+    first = {"event": "alarm", "channel": "x", "t": 2}
+    second = dict(first, t=21)
+    board.add_notifications([first, second, second])
+    board.add_changes({"alarms": [{"first_t": 22, "channel": "x"}]})
+    assert board.alarms == [{"channel": "x", "first_t": t} for t in (2, 21)]

@@ -197,6 +197,15 @@ def readings_sentence(profile, noun, loop, with_history=False):
     return sentence
 
 
+def alarm_policy(config, original):
+    if not config.rearm_alarms:
+        return original
+    return ("Only groups with a returned reading are monitored. After an alarm, the channel must have "
+            f"{real_time.REARM_NORMAL_SAMPLES} consecutive normal readings during operation before another excursion "
+            "can raise a new alarm. Stopped cycles supply no readings. Alarm notices identify the channel and cycle, "
+            "not the cause or measured value.")
+
+
 def alarm_once_sentence(shown_by):
     """The rule of the alarm notifications, stated where a briefing lists them: the environment raises one alarm per
     channel in an episode, and shown_by names what shows a later excursion of that channel on the surface of the briefing."""
@@ -309,7 +318,7 @@ Tools of the action server (class, duration in cycles, price):
 - {_work_order_line(prices, durations, rate, config, noun)}
 - {_finish_line(config, noun)}
 evidence_ids is a comma separated list of identifiers, possibly empty: {_evidence_forms(config)}. {_prediction_sentence(config)}
-Every answer carries the notifications of {_notified_events(config)} since the previous step, then the timeout of a wait that reached it and the end of the episode. {ALARM_ONCE}
+Every answer carries the notifications of {_notified_events(config)} since the previous step, then the timeout of a wait that reached it and the end of the episode. {alarm_policy(config, ALARM_ONCE)}
 
 {_limits_paragraph(profile, config, rates)}"""
     if config.diagnostics_server:
