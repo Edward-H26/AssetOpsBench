@@ -319,10 +319,11 @@ class AobSurface(Surface):
                                    "evidence_id": f"fmea/{source}/{code}"} for code in reply.get("failure_modes") or []]}
 
     def _read_fix_history(self, reply, board, data):
-        """The work orders closed before the episode, which are every closed order at the opening."""
+        """A late query can include this episode's completed orders. Keep those on the live board only."""
         children = {asset: component for component, asset in self.children.items()}
         return {"history": [{"id": o.get("wonum"), "component": children.get(o.get("assetnum"), o.get("assetnum")), "closed": o.get("actfinish"),
-                             "description": o.get("description")} for o in reply.get("work_orders") or [] if o.get("status") == "COMP"]}
+                             "description": o.get("description")} for o in reply.get("work_orders") or []
+                            if o.get("status") == "COMP" and o.get("wonum") not in board.orders]}
 
     def _read_read(self, reply, board, data, sensor_group, cycles):
         """The rows of a history as the served observations of the rig, one per row that shows a value the board has not
