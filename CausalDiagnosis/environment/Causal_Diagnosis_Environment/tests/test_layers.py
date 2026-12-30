@@ -19,7 +19,7 @@ from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.recorded_history_env 
 LADDER = ("base", "priced", "real_time", "advanced_real_time", "repair_rules", "deterioration")
 # the small switches of every big layer, which the registry of the layers must name
 SWITCH_NAMES = {"base": (), "priced": ("read_prices", "part_prices", "repair_charge", "budget", "misdiagnosis"),
-                "real_time": ("clock_mode", "think_seconds_per_cycle", "time_tools", "time_reminder", "incident_budget", "rearm_alarms"),
+                "real_time": ("clock_mode", "think_seconds_per_cycle", "time_tools", "time_reminder", "deterioration_alerts", "incident_budget", "rearm_alarms"),
                 "advanced_real_time": ("read_per_cycle", "lead_time", "repair_downtime", "downtime_rate"),
                 "repair_rules": ("dependencies", "priority", "visit", "emergency", "fix_history", "revise_after_repair"),
                 "deterioration": ("deterioration", "collateral", "failure")}
@@ -67,7 +67,7 @@ def _setting(name):
 UNIT_NEEDS = {"read_prices": "part_prices", "downtime_rate": "part_prices", "failure": "part_prices", "misdiagnosis": "part_prices"}
 # the switches that the loader refuses on a row without a clock, each with the switch that runs the clock, so that a composition of
 # one switch has the cycles that it counts
-CLOCK_NEEDS = {"time_reminder": "clock_mode", "rearm_alarms": "clock_mode"}
+CLOCK_NEEDS = {"deterioration_alerts": "clock_mode", "time_reminder": "clock_mode", "rearm_alarms": "clock_mode"}
 
 
 def _also_needed(name):
@@ -142,7 +142,7 @@ def test_the_base_composition_holds_every_switch_at_its_off_value_and_the_full_o
 
 def test_a_toggle_stays_off_in_every_composition_of_big_layers_and_only_its_setting_turns_it_on():
     """Optional toggles stay off on the published ladder and are omitted from the default JSON."""
-    assert [name for _layer, name, switch in _switches() if switch.toggle] == ["time_reminder", "incident_budget", "rearm_alarms", "revise_after_repair"]
+    assert [name for _layer, name, switch in _switches() if switch.toggle] == ["time_reminder", "deterioration_alerts", "incident_budget", "rearm_alarms", "revise_after_repair"]
     for k in range(6):
         row = layers.compose({"layers": list(LADDER[1:k + 1])})
         assert row.time_reminder is False and "time_reminder" not in row.to_json(), LADDER[k]

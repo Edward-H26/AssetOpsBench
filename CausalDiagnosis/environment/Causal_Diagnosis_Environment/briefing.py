@@ -198,15 +198,24 @@ def readings_sentence(profile, noun, loop, with_history=False):
 
 
 def alarm_policy(config, original):
+    timing = (" Notices are delivered on the next response in event order. A wait wakes on a notice. "
+              "At an alert, open means queued and in_repair means work has started. The alert does not identify "
+              "the affected part. A close reports completion only. observation_timing compares the newest sample "
+              "returned so far with the latest close and deterioration. A sample before either event cannot show "
+              "the resulting condition. A later sample alone cannot establish whether a repair ever worked. "
+              "recent_events repeats up to 12 order, deterioration and budget events plus four reads and six other actions in log order. t is the environment cycle. Step counts interactions. "
+              "Read times show when the tool returned and when its newest measurement was taken. "
+              "Channel alarms remain in notifications."
+              if config.deterioration_alerts else "")
     if not config.rearm_alarms:
-        return original
+        return original + timing
     return ("Only groups with a returned reading are monitored. After an alarm, the channel must have "
             f"{real_time.REARM_NORMAL_SAMPLES} consecutive normal readings during operation before another excursion "
             "can raise a new alarm. Stopped cycles supply no readings. Alarm notices identify the channel and cycle, "
             "not the cause or measured value."
             + (" Independent of sensor monitoring, a new component fault raises an incident notice immediately, even during repairs. "
                "It adds 200 to the initial 300 once per newly affected component, at most twice (700 total). A component qualifies again "
-               "after the whole asset operates normally. Actual charges remain unchanged." if config.incident_budget else ""))
+               "after the whole asset operates normally. Actual charges remain unchanged." if config.incident_budget else "") + timing)
 
 
 def alarm_once_sentence(shown_by):
@@ -374,6 +383,8 @@ def _notified_events(config):
     the failure only when its card is on."""
     events = ["the work orders executed and closed", "the alarms of the sensor groups already read"] + \
              (["the failures"] if config.failure_on() else [])
+    if config.deterioration_alerts:
+        events.append("each worsening of equipment condition, including during repairs, without component or level")
     return listed(events)
 
 

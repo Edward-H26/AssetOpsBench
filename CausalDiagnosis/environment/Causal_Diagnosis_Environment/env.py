@@ -57,7 +57,8 @@ HIDDEN_FIELDS = ("cycle", "combination", "combination_after", "unnecessary", "hi
 HIDDEN_EVENTS = ("scheduled_drop", "hazard_drop", "order_ineffective", "emergency_expired", MISDIAGNOSIS_EVENT)
 # the public system events that notify, the alarms only of the sensor groups the agent has paid for
 NOTIFYING_EVENTS = ("work_order_executed", "work_order_closed", "failure", "alarm")
-ALL_NOTIFICATIONS = (*NOTIFYING_EVENTS, "budget_adjustment", "incident_alert")
+INCIDENT_EVENTS = ("budget_adjustment", "incident_alert")
+ALL_NOTIFICATIONS = (*NOTIFYING_EVENTS, *INCIDENT_EVENTS, "deterioration_alert")
 WRITE_LOCK_REASON = "a diagnosis or a declaration was already submitted"
 # the reason of a further diagnosis after the one revision that the switch revise_after_repair accepts
 REVISED_REASON = "the diagnosis was already revised once"
@@ -87,7 +88,9 @@ def clock_block(config):
     every other configuration keeps its bytes."""
     block = copy.deepcopy(contract.clock(config.asset_id))
     if config.incident_budget:
-        block["notifying_events"] = list(ALL_NOTIFICATIONS)
+        block["notifying_events"].extend(INCIDENT_EVENTS)
+    if config.deterioration_alerts:
+        block["notifying_events"].append("deterioration_alert")
     block.update(mode=config.clock_mode, seconds_per_cycle=config.seconds_per_cycle, think_seconds_per_cycle=config.think_seconds_per_cycle,
                  durations={name: config.tool_duration(name) for name in contract.tools_of(contract.ACTION_SERVER)})
     nouns = outside_nouns(config)
@@ -325,12 +328,99 @@ class HydraulicRigEnv:
             return [o.public() for o in self.clock.open_orders()]
         return [o.public() for o in self.clock.orders if o.status == "closed" and o.closed_t >= closed_since]
 
+    def _alert_context(self):
+        """Reconstruct public phases at the drop, before later events of this same advance."""
+        active, closed = {}, None
+        for row in self.log:
+            event = row["event"]
+            if event == "work_order_created":
+                active[row["id"]] = "open"
+            elif event == "work_order_executed":
+                active[row["id"]] = "in_repair"
+            elif event == "work_order_closed":
+                active.pop(row["id"], None)
+                closed = {"id": row["id"], "cycle": row["t_end"]}
+        return {"orders_at_alert": active, "last_close_before_alert": closed}
+
+    def _recent_events(self):
+        """A bounded view in emission order. Public facts only, never replayed as new notices."""
+        rows, reads, changes, actions = [], 0, 0, 0
+        for row in reversed(self.log):
+            kind = row["event"]
+            step = row.get("step")
+            actor = f"agent step={step}" if step is not None else "env"
+            cycle = row["t_start"] if kind == "submit_diagnosis" else row["t_end"]
+            stamp = f"t={cycle} {actor}"
+            if kind == "read":
+                if reads >= 4:
+                    continue
+                newest = max((s["t"] for s in row["served"]), default=None)
+                newest = row.get("latest_returned_t", newest)
+                detail = "no samples" if newest is None else f"newest sample t={newest}"
+                if newest is not None and not row["served"]:
+                    detail += " (repeat)"
+                rows.append(f"{stamp} read {row['sensor_group']} {detail}")
+                reads += 1
+                continue
+            if step is not None and kind != "work_order_created":
+                if actions >= 6 or kind == "no_call":
+                    continue
+                if kind == "wait":
+                    detail = f"wait from t={row['t_start']} ended by {row['ended_by']}"
+                elif kind == "refused":
+                    requested = row["action"].get("type")
+                    name = requested if isinstance(requested, str) and requested in self._handlers else "action"
+                    detail = f"{name} refused"
+                elif kind == "aob_read":
+                    detail = f"query {row['tool']}"
+                elif kind in _TOOL_OF_EVENT:
+                    detail = _TOOL_OF_EVENT[kind]
+                else:
+                    continue
+                rows.append(f"{stamp} {detail}")
+                actions += 1
+                continue
+            if changes >= 12:
+                continue
+            if kind == "work_order_created":
+                detail = f"{row['id']} {row['component']} open"
+            elif kind == "work_order_executed":
+                detail = f"{row['id']} in_repair"
+            elif kind == "work_order_closed":
+                detail = f"{row['id']} {row['component']} closed"
+            elif kind == "deterioration_alert":
+                detail = "deterioration alert"
+            elif kind == "budget_adjustment":
+                detail = f"budget +{row['amount']}"
+            else:
+                continue
+            rows.append(f"{stamp} {detail}")
+            changes += 1
+        return rows[::-1]
+
+    def _observation_timing(self):
+        """Only samples actually returned to this agent count, including historical reads."""
+        latest = close = alert = None
+        for row in self.log:
+            if row["event"] == "read":
+                for sample in row["served"]:
+                    t = sample["t"]
+                    latest = t if latest is None else max(latest, t)
+            elif row["event"] == "work_order_closed":
+                close = row["t_end"]
+            elif row["event"] == "deterioration_alert":
+                alert = row["t_end"]
+        return {"latest_sample": latest, "last_close": close, "last_deterioration": alert}
+
     def envelope(self, result=None, refused=None, notifications=()):
         """The answer of a call: the clock, the counters, the open work orders, the notifications since the previous step
         and the result, or a refusal without result. Without a budget there is no budget counter to show. While the time reminder
         is on, cycles_left, the cycles before the horizon, follows steps_left."""
         envelope = {} if refused is None else {"refused": refused}
         envelope["time"] = self.time
+        if self.config.deterioration_alerts:
+            envelope["observation_timing"] = self._observation_timing()
+            envelope["recent_events"] = self._recent_events()
         if self.config.anchors is not None:
             envelope["day"] = self.config.date_of(self.time)
         if self.config.budget is not None:
@@ -361,6 +451,12 @@ class HydraulicRigEnv:
     def _notification(self, entry):
         public = self.public_event(entry)
         fields = {k: v for k, v in public.items() if k not in ("event", "step", "t_start", "t_end", "class", "cost")}
+        def alert_message():
+            active = ", ".join(f"{key} {value}" for key, value in public["orders_at_alert"].items())
+            closed = public["last_close_before_alert"]
+            prior = f" Last prior close: {closed['id']} at cycle {closed['cycle']}." if closed else ""
+            return (f"Equipment condition worsened at cycle {entry['t_end']}. "
+                    f"Orders at that instant: {active or 'none'}.{prior}")
         text = {
             "work_order_executed": lambda: (f"The technician began the repair of work order {public['id']}, and the "
                                             f"{self.profile.text['short_noun']} is stopped until it closes."),
@@ -368,6 +464,7 @@ class HydraulicRigEnv:
                                          + (" Restoration has not been confirmed by this notice."
                                             if self.config.has_clock() else "")),
             "failure": lambda: "A component failed.",
+            "deterioration_alert": alert_message,
             "incident_alert": lambda: "New equipment incident. No further budget grants are available.",
             "budget_adjustment": lambda: (f"New equipment incident. Budget increased by {public['amount']}. "
                                           f"Balance at adjustment: {public['remaining_budget']} of {public['budget_total']}."),
@@ -470,8 +567,16 @@ class HydraulicRigEnv:
             fields = {k: v for k, v in e.items() if k not in ("event", "t")}
             self.log.append({"event": e["event"], "step": None, "t_start": e["t"], "t_end": e["t"], "class": "system", "cost": cost, **fields})
 
-            if self.config.incident_budget and e["event"] in ("scheduled_drop", "hazard_drop"):
-                self._incident_notice(e)
+            if e["event"] in ("scheduled_drop", "hazard_drop", "emergency_expired"):
+                if self.config.deterioration_alerts:
+                    levels = deterioration.degradation_order(self.config, e["component"])
+                    # A temporary repair always holds the healthy level until expiry.
+                    previous = levels[0] if e["event"] == "emergency_expired" else e["from_level"]
+                    if levels.index(e["to_level"]) > levels.index(previous):
+                        self.log.append({"event": "deterioration_alert", "step": None, "class": "system",
+                                         "t_start": e["t"], "t_end": e["t"], "cost": 0, **self._alert_context()})
+                if self.config.incident_budget and e["event"] != "emergency_expired":
+                    self._incident_notice(e)
 
     def _charge_misdiagnosis(self, t, price):
         """Log the misdiagnosis price of a wrong diagnosis as a hidden system entry at the cycle of its write and add it to
@@ -498,7 +603,9 @@ class HydraulicRigEnv:
             notice.update(event="budget_adjustment", amount=priced.INCIDENT_GRANT,
                           budget_total=self.config.budget + self._extra_budget,
                           previous_balance=before, remaining_budget=self.budget_left())
-        self.log.append(notice)
+        # Once capped, the public degradation notice already covers this transition.
+        if notice["event"] == "budget_adjustment" or not self.config.deterioration_alerts:
+            self.log.append(notice)
 
     def _monitored_alarms(self, paid):
         """Track excursions only for covered channels, once per played sample even on multi-cycle steps."""

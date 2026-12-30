@@ -478,6 +478,9 @@ class Meter:
         """The agent's text and the call's entry in tool_calls."""
         receipt = {"price": price, "budget_left": envelope.get("budget_left"), "steps_left": envelope["steps_left"]}
         if self.config.row.clock:
+            if "observation_timing" in envelope:
+                receipt["observation_timing"] = envelope["observation_timing"]
+                receipt["recent_events"] = envelope.get("recent_events", [])
             receipt.update(cycle=envelope["time"], notifications=envelope["notifications"], open_work_orders=progress.open_work_orders(envelope))
         line = json.dumps(receipt, separators=(",", ":"), ensure_ascii=False)
         if refusal is not None:

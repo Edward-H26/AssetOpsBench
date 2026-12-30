@@ -77,3 +77,20 @@ def test_two_excursions_have_distinct_evidence_even_if_notifications_repeat(serv
     board.add_notifications([first, second, second])
     board.add_changes({"alarms": [{"first_t": 22, "channel": "x"}]})
     assert board.alarms == [{"channel": "x", "first_t": t} for t in (2, 21)]
+
+
+@pytest.mark.parametrize("server", [False, True])
+def test_alert_timing_on_board(server):
+    surface = AobSurface()
+    board = Board(clock_runs=True, server=server)
+    timing = dict(latest_sample=20, last_close=23, last_deterioration=21)
+    receipt = dict(cycle=23, steps_left=25, budget_left=100, price=10, open_work_orders=[], observation_timing=timing)
+    receipt["recent_events"] = ["t=21 deterioration alert", "t=23 wo-3 pump closed"]
+    board.update_status(surface.parse("no_call", "no_call", "{}\n" + json.dumps(receipt), board))
+    assert "\n".join(receipt["recent_events"]) in board._render_status()
+    assert "No sample received yet" in board._render_status()
+    board.update_status({"observation_timing": dict(timing, latest_sample=23)})
+    assert "No sample received yet" not in board._render_status()
+    if server:
+        board.verifications["p"] = dict(status="verified", consistent=True, recovery_posterior=0.0)
+        assert "recovery posterior=0.0" in board._verdict({"prediction_id": "p"})

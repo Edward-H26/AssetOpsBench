@@ -465,7 +465,7 @@ class Board:
         if envelope.get("static_visit_settled"):
             for order in self.open_orders():
                 order.update(status="closed", closed_t=self.time)
-        for key in ("time", "budget_left", "steps_left", "open_work_orders", "episode_over", "recorded_from", "recorded_until", "unrecorded"):
+        for key in ("time", "observation_timing", "recent_events", "budget_left", "steps_left", "open_work_orders", "episode_over", "recorded_from", "recorded_until", "unrecorded"):
             if key in envelope:
                 self.status[key] = copy.deepcopy(envelope[key])
         for row in envelope.get("open_work_orders") or []:
@@ -1186,6 +1186,17 @@ class Board:
             lines.append(REVISION_OPEN.format(components=", ".join(self.revisable_components())))
         if self.evidence or self.summaries:
             lines.append(f"Evidence so far: {len(self.evidence) + len(self.absorbed_ids)} values from {self.observations} observation(s).")
+        timing = self.status.get("observation_timing")
+        if timing:
+            if self.status.get("recent_events"):
+                lines.append("Recent history (t = environment cycle, step = interaction, oldest first)")
+                lines.extend(self.status["recent_events"])
+            latest = timing["latest_sample"]
+            times = [t for t in (timing["last_close"], timing["last_deterioration"]) if t is not None]
+            lines.append(f"Newest sample received: {latest}. Last close: {timing['last_close']}. "
+                         f"Last deterioration: {timing['last_deterioration']}.")
+            if times and (latest is None or latest < max(times)):
+                lines.append("No sample received yet from the latest change or later.")
         lines += self._order_lines()
         lines += self._held_lines()
         no_progress = self._no_progress_line()
@@ -1217,6 +1228,10 @@ class Board:
         elif self.pending_verifications():
             line = self._unverified_line()
         else:
+            timing = self.status.get("observation_timing")
+            if timing and timing["last_deterioration"] is not None and (
+                    timing["latest_sample"] is None or timing["latest_sample"] < timing["last_deterioration"]):
+                return []
             line = (ALL_CONFIRMED if self.server else ALL_VERIFIED) if self.all_verified() else ""
         return [line] if line else []
 
@@ -1549,6 +1564,9 @@ class Board:
     def _verdict(self, order):
         verdict = self.verifications.get(order["prediction_id"]) or {}
         if self.server or not verdict:
+            if self.server and "observation_timing" in self.status and str(verdict.get("status", "")).startswith("verified"):
+                return (f"prediction checked, consistent={verdict.get('consistent')}, "
+                        f"recovery posterior={verdict.get('recovery_posterior')}")
             return verdict.get("status", "not verified")
         return f"{verdict['status']}, consistent {verdict['consistent']}, {verdict['message']}"
 

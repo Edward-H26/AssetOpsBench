@@ -80,7 +80,7 @@ Three samples is a development parameter, not a calibrated threshold.
 Run from the repository root with a fresh output directory.
 
 ```sh
-python -m CausalDiagnosis.environment.scripted_cases.peter_eight.prepare_budget --dynamic-budget 300 --rearm-alarms --incident-budget --output runs/peter_v2_presets
+python -m CausalDiagnosis.environment.scripted_cases.peter_eight.prepare_budget --dynamic-budget 300 --rearm-alarms --incident-budget --deterioration-alerts --output runs/peter_v2_presets
 ```
 
 The existing budget stop, time limits and scoring remain in force.
@@ -93,3 +93,28 @@ transition, including during thinking, queuing and downtime. The next receipt
 shows the event cycle and the current balance. After two grants, new incidents
 still notify without adding funds. The notification reveals that a new fault
 occurred but omits its component and level. Sensor alarms remain independent.
+
+The optional --deterioration-alerts switch publishes a deterioration_alert
+for every actual decline, including a relapse, further decline, or return
+to a faulty state when a temporary repair expires. A wait wakes on the event.
+The next response carries its cycle without the component or severity. A
+separate budget_adjustment appears only when the existing grant rule applies.
+This is a simulated condition monitor with perfect detection of declines.
+Omit the switch to reproduce the original V2 budget experiment.
+
+With --deterioration-alerts, notifications contain new events only.
+Each receipt also repeats recent_events in emission order, retaining the
+last 12 work order, deterioration and credit events, four reads and six other
+actions. The environment cycle t can stay fixed across multiple agent steps.
+A repeated page retains its original sample time even when no new fields
+were disclosed. An empty page is marked separately.
+This history is for display only. Channel alarms stay in notifications.
+The observation_timing field tracks the newest sample across all groups,
+even if a subsequent read returns older data or no data.
+
+An alert may arrive while an order is queued (open), during downtime
+(in_repair), or after completion (closed). Events in one cycle retain
+their original order. An alert does not identify the affected component.
+A close does not establish recovery. If the rig deteriorates after a close
+and before the next measurement, that measurement alone cannot establish
+the state between those events. No automatic retry or diagnosis follows.

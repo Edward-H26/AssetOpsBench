@@ -169,6 +169,7 @@ def test_healthy_control(world, extra):
 @pytest.mark.parametrize("incident", [False, True])
 def test_close_and_new_drop_same_cycle(world, incident):
     env = start(world, 6, full=incident)
+    env.config.deterioration_alerts = incident
     env.config.rearm_alarms = env.config.incident_budget = incident
     diagnose(env)
     order(env, "valve")
@@ -184,6 +185,9 @@ def test_close_and_new_drop_same_cycle(world, incident):
     assert [e["event"] for e in env.log if e.get("component") == "cooler" and e["t_start"] == 13] == [
         "work_order_closed", "scheduled_drop"]
     if incident:
+        assert [e["t_end"] for e in events(env, "deterioration_alert")] == [3, 13]
+        assert [n["event"] for n in outcome["notifications"] if n["t"] == 13][:2] == [
+            "work_order_closed", "deterioration_alert"]
         # The incident occurs during downtime at t=3, before sampling resumes at t=6.
         assert [e["t_end"] for e in events(env, "budget_adjustment")] == [3]
     order(env, "cooler")
@@ -502,3 +506,77 @@ def test_incident_grants_cap_does_not_silence_new_incidents(world):
     assert len(events(env, "budget_adjustment")) == 2
     assert [e["t_end"] for e in events(env, "incident_alert")] == [9]
     assert env.budget_left() == 700 - env.prices_paid
+
+
+@pytest.mark.parametrize("incident", [True, False])
+def test_worsening_wakes_wait_without_monitoring_or_extra_grants(tmp_path, world, incident):
+    from CausalDiagnosis.environment.scripted_cases.peter_eight.prepare_budget import prepare
+    prepare(tmp_path / "grid", 300, rearm=incident, incident=incident, alerts=True)
+    for n in range(1, 9):
+        name = f"local_eight_scn{n}.json"
+        _, cfg = load_config(str(tmp_path / "grid" / name))
+        assert cfg.deterioration_alerts == (3 <= n <= 6)
+        if not cfg.has_clock():
+            assert (tmp_path / "grid" / name).read_bytes() == (CONFIGS / name).read_bytes()
+    _, cfg = load_config(str(tmp_path / "grid/local_eight_scn3.json"))
+    [(_, _, _, config)] = episode_plan(cfg, [0], *world, None)
+    env = RecordedRigEnv(*world, config)
+    env.reset(0)
+    for t in (1, 11, 21):
+        reply = act(env, "wait_for_notification", timeout=15)
+        assert env.time == t + 1
+        alert, = [n for n in reply["notifications"] if n["event"] == "deterioration_alert"]
+        assert alert["t"] == t and not {"component", "from_level", "to_level", "cause"}.intersection(alert)
+        assert reply["budget_left"] == (500 if incident else 300)
+        assert not act(env, "no_call")["notifications"]
+    assert len(events(env, "budget_adjustment")) == int(incident)
+
+
+def test_expiring_emergency_repair_notifies_without_grant(world):
+    env = start(world, 3)
+    env.config.deterioration_alerts = env.config.incident_budget = env.config.rearm_alarms = True
+    diagnose(env)
+    act(env, "create_work_order", component="valve", mode="emergency", prediction_id="", evidence_ids=CITE)
+    act(env, "no_call", think=14)
+    assert [e["t_end"] for e in events(env, "emergency_expired")] == [12]
+    assert [e["t_end"] for e in events(env, "deterioration_alert")] == [1, 11, 12]
+    assert [e["t_end"] for e in events(env, "budget_adjustment")] == [1]
+
+
+@pytest.mark.parametrize("drop,phase", [(1, "open"), (3, "open"), (4, "in_repair"), (5, None), (6, None)])
+def test_alert_phase_survives_a_batch_of_cycles(world, drop, phase):
+    env = start(world, 6)
+    env.config.deterioration_alerts = True
+    env.clock.schedule = [dict(t=drop, component="cooler", to_level=20)]
+    diagnose(env)
+    order(env, "pump")
+    reply = act(env, "no_call", think=7)
+    alert, = [n for n in reply["notifications"] if n["event"] == "deterioration_alert"]
+    assert alert["orders_at_alert"] == ({"wo-1": phase} if phase else {})
+    assert alert["last_close_before_alert"] == (None if phase else {"id": "wo-1", "cycle": 5})
+    assert not reply["open_work_orders"]
+    assert reply["observation_timing"] == dict(latest_sample=-1, last_close=5, last_deterioration=drop)
+    history = reply["recent_events"]
+    assert "t=0 agent step=2 submit_diagnosis" in history
+    assert "t=0 agent step=3 wo-1 pump open" in history
+    began = history.index("t=3 env wo-1 in_repair")
+    close = history.index("t=5 env wo-1 pump closed")
+    change = history.index(f"t={drop} env deterioration alert")
+    if phase == "open":
+        assert change < began
+    elif phase == "in_repair":
+        assert began < change < close
+    else:
+        assert close < change
+    followup = act(env, "no_call")
+    assert not followup["notifications"]
+    assert followup["recent_events"] == history
+    for cycle in [2, 6, 1]:
+        reply = act(env, "read_recorded", tool="history", sensor_group="tier1", fields=[FIELD],
+                    start=cycle, end=cycle+1, offset=0, limit=1)
+        assert reply["observation_timing"]["latest_sample"] == (2 if cycle == 2 else 6)
+        assert reply["recent_events"][-1].endswith(f"read tier1 newest sample t={cycle}")
+    repeated = act(env, "read_recorded", tool="history", sensor_group="tier1", fields=[FIELD],
+                   start=1, end=2, offset=0, limit=1)
+    assert repeated["recent_events"][-1].endswith("newest sample t=1 (repeat)")
+    assert repeated["observation_timing"]["latest_sample"] == 6

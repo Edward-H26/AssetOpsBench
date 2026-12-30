@@ -8,7 +8,7 @@ from CausalDiagnosis.experiments.episode_runners.run_configuration import load_c
 CONFIGS = Path(__file__).parent / "configs"
 
 
-def prepare(output, dynamic_budget, *, rearm=False, incident=False):
+def prepare(output, dynamic_budget, *, rearm=False, incident=False, alerts=False):
     if incident and (dynamic_budget != 300 or not rearm):
         raise ValueError("incident mode needs --dynamic-budget 300 --rearm-alarms")
     if dynamic_budget not in (300, 600):
@@ -18,11 +18,13 @@ def prepare(output, dynamic_budget, *, rearm=False, incident=False):
         source = CONFIGS / f"local_eight_scn{n}.json"
         target = output / source.name
         _, config = load_config(str(source))
-        if config.has_clock() and (rearm or dynamic_budget != config.budget):
+        if config.has_clock() and (alerts or rearm or dynamic_budget != config.budget):
             preset = json.loads(source.read_text(encoding="utf-8"))
             switches = preset.setdefault("switches", {})
             if dynamic_budget != config.budget:
                 switches["budget"] = dynamic_budget
+            if alerts:
+                switches["deterioration_alerts"] = "on"
             if incident:
                 switches["incident_budget"] = "on"
             if rearm:
@@ -41,5 +43,6 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--rearm-alarms", action="store_true")
     parser.add_argument("--incident-budget", action="store_true")
+    parser.add_argument("--deterioration-alerts", action="store_true")
     args = parser.parse_args()
-    prepare(args.output, args.dynamic_budget, rearm=args.rearm_alarms, incident=args.incident_budget)
+    prepare(args.output, args.dynamic_budget, rearm=args.rearm_alarms, incident=args.incident_budget, alerts=args.deterioration_alerts)

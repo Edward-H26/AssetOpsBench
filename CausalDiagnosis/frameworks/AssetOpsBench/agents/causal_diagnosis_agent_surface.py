@@ -245,6 +245,9 @@ class AobSurface(Surface):
             self.calls += 1
         data = {}
         if receipt is not None:
+            if "observation_timing" in receipt:
+                data["observation_timing"] = receipt["observation_timing"]
+                data["recent_events"] = receipt.get("recent_events", [])
             data.update(budget_left=receipt.get("budget_left"), steps_left=receipt.get("steps_left"))
             if "cycle" in receipt:  # the meter writes the cycle on every call of a clocked row, whatever the row serves
                 self.clock = True

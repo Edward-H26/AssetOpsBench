@@ -138,7 +138,10 @@ class RecordedRigEnv(HydraulicRigEnv):
             if new:
                 served.append(self._recorded_observation(c, new))
                 self._released.setdefault(c, set()).update(new)
-        self._entry("read", t_start, think, price, tool=tool, sensor_group=group, cycles=len(page), stopped=stopped, served=served)
+        entry = self._entry("read", t_start, think, price, tool=tool, sensor_group=group, cycles=len(page), stopped=stopped, served=served)
+        if self.config.deterioration_alerts:
+            # The page includes repeated measurements. served contains newly disclosed fields only.
+            entry["latest_returned_t"] = max(page, default=None)
         return {"tool": tool, "sensor_group": group, "cycles": page, "paid": paid, "price": price,
                 "observations": [o["n"] for o in served]}, None
 
