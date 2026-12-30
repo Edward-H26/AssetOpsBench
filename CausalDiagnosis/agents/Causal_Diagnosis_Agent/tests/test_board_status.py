@@ -340,3 +340,11 @@ def test_repeated_lists_the_calls_made_more_than_once_and_the_status_line_reads_
     assert line in _status(board)
     monkeypatch.setattr(Board, "repeated", lambda self: [])  # the control: the line reads repeated() and no other record
     assert core_texts.REPEATED.split("{")[0] not in _status(board)
+
+
+def test_budget_notice_updates_total_without_replacing_the_latest_balance():
+    board = _board(clock_runs=True)
+    board.profile["budget"] = 300
+    board.status["budget_left"] = 380
+    board.add_notifications([{"event": "budget_adjustment", "t": 4, "budget_total": 500, "remaining_budget": 390}])
+    assert "Budget left 380 of 500." in board.limits_line()

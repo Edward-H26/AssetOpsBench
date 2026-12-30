@@ -57,6 +57,7 @@ HIDDEN_FIELDS = ("cycle", "combination", "combination_after", "unnecessary", "hi
 HIDDEN_EVENTS = ("scheduled_drop", "hazard_drop", "order_ineffective", "emergency_expired", MISDIAGNOSIS_EVENT)
 # the public system events that notify, the alarms only of the sensor groups the agent has paid for
 NOTIFYING_EVENTS = ("work_order_executed", "work_order_closed", "failure", "alarm")
+ALL_NOTIFICATIONS = (*NOTIFYING_EVENTS, "budget_adjustment", "incident_alert")
 WRITE_LOCK_REASON = "a diagnosis or a declaration was already submitted"
 # the reason of a further diagnosis after the one revision that the switch revise_after_repair accepts
 REVISED_REASON = "the diagnosis was already revised once"
@@ -85,6 +86,8 @@ def clock_block(config):
     time reminder is on, the block states it last, in the words of the contract's time_reminder entry, so that the block of
     every other configuration keeps its bytes."""
     block = copy.deepcopy(contract.clock(config.asset_id))
+    if config.incident_budget:
+        block["notifying_events"] = list(ALL_NOTIFICATIONS)
     block.update(mode=config.clock_mode, seconds_per_cycle=config.seconds_per_cycle, think_seconds_per_cycle=config.think_seconds_per_cycle,
                  durations={name: config.tool_duration(name) for name in contract.tools_of(contract.ACTION_SERVER)})
     nouns = outside_nouns(config)
@@ -189,6 +192,8 @@ class HydraulicRigEnv:
         self._step_charges = 0
         self._step_messages = []
         self._run_visit = None  # the visit of the run of orders: the last step was an accepted standard order of it
+        self._extra_budget = 0
+        self._affected = {c for c, v in self.clock.levels.items() if v != self.config.healthy[c]}
         self._alarmed = set()
         self._normal_runs = {}  # notified channel -> consecutive normal operating samples
         self._paid_groups = set()  # the sensor groups of the reads that served a reading, which _entry keeps
@@ -340,13 +345,13 @@ class HydraulicRigEnv:
 
     def budget_left(self):
         """The budget less the prices paid, which never moves with the downtime or a penalty."""
-        return self.config.budget - self.prices_paid
+        return self.config.budget + self._extra_budget - self.prices_paid
 
     def notifications(self):
         """The messages of the public events logged since the previous step, in log order, then the timeout of a wait that
         reached it and the stop of an episode that ended (the message types of ARE's notification system). Hidden events
         and the agent's own actions never notify."""
-        messages = [self._notification(e) for e in self.log[self._notified:] if e["step"] is None and e["event"] in NOTIFYING_EVENTS]
+        messages = [self._notification(e) for e in self.log[self._notified:] if e["step"] is None and e["event"] in ALL_NOTIFICATIONS]
         messages += self._step_messages
         if self.done:
             messages.append(Message(MessageType.ENVIRONMENT_STOP, f"The episode ended ({self.log[-1]['reason']}).", self.time)
@@ -363,12 +368,15 @@ class HydraulicRigEnv:
                                          + (" Restoration has not been confirmed by this notice."
                                             if self.config.has_clock() else "")),
             "failure": lambda: "A component failed.",
+            "incident_alert": lambda: "New equipment incident. No further budget grants are available.",
+            "budget_adjustment": lambda: (f"New equipment incident. Budget increased by {public['amount']}. "
+                                          f"Balance at adjustment: {public['remaining_budget']} of {public['budget_total']}."),
             "alarm": lambda: f"The channel {public['channel']} left its normal range at cycle {entry['t_end']}.",
         }[entry["event"]]()
         return Message(MessageType.ENVIRONMENT_NOTIFICATION, text, entry["t_end"]).as_dict(event=entry["event"], **fields)
 
     def _notification_pending(self):
-        return any(e["step"] is None and e["event"] in NOTIFYING_EVENTS for e in self.log[self._notified:])
+        return any(e["step"] is None and e["event"] in ALL_NOTIFICATIONS for e in self.log[self._notified:])
 
     # ----- the step -----
     def step(self, action, think_cycles=0):
@@ -441,6 +449,11 @@ class HydraulicRigEnv:
             self.cost += charge
             self.ledger["downtime"] += charge
             self._record(events)
+            if self.config.incident_budget and played is not None and not self.clock.temporary:
+                # A close at t+1 must not count as a healthy operating sample at t.
+                if self.clock.levels == self.config.healthy and not any(
+                        e["event"] == "work_order_closed" and e["t"] > t for e in events):
+                    self._affected.clear()
             advanced.append((t, played))
         return advanced
 
@@ -457,6 +470,9 @@ class HydraulicRigEnv:
             fields = {k: v for k, v in e.items() if k not in ("event", "t")}
             self.log.append({"event": e["event"], "step": None, "t_start": e["t"], "t_end": e["t"], "class": "system", "cost": cost, **fields})
 
+            if self.config.incident_budget and e["event"] in ("scheduled_drop", "hazard_drop"):
+                self._incident_notice(e)
+
     def _charge_misdiagnosis(self, t, price):
         """Log the misdiagnosis price of a wrong diagnosis as a hidden system entry at the cycle of its write and add it to
         the hidden ledger beside the failure penalties, where no counter, reply, notification or release shows it."""
@@ -464,6 +480,25 @@ class HydraulicRigEnv:
         self.cost += price
         self.ledger["penalties"] += price
         self.log.append({"event": MISDIAGNOSIS_EVENT, "step": None, "t_start": t, "t_end": t, "class": "system", "cost": price})
+
+    def _incident_notice(self, drop):
+        """Publish once at the actual transition, independent of reads, sampling and work order progress."""
+        component = drop["component"]
+        healthy = self.config.healthy[component]
+        if drop["to_level"] == healthy or component in self._affected:
+            return
+        self._affected.add(component)
+        if drop["from_level"] != healthy or drop.get("cause") == "collateral":
+            return
+        t = drop["t"]
+        notice = {"event": "incident_alert", "step": None, "class": "system", "cost": 0, "t_start": t, "t_end": t}
+        if self._extra_budget < priced.MAX_INCIDENT_GRANTS * priced.INCIDENT_GRANT:
+            before = self.budget_left()
+            self._extra_budget += priced.INCIDENT_GRANT
+            notice.update(event="budget_adjustment", amount=priced.INCIDENT_GRANT,
+                          budget_total=self.config.budget + self._extra_budget,
+                          previous_balance=before, remaining_budget=self.budget_left())
+        self.log.append(notice)
 
     def _monitored_alarms(self, paid):
         """Track excursions only for covered channels, once per played sample even on multi-cycle steps."""
@@ -546,7 +581,7 @@ class HydraulicRigEnv:
     def _charge(self, action, price, think):
         """Charge a price, or refuse for lack of budget and end the episode. Returns whether the price was charged. The
         budget limits the prices paid alone, so the downtime and the penalties of the ledger never stop an action."""
-        if not priced.affordable(self.config, self.prices_paid, price):
+        if not priced.affordable(self.config, self.prices_paid, price, self._extra_budget):
             self._log_refusal(action, "budget", self.time, think)
             self._end("budget")
             return False

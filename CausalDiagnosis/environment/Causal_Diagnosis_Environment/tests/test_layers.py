@@ -19,7 +19,7 @@ from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.recorded_history_env 
 LADDER = ("base", "priced", "real_time", "advanced_real_time", "repair_rules", "deterioration")
 # the small switches of every big layer, which the registry of the layers must name
 SWITCH_NAMES = {"base": (), "priced": ("read_prices", "part_prices", "repair_charge", "budget", "misdiagnosis"),
-                "real_time": ("clock_mode", "think_seconds_per_cycle", "time_tools", "time_reminder", "rearm_alarms"),
+                "real_time": ("clock_mode", "think_seconds_per_cycle", "time_tools", "time_reminder", "incident_budget", "rearm_alarms"),
                 "advanced_real_time": ("read_per_cycle", "lead_time", "repair_downtime", "downtime_rate"),
                 "repair_rules": ("dependencies", "priority", "visit", "emergency", "fix_history", "revise_after_repair"),
                 "deterioration": ("deterioration", "collateral", "failure")}
@@ -73,6 +73,8 @@ CLOCK_NEEDS = {"time_reminder": "clock_mode", "rearm_alarms": "clock_mode"}
 def _also_needed(name):
     """The switches that a composition of one switch takes beside the switches it needs: the part prices where its cost unit
     needs them, and the clock where it counts cycles."""
+    if name == "incident_budget":
+        return ["clock_mode", "rearm_alarms", "budget"]
     return [*([UNIT_NEEDS[name]] if name in UNIT_NEEDS else []), *([CLOCK_NEEDS[name]] if name in CLOCK_NEEDS else [])]
 
 
@@ -139,10 +141,8 @@ def test_the_base_composition_holds_every_switch_at_its_off_value_and_the_full_o
 
 
 def test_a_toggle_stays_off_in_every_composition_of_big_layers_and_only_its_setting_turns_it_on():
-    """The time reminder of the real-time clock and the revision after repair of the repair rules are the two toggles: no row of
-    the ladder turns either on, a setting of the switch does, the time reminder on a row with a clock and the revision on every row,
-    and the JSON leaves each out while it is off."""
-    assert [name for _layer, name, switch in _switches() if switch.toggle] == ["time_reminder", "rearm_alarms", "revise_after_repair"]
+    """Optional toggles stay off on the published ladder and are omitted from the default JSON."""
+    assert [name for _layer, name, switch in _switches() if switch.toggle] == ["time_reminder", "incident_budget", "rearm_alarms", "revise_after_repair"]
     for k in range(6):
         row = layers.compose({"layers": list(LADDER[1:k + 1])})
         assert row.time_reminder is False and "time_reminder" not in row.to_json(), LADDER[k]
@@ -420,7 +420,7 @@ def test_under_every_single_switch_composition_the_oracle_has_a_cost_and_a_rewar
     played, refused = [], []
     for _layer, name, switch in _switches():
         try:
-            clock = {CLOCK_NEEDS[name]: "on"} if name in CLOCK_NEEDS else {}
+            clock = {n: "on" for n in _also_needed(name) if n != UNIT_NEEDS.get(name)}
             config = layers.compose({"switches": {**clock, **{need: "on" for need, _reason in switch.needs}, name: _setting(name)}})
         except ValueError as problem:
             assert "the cost unit is" in str(problem), name

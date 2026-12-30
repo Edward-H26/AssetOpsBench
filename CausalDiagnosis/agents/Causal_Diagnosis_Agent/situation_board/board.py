@@ -444,7 +444,8 @@ class Board:
         the board and the closing summary print the same line."""
         clock = (f"Time {self.time} of {self.horizon} cycles ({self.cycles_left} left{'' if self.clock_runs else ', no clock runs'})."
                  if self.horizon != asset_rules.UNLIMITED else f"Time {self.time}, no horizon (no clock runs).")
-        budget = (f"Budget left {text_formatting.fmt(self.budget_left)} of {text_formatting.fmt((self.profile or {}).get('budget'))}." if self.budget_limited
+        total = self.status.get("budget_total", (self.profile or {}).get("budget"))
+        budget = (f"Budget left {text_formatting.fmt(self.budget_left)} of {text_formatting.fmt(total)}." if self.budget_limited
                   else "No budget limit (every tool is free).")
         steps = f"Steps left {self.steps_left} (refused calls count)." if self.steps_left != asset_rules.UNLIMITED else "No step cap."
         return f"{clock} {budget} {steps}"
@@ -657,7 +658,9 @@ class Board:
                 continue
             kind = item.get("event") or item.get("kind") or "event"
             t = item.get("t_end", item.get("t", item.get("first_t")))
-            if kind == "work_order_executed" and item.get("id"):
+            if kind == "budget_adjustment" and "budget_total" in item:
+                self.status["budget_total"] = item["budget_total"]
+            elif kind == "work_order_executed" and item.get("id"):
                 self._repair_started.add(item["id"])
             elif kind == "work_order_closed":
                 self.add_changes({"alarms": [], "work_orders_closed": [{"id": item.get("id"), "component": item.get("component"),

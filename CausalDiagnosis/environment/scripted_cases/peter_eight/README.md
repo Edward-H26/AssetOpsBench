@@ -73,3 +73,23 @@ The next interaction delivers all channel notifications together, preserving eac
 alarm/cycle/channel evidence ID. A wait can wake up early. No action is forced.
 An abnormal channel that continues outside its band does not trigger another alert.
 Three samples is a development parameter, not a calibrated threshold.
+
+
+## V2 development grid
+
+Run from the repository root with a fresh output directory.
+
+```sh
+python -m CausalDiagnosis.environment.scripted_cases.peter_eight.prepare_budget --dynamic-budget 300 --rearm-alarms --incident-budget --output runs/peter_v2_presets
+```
+
+The existing budget stop, time limits and scoring remain in force.
+S1, S2, S7 and S8 retain their original configurations. In S3 through S6, a new component
+fault can add 200 to the initial 300, at most twice. The component must have
+been healthy and unaffected since the last healthy operating cycle of the whole
+rig. Further deterioration of the same fault adds nothing.
+The environment emits a public incident notice and credits the budget at the
+transition, including during thinking, queuing and downtime. The next receipt
+shows the event cycle and the current balance. After two grants, new incidents
+still notify without adding funds. The notification reveals that a new fault
+occurred but omits its component and level. Sensor alarms remain independent.

@@ -6,6 +6,8 @@ every price is zero and no budget stops the episode, so the cost of an episode c
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.layers.small_switch import Switch, asset_value
 
 NAME = "priced"
+INCIDENT_GRANT = 200
+MAX_INCIDENT_GRANTS = 2
 FIELDS = ("prices.read", "prices.parts", "prices.repair_charge", "budget", "prices.misdiagnosis")
 
 
@@ -64,10 +66,10 @@ def tool_price(config, tool):
     return 0
 
 
-def affordable(config, prices_paid, price):
+def affordable(config, prices_paid, price, extra=0):
     """Whether the budget pays a price on top of the prices paid, which an episode without a budget always does. The budget
     limits the prices paid alone, so the downtime and the penalties of the hidden ledger never stop an action."""
-    return config.budget is None or prices_paid + price <= config.budget
+    return config.budget is None or prices_paid + price <= config.budget + extra
 
 
 def cheapest_group(read_prices, sensor_groups, channels):

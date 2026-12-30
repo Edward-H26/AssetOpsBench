@@ -203,7 +203,10 @@ def alarm_policy(config, original):
     return ("Only groups with a returned reading are monitored. After an alarm, the channel must have "
             f"{real_time.REARM_NORMAL_SAMPLES} consecutive normal readings during operation before another excursion "
             "can raise a new alarm. Stopped cycles supply no readings. Alarm notices identify the channel and cycle, "
-            "not the cause or measured value.")
+            "not the cause or measured value."
+            + (" Independent of sensor monitoring, a new component fault raises an incident notice immediately, even during repairs. "
+               "It adds 200 to the initial 300 once per newly affected component, at most twice (700 total). A component qualifies again "
+               "after the whole asset operates normally. Actual charges remain unchanged." if config.incident_budget else ""))
 
 
 def alarm_once_sentence(shown_by):

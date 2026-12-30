@@ -16,7 +16,7 @@ from CausalDiagnosis.datasets.dataset_loader.profile_registry import get_profile
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.layers.small_switch import Switch, asset_value
 
 NAME = "real_time"
-FIELDS = ("clock_mode", "seconds_per_token", "think_seconds_per_cycle", "time_tools", "time_reminder", "rearm_alarms")
+FIELDS = ("clock_mode", "seconds_per_token", "think_seconds_per_cycle", "time_tools", "time_reminder", "rearm_alarms", "incident_budget")
 REARM_NORMAL_SAMPLES = 3
 CLOCK_MODES = ("declared", "generation_time", "instant", "generated_tokens")
 # the mode whose thinking time is the tokens the agent's model generated since the previous call times seconds_per_token, so
@@ -48,6 +48,8 @@ SWITCHES = {s.name: s for s in (
     # off in every registered preset
     Switch("time_reminder", ("time_reminder",), off=lambda profile: {"time_reminder": False}, on=lambda profile: {"time_reminder": True},
            toggle=True),
+    Switch("incident_budget", ("incident_budget",), off=lambda profile: {"incident_budget": False},
+           on=lambda profile: {"incident_budget": True}, toggle=True),
     Switch("rearm_alarms", ("rearm_alarms",), off=lambda profile: {"rearm_alarms": False},
            on=lambda profile: {"rearm_alarms": True}, toggle=True),
 )}

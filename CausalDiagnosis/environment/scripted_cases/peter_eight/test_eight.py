@@ -166,8 +166,10 @@ def test_healthy_control(world, extra):
     assert finish(env)["pass"] == (not extra)
 
 
-def test_close_and_new_drop_same_cycle(world):
-    env = start(world, 6)
+@pytest.mark.parametrize("incident", [False, True])
+def test_close_and_new_drop_same_cycle(world, incident):
+    env = start(world, 6, full=incident)
+    env.config.rearm_alarms = env.config.incident_budget = incident
     diagnose(env)
     order(env, "valve")
     order(env, "pump")
@@ -181,6 +183,9 @@ def test_close_and_new_drop_same_cycle(world):
     assert all(n["event"] != "scheduled_drop" for n in outcome["notifications"])
     assert [e["event"] for e in env.log if e.get("component") == "cooler" and e["t_start"] == 13] == [
         "work_order_closed", "scheduled_drop"]
+    if incident:
+        # The incident occurs during downtime at t=3, before sampling resumes at t=6.
+        assert [e["t_end"] for e in events(env, "budget_adjustment")] == [3]
     order(env, "cooler")
     finish(env)
     assert tuple(env.log[-1]["final"]) == HEALTHY
@@ -383,10 +388,11 @@ def test_alarm_grid_preserves_questions_and_static_presets(tmp_path, budget):
             assert "3 consecutive" in text and "once per channel" not in text
 
 
-@pytest.mark.parametrize("rearm", [False, True])
-def test_s3_recurrence_after_full_repair(world, rearm):
+@pytest.mark.parametrize("rearm, incident", [(False, False), (True, False), (True, True)])
+def test_s3_recurrence_after_full_repair(world, rearm, incident):
     _, cfg = load_config(str(CONFIGS / "local_eight_scn3.json"))
     cfg.rearm_alarms = rearm
+    cfg.incident_budget = incident
     [(_, _, _, config)] = episode_plan(cfg, [0], *world, None)
     env = RecordedRigEnv(*world, config)
     env.reset(0)
@@ -403,7 +409,12 @@ def test_s3_recurrence_after_full_repair(world, rearm):
     before = env.budget_left()
     reply = act(env, "wait_for_notification", timeout=3)
     alarms = [x for x in reply["notifications"] if x.get("event") == "alarm"]
-    assert env.budget_left() == before
+    assert env.budget_left() == before + (200 if incident else 0)
+    if incident:
+        assert [e["t_end"] for e in events(env, "budget_adjustment")] == [1, 21]
+        assert reply["budget_left"] == 700 - env.prices_paid
+        grant, = [e for e in reply["notifications"] if e.get("event") == "budget_adjustment"]
+        assert grant["remaining_budget"] == reply["budget_left"] and "component" not in grant
     assert all("component" not in x and "to_level" not in x and "value" not in x for x in alarms)
     assert (env.time, len(alarms)) == ((22, 13) if rearm else (23, 0))
     assert all(x["t"] == 21 for x in alarms)
@@ -431,3 +442,63 @@ def test_alarm_rearming_requires_normal_samples_not_elapsed_time(world, monkeypa
     assert [e["t_end"] for e in events(env, "alarm")[before:]] == [10, 19]
     env.reset(0)
     assert not env._normal_runs and not env._alarm_paid
+
+
+def test_incident_grid(tmp_path, world):
+    from CausalDiagnosis.environment.scripted_cases.peter_eight.prepare_budget import prepare
+
+    prepare(tmp_path / "grid", 300, rearm=True, incident=True)
+    for n in range(1, 9):
+        path = tmp_path / "grid" / f"local_eight_scn{n}.json"
+        _, cfg = load_config(str(path))
+        assert cfg.incident_budget == (3 <= n <= 6)
+        if not cfg.incident_budget:
+            assert path.read_bytes() == (CONFIGS / path.name).read_bytes()
+    _, cfg = load_config(str(tmp_path / "grid/local_eight_scn3.json"))
+    [(_, _, _, config)] = episode_plan(cfg, [0], *world, None)
+    env = RecordedRigEnv(*world, config)
+    env.reset(0)
+    reply = act(env, "no_call", think=4)
+    assert reply["budget_left"] == 500
+    grant, = reply["notifications"]
+    assert grant["event"] == "budget_adjustment" and grant["t"] == 1
+    assert grant["previous_balance"] == 300 and grant["remaining_budget"] == 500
+    for _ in range(2):
+        act(env, "read_recorded", tool="history", sensor_group="tier3", fields=sorted(env._group_fields("tier3")),
+            start=-5, end=0, offset=0, limit=5)
+    act(env, "no_call", think=18)
+    assert [e["t_end"] for e in events(env, "budget_adjustment")] == [1]
+    assert env.budget_left() == 500 - env.prices_paid
+    env.reset(0)
+    assert env.budget_left() == 300
+
+
+def test_incident_wakes_wait_while_order_is_queued(world):
+    _, cfg = load_config("deterioration")
+    cfg.incident_budget = cfg.rearm_alarms = True
+    env = RecordedRigEnv(*world, cfg)
+    env.reset(5)
+    act(env, "read_recorded", tool="history", sensor_group="tier3", fields=sorted(env._group_fields("tier3")),
+        start=-5, end=0, offset=0, limit=5)
+    diagnose(env)
+    act(env, "no_call", think=6)
+    before = order(env, "cooler")["budget_left"]
+    reply = act(env, "wait_for_notification", timeout=5)
+    assert reply["open_work_orders"][0]["status"] == "open"
+    notice, = reply["notifications"]
+    assert notice["event"] == "budget_adjustment" and notice["t"] == 8
+    assert reply["budget_left"] == before + 200 and env.time == 9
+    assert "component" not in notice and "to_level" not in notice
+    assert not act(env, "no_call")["notifications"]
+
+
+def test_incident_grants_cap_does_not_silence_new_incidents(world):
+    env = start(world, 3)
+    env.config.incident_budget = env.config.rearm_alarms = True
+    # Synthetic transitions exercise the grant cap independently of the maintenance schedule.
+    for t in (1, 5, 9):
+        env._affected.discard("accumulator")
+        env._incident_notice(dict(event="scheduled_drop", component="accumulator", t=t, from_level=130, to_level=115))
+    assert len(events(env, "budget_adjustment")) == 2
+    assert [e["t_end"] for e in events(env, "incident_alert")] == [9]
+    assert env.budget_left() == 700 - env.prices_paid
