@@ -103,6 +103,8 @@ class Board:
     alarms: list = field(default_factory=list)
     closed_orders: list = field(default_factory=list)
     orders: dict = field(default_factory=dict)
+    # Public progress for the model only. The planner uses orders and begun_close unchanged.
+    _repair_started: set = field(default_factory=set, init=False, repr=False)
     predictions: dict = field(default_factory=dict)
     verifications: dict = field(default_factory=dict)
     diagnosis: dict = None
@@ -465,6 +467,9 @@ class Board:
         for key in ("time", "budget_left", "steps_left", "open_work_orders", "episode_over", "recorded_from", "recorded_until", "unrecorded"):
             if key in envelope:
                 self.status[key] = copy.deepcopy(envelope[key])
+        for row in envelope.get("open_work_orders") or []:
+            if row.get("status") == "in_repair":
+                self._repair_started.add(row["id"])
         if "open_work_orders" not in self.status:
             return  # a surface that lists no open orders closes an order by its notification, or inside its call where no clock runs
         open_orders = {o["id"]: o for o in self.status["open_work_orders"]}
@@ -652,11 +657,16 @@ class Board:
                 continue
             kind = item.get("event") or item.get("kind") or "event"
             t = item.get("t_end", item.get("t", item.get("first_t")))
-            if kind == "work_order_closed":
+            if kind == "work_order_executed" and item.get("id"):
+                self._repair_started.add(item["id"])
+            elif kind == "work_order_closed":
                 self.add_changes({"alarms": [], "work_orders_closed": [{"id": item.get("id"), "component": item.get("component"),
                                                                         "source": item.get("source", "agent"), "closed_t": t}]})
             elif kind == "alarm" and item.get("channel"):
-                self.add_changes({"alarms": [{"channel": item["channel"], "first_t": item.get("first_t", t)}], "work_orders_closed": []})
+                # Summaries can repeat a continuous excursion. Only actual notifications establish a new alarm.
+                first = item.get("first_t", t)
+                if not any(a["channel"] == item["channel"] and a["first_t"] == first for a in self.alarms):
+                    self.alarms.append({"channel": item["channel"], "first_t": first})
             detail = item.get("message") or ", ".join(f"{k} {text_formatting.fmt(v)}" for k, v in item.items()
                                                        if k not in ("event", "kind", "t", "t_end", "t_start", "class", "step", "cost", "message_type"))
             self.notifications.append({"t": t, "event": kind, "detail": detail})
@@ -1526,7 +1536,9 @@ class Board:
     def _render_orders(self):
         if not self.orders:
             return "## Work orders\nNone created."
-        rows = [(o["id"], o["component"], o["created_t"], o["expected_close_t"], o["status"], o["prediction_id"] or "none", self._verdict(o))
+        rows = [(o["id"], o["component"], o["created_t"], o["expected_close_t"],
+                 "in_repair" if o["status"] == "open" and o["id"] in self._repair_started else o["status"],
+                 o["prediction_id"] or "none", self._verdict(o))
                 for o in self.orders.values()]
         return "## Work orders\n" + text_formatting.table(["id", "component", "created", "expected close", "status", "prediction" if self.server else "repair plan",
                                            "verification"], rows)

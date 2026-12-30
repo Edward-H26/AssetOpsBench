@@ -24,14 +24,14 @@ from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import aob_tool_contr
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.aob_tool_contract import TASK_SERVER
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.cycle_timestamps import episode_timeline
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.briefing import (DECLARATION_RULE, DECLARE_STEP, DIAGNOSTICS_SERVER_SENTENCE, HOLD_SCORING, _finish_line, _limits_paragraph, _lookup_line, _notified_events,
-                                            _repair_sentences, alarm_once_sentence, asset_text, deterioration_sentences, level_line,
+                                            _repair_sentences, alarm_once_sentence, alarm_policy, asset_text, deterioration_sentences, level_line,
                                             misdiagnosis_sentence, n_cycles, opening_sentence, question_sentence, readings_sentence,
                                             repair_cards, repair_sentences, repair_step, revision_sentences, scoring_sentence,
                                             time_sentence, time_values)
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.briefing import listed as _listed
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.work_order_progress import DOCUMENT_STATUS
 
-BRIEFING_VERSION = "aob-v1.23"
+BRIEFING_VERSION = "aob-v1.23-peter.v1"
 EVIDENCE_FORMS = ("obs/<timestamp>/<field> for a value of a telemetry row, with the timestamp and the field as the row shows them",
                   "wo/<wonum> for a work order", "fmea/<source>/<code> for a failure mode")
 ALARM_FORM = "alarm/<cycle>/<channel> for the alarm of a notification"
@@ -330,7 +330,7 @@ def _receipt_sentence(config, row):
     wait = ", then the timeout of a wait that reached it and the end" if _serves(config, "wait_for_notification") else ", then the end"
     (open_word, open_status), (repair_word, repair_status) = DOCUMENT_STATUS.items()
     return ("\nEvery answer ends with one JSON line with the price of the call, the budget left, the steps left, the cycle and the "
-            f"notifications since the previous step of {_notified_events(config)}{wait} of the episode. {ALARM_ONCE} The line also lists "
+            f"notifications since the previous step of {_notified_events(config)}{wait} of the episode. {alarm_policy(config, ALARM_ONCE)} The line also lists "
             "the open work orders, each with its id, its component, the cycle it was created, the cycle it is expected to close and its "
             f"status, {open_word} before the technician arrives and {repair_word} during the repair, which the wo server shows as "
             f"{open_status} and {repair_status}.")

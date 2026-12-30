@@ -31,3 +31,45 @@ The idle tests toggle the diagnostic-server flag on the same engine. They check 
 The AOB adapter previously treated every order without a clock as closed immediately. On S1 and S2 the public profile enables visits. The board now keeps consecutive orders open across idle turns and records closure on a non-order environment call or episode end. S7 and S8 still close inline. The environment, WO reply, duplicate guard, ranking freshness and verifier are unchanged. Both diagnostic settings share the correction to the tool description.
 
 The board tests use scripted AOB response shapes and compare them with the recorded engine at each boundary (finish, a real history call, or the step cap). They exercise both diagnostic flags and check that finish is legal while a static visit remains open. They do not measure whether a model chooses to finish.
+
+## Peter V1 development comparison
+
+Keep the archived presets, AOB questions, seeds, model settings and verifier fixed.
+Generate two separate config directories from the repository root. Use the same directory
+for all three agent configurations in each arm. Both commands require a new output path.
+
+```sh
+python -m CausalDiagnosis.environment.scripted_cases.peter_eight.prepare_budget --dynamic-budget 300 --output /tmp/peter-v1-standard
+python -m CausalDiagnosis.environment.scripted_cases.peter_eight.prepare_budget --dynamic-budget 600 --output /tmp/peter-v1-expanded
+```
+
+Compare V0 with V1 at the original budget first. Then compare V1 with itself on S3-S6
+at 300 and 600. The expanded arm only changes the budget switch on clocked presets.
+Keep each arm in a separate run directory and check label tables for each configuration.
+Static presets are identical across arms and their results can be reused.
+
+The order table shows public repair starts without updating controller scheduling.
+Closure does not confirm restoration. Scheduled deterioration uses fixed target levels.
+The default alarm policy remains in force. A channel in a group with released readings
+can notify once per episode. A later excursion may require a new reading.
+
+### Optional alarms after recovery
+
+Append `--rearm-alarms` to either command with a fresh output directory. The switch
+`rearm_alarms` applies only to clocked scenarios. Compare it at fixed budget first.
+Keep model settings, seeds, server access and the original AOB questions fixed.
+
+| Public event or action | Information available |
+| --- | --- |
+| Order accepted | Tool response and receipt with the outstanding orders |
+| Technician starts or closes an order | Public notification, without an effectiveness verdict |
+| Previously read sensor group | First excursion per channel, then a new excursion after three consecutive normal operating samples when enabled |
+| Failure or episode end | Public failure or end notification under the configured rules |
+| Measurement, history, diagnosis and repair verification | Agent requests evidence via tools under the existing prices |
+| Internal deterioration, true levels and future events | Hidden from the agent |
+
+A new group's history contributes its first alarm only. Stops supply no sample.
+The next interaction delivers all channel notifications together, preserving each
+alarm/cycle/channel evidence ID. A wait can wake up early. No action is forced.
+An abnormal channel that continues outside its band does not trigger another alert.
+Three samples is a development parameter, not a calibrated threshold.

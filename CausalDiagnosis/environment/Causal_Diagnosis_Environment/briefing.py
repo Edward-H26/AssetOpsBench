@@ -23,7 +23,7 @@ from CausalDiagnosis.environment.Causal_Diagnosis_Environment import tool_contra
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import DEFAULT_ASSET, STOPPED
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.layers import layer_5_deterioration_and_failure as deterioration, layer_2_real_time as real_time, layer_4_repair_rules as repair_rules
 
-BRIEFING_VERSION = "v2.21"
+BRIEFING_VERSION = "v2.21-peter.v1"
 # the wall limit of the agent's part of an episode, which the driver enforces for every agent and both briefings state among the
 # ends of an episode (CausalDiagnosis/experiments/table_definitions/experiment_tables.py reads it from here, so the rule has one value)
 EPISODE_WALL_LIMIT_S = 1800
@@ -197,6 +197,15 @@ def readings_sentence(profile, noun, loop, with_history=False):
     return sentence
 
 
+def alarm_policy(config, original):
+    if not config.rearm_alarms:
+        return original
+    return ("Only groups with a returned reading are monitored. After an alarm, the channel must have "
+            f"{real_time.REARM_NORMAL_SAMPLES} consecutive normal readings during operation before another excursion "
+            "can raise a new alarm. Stopped cycles supply no readings. Alarm notices identify the channel and cycle, "
+            "not the cause or measured value.")
+
+
 def alarm_once_sentence(shown_by):
     """The rule of the alarm notifications, stated where a briefing lists them: the environment raises one alarm per
     channel in an episode, and shown_by names what shows a later excursion of that channel on the surface of the briefing."""
@@ -223,8 +232,9 @@ TIME_SENTENCE = time_sentence(_DEFAULT_NOUN)
 REPAIR_SENTENCES = repair_sentences(_DEFAULT_NOUN)
 ALARM_ONCE = alarm_once_sentence("summarize_changes_since or a new reading")
 DETERIORATION_SENTENCES = {
-    "schedule": ("Scheduled deterioration transitions lower components one condition level at a time during the episode, at the "
-                 "parameters published in the processes block of get_asset_profile."),
+    "schedule": ("Scheduled deterioration uses target levels fixed at the start of the episode. A repair does not change later "
+                 "targets, so a repaired component can drop several levels at once. The processes block of get_asset_profile "
+                 "lists the schedule parameters."),
     "hazard": ("Random deterioration transitions may lower components one condition level at a time during the episode, at the "
                "rates published in the processes block of get_asset_profile."),
 }
@@ -308,7 +318,7 @@ Tools of the action server (class, duration in cycles, price):
 - {_work_order_line(prices, durations, rate, config, noun)}
 - {_finish_line(config, noun)}
 evidence_ids is a comma separated list of identifiers, possibly empty: {_evidence_forms(config)}. {_prediction_sentence(config)}
-Every answer carries the notifications of {_notified_events(config)} since the previous step, then the timeout of a wait that reached it and the end of the episode. {ALARM_ONCE}
+Every answer carries the notifications of {_notified_events(config)} since the previous step, then the timeout of a wait that reached it and the end of the episode. {alarm_policy(config, ALARM_ONCE)}
 
 {_limits_paragraph(profile, config, rates)}"""
     if config.diagnostics_server:

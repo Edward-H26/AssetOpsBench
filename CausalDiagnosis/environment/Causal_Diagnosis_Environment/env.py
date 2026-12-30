@@ -190,6 +190,7 @@ class HydraulicRigEnv:
         self._step_messages = []
         self._run_visit = None  # the visit of the run of orders: the last step was an accepted standard order of it
         self._alarmed = set()
+        self._normal_runs = {}  # notified channel -> consecutive normal operating samples
         self._paid_groups = set()  # the sensor groups of the reads that served a reading, which _entry keeps
         self._alarm_checked, self._alarm_paid = 0, ()  # the played cycles and the paid channels of the last alarm check
         self.log = [{"event": "reset", "step": None, "t_start": 0, "t_end": 0, "class": "system", "cost": 0, "seed": seed,
@@ -464,21 +465,49 @@ class HydraulicRigEnv:
         self.ledger["penalties"] += price
         self.log.append({"event": MISDIAGNOSIS_EVENT, "step": None, "t_start": t, "t_end": t, "class": "system", "cost": price})
 
+    def _monitored_alarms(self, paid):
+        """Track excursions only for covered channels, once per played sample even on multi-cycle steps."""
+        alerts = []
+        if self._alarm_paid:
+            for t, index in self.clock.played[self._alarm_checked:]:
+                if index is None:  # stopped equipment supplies no normal samples
+                    continue
+                outside = self.source.alarms([(t, index)], 0, self._alarm_paid)
+                abnormal = {item["channel"] for item in outside}
+                for channel in self._normal_runs.keys() - abnormal:
+                    self._normal_runs[channel] += 1
+                    if self._normal_runs[channel] >= real_time.REARM_NORMAL_SAMPLES:
+                        del self._normal_runs[channel]
+                for alarm in outside:
+                    channel = alarm["channel"]
+                    if channel not in self._normal_runs:
+                        alerts.append(alarm)
+                    self._normal_runs[channel] = 0
+        # Preserve the original first alarm for newly covered history. Do not send a backlog of repeats.
+        new = tuple(c for c in paid if c not in self._alarm_paid)
+        if new:
+            for alarm in self.source.alarms(self.clock.played, 0, new):
+                self._normal_runs[alarm["channel"]] = 0
+                alerts.append(alarm)
+        return alerts
+
     def _record_alarms(self):
         """Log an alarm the first time a channel of a paid sensor group stood outside its normal range in a cycle the rig
-        ran, once per channel and at the cycle the change summary names, so that a notification never tells
+        ran, once per channel by default, so that a notification never tells
         of a group the agent did not pay for. It runs after every cycle of a wait and after every action that leaves the
         episode running. Under the paid channels of the last check only the cycles played since are checked, since a paid
         channel that stood outside its normal range in a checked cycle was alarmed then, while new paid channels check every cycle,
         and a source without outside() is asked over the whole history."""
         paid = self._paid_sensors()
-        if paid == self._alarm_paid and hasattr(self.source, "outside"):
+        if self.config.rearm_alarms:
+            alarms = self._monitored_alarms(paid)
+        elif paid == self._alarm_paid and hasattr(self.source, "outside"):
             alarms = self.source.alarms(self.clock.played[self._alarm_checked:], 0, paid)
         else:
             alarms = self._alarms(0)
         self._alarm_checked, self._alarm_paid = len(self.clock.played), paid
         for alarm in alarms:
-            if alarm["channel"] not in self._alarmed:
+            if self.config.rearm_alarms or alarm["channel"] not in self._alarmed:
                 self._alarmed.add(alarm["channel"])
                 self.log.append({"event": "alarm", "step": None, "t_start": alarm["first_t"], "t_end": alarm["first_t"], "class": "system",
                                  "cost": 0, "channel": alarm["channel"]})
