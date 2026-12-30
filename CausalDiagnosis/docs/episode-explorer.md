@@ -1,6 +1,6 @@
 # The episode explorer
 
-The episode explorer shows the run folders on one machine as pages in a browser. The explorer runs on `127.0.0.1` only, needs no account and no network, and reads the run folders without writing into them. Each page is for people and is never handed to an agent.
+The episode explorer shows ordinary run folders on one machine as pages in a browser. The explorer runs on `127.0.0.1` only, needs no account and no network, and reads the run folders without writing into them. Each page is for people and is never handed to an agent.
 
 ## Quick start
 
@@ -38,9 +38,44 @@ The screenshots show a scripted episode of `bench_1`, a made-up asset of the tes
 
 The button Download raw JSON in the header of an episode page saves one file, `<run>__<episode>.json`, that holds every file of the episode folder in full as `{"run": ..., "episode": ..., "files": {path: value}}`. The value of a `.json` file is its JSON, the value of a `.jsonl` file is the list of its parsed lines, and the value of any other file is its text. Without `--hidden` the file holds the files that the pages show, among them `trace.jsonl`, `raw_answers.jsonl.gz` and `aob_documents.json`, and with it the folder `hidden/` and the files of a set-aside attempt in `attempt1/` too, whatever the switch at the top shows, but never the launchers of the tool servers, the lock files and the private launch file. The Files tab and the record panel give each file that lies on disk a Download link, which saves it byte for byte with the machine paths in place. A page that `export` wrote saves the same JSON from the page itself, with the machine paths and the machine name shortened in every file, the hidden side included, says so in a line beside the button, and has no link for a single file. A page written with `--hidden`, such as the step-through page, says in a line of its own under the title row that the download holds `hidden/` and `attempt1/` because of that option, whatever the switch at the top shows.
 
+## Review a declared episode offline
+
+A [declared run](declared-episodes.md) has `"format": "declared_episode_run"` in its `run.json`. Use **export** for these runs. The server omits them from its lists and refuses their page and download routes even with `--hidden`. Store the HTML outside the repository and the run. Keep it on the machine where you are authorized to see the records. It contains private evaluation data by default.
+
+### Prepare one complete file
+
+On the machine that produced the run, use the same runner and the same local inputs. In these examples set `EPISODE` to a directory such as `/path/to/run/episode_00000`. Set `OUT` to a private HTML file outside the run, repository and original inputs. Use a path without symbolic links. The `step-through-page` shortcut requires `--out` for declared episodes to avoid printing scores in job logs.
+
+For FaultArena, give the root of the original local release.
+
+```bash
+python -m CausalDiagnosis episode_viewer explorer export "$EPISODE" \
+  --input "release=$RELEASE" --out "$OUT"
+```
+
+For IndustryAssetEQA, give all three original files.
+
+```bash
+python -m CausalDiagnosis episode_viewer explorer export "$EPISODE" \
+  --input "facts=$FACTS" --input "qa=$QA" --input "split=$SPLIT" --out "$OUT"
+```
+
+The exporter checks the finished run, case, partition, code and input identities before accepting an external answer. It uses only the paths supplied to the command. An input mismatch stops export. The resulting page is self-contained. Opening it does not require Python, an internet connection or the original dataset.
+
+If your episode already includes its reference, omit `--input`. The page can use a saved reference in the selected task or result, or a local `hidden/reference.json` or `hidden/reference.txt`. The page labels a local reference **Saved in this episode** and a reference matched to the original inputs **Verified against the original inputs**. Conflicting saved references stop a local export. A run produced by the original runner normally has no saved reference. Without the original inputs the page labels missing data explicitly. It never turns an agent's guess or an unscored field into a reference answer.
+
+### Read the page
+
+1. Read the question at the top. **Episode review** shows the reference answer, recorded metrics and any unscored entries. An accepted submission can still be wrong.
+2. Select a call on the left, or use the up and down arrow keys. Check its arguments, response, refusal or error. Expand **Raw record** for the original fields. Inline image previews are limited to raster data in a response. Arguments remain text.
+3. Open **Decision history** for saved plans, observed surprises, handoffs and model replies. Links match a unique executed tool and arguments. The viewer does not pair plans and calls by position. Several calls may follow one plan and a plan may make no calls. Unrecorded reasoning cannot be reconstructed.
+4. Compare **Final model text** and **Accepted submission** at the bottom. An unsuccessful retry cannot replace an earlier accepted answer. **Why the episode ended** lists the environment and runner reasons separately.
+
+The exporter reads the ordered array in `trajectory.json`. Only when that file is absent can a legacy `episode.json` supply its trajectory. A malformed trajectory stops export. A recorded unsupported case may have no calls. The export never changes the runner, its inputs, the original scores or the episode folder.
+
 ## The ground truth
 
-The ground truth is the hidden state of an episode, the real fault, the score and the losses the agent never sees. Without `--hidden` the server sends only files that hold none of the ground truth, the files an agent could see, the trace of its model calls (`trace.jsonl`), the raw answers of the CausalDiagnosis MCP (`raw_answers.jsonl.gz`), the documents that AssetOpsBench's servers held at the end of the episode (`aob_documents.json`), which include every reading the run recorded whether the agent read it or not, the `run.json` and `summary.md` of each run, and the public columns of the scores and the ledger. No file under `hidden/` is sent then, nor any file of a set-aside attempt under `attempt1/`, which holds that attempt's own `hidden/`, and the toggle at the top remains locked. A launcher of a server and a lock file are never read, with or without `--hidden`. With `--hidden` it also sends the hidden files of each episode, the whole ledger and every score column, so that a person can compare the run with the true state. The toggle is still off when a page opens. The true state, the verdict and the losses are drawn only while it is on. Start the explorer with `--hidden` only on your own machine.
+For ordinary runs, the ground truth is the hidden state of an episode, the real fault, the score and the losses the agent never sees. Without `--hidden` the server sends only files that hold none of the ground truth, the files an agent could see, the trace of its model calls (`trace.jsonl`), the raw answers of the CausalDiagnosis MCP (`raw_answers.jsonl.gz`), the documents that AssetOpsBench's servers held at the end of the episode (`aob_documents.json`), which include every reading the run recorded whether the agent read it or not, the `run.json` and `summary.md` of each run, and the public columns of the scores and the ledger. No file under `hidden/` is sent then, nor any file of a set-aside attempt under `attempt1/`, which holds that attempt's own `hidden/`, and the toggle at the top remains locked. A launcher of a server and a lock file are never read, with or without `--hidden`. With `--hidden` it also sends the hidden files of each episode, the whole ledger and every score column, so that a person can compare the run with the true state. The toggle is still off when a page opens. The true state, the verdict and the losses are drawn only while it is on. Start the explorer with `--hidden` only on your own machine.
 
 ## Tests
 

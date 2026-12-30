@@ -7,13 +7,14 @@ call on its Steps tab.
 The page holds its style, script and data inline and names no network address. It is written to --out or to standard output,
 never into the run folder, whose files the run ledger hashes, and never inside the fork. It holds the hidden side of the
 episode behind the toggle of the ground truth, which is off when the page opens, so the page is for people and never for an
-agent.
+agent. Declared episodes require --out and include the private review by default.
 """
 import argparse
 import sys
 import tempfile
 from pathlib import Path
 
+from CausalDiagnosis.episode_viewer.explorer import declared_page
 from CausalDiagnosis.episode_viewer.explorer.cli import export
 from CausalDiagnosis.experiments.episode_runners.run_folder_layout import refuse_page_output
 
@@ -21,12 +22,14 @@ from CausalDiagnosis.experiments.episode_runners.run_folder_layout import refuse
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Write the step-through page of one episode folder as one HTML file.")
     ap.add_argument("episode", help="an episode folder of a run, such as <run folder>/seed000015")
-    ap.add_argument("--out", help="the HTML file to write, standard output when absent")
+    ap.add_argument("--out", help="the HTML file to write, required for declared episodes, standard output otherwise")
     args = ap.parse_args(argv)
     if args.out:
         refuse_page_output(args.out, args.episode)
         print(export(args.episode, args.out, hidden=True))
         return
+    if declared_page.is_declared(Path(args.episode).resolve()):
+        raise SystemExit("use --out for a private declared episode so its scores stay out of logs")
     with tempfile.TemporaryDirectory(prefix="step_through_") as tmp:
         sys.stdout.write(export(args.episode, Path(tmp) / "page.html", hidden=True).read_text(encoding="utf-8"))
 

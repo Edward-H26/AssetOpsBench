@@ -7,8 +7,18 @@ become retained answers. Repeated calls include refused attempts; different
 arguments form different groups. Repeated plans and clock ticks do not reset
 the consecutive-turn stall counter.
 
-The answer reader `tool_answers.read` of task 5, which normalizes envelopes
-and receipts before the board records them, is not in this tree yet.
+The answer reader `tool_answers.read` in `agents/utils/tool_answers.py`
+normalizes envelopes, plain text, refusal marks and final-line receipts.
+`split_receipt` recognizes a JSON object on the final line when it carries
+`steps_left` and follows an answer.
+The metering layer imports the shared receipt reader, so existing controller
+and framework imports resolve to that same function. Unexpected reader errors
+carry their class under `guard`; expected malformed input returns a named
+refusal without a guard.
+The normalized answer must also remain encodable after JSON escape decoding.
+Lone Unicode surrogates in nested results, status, notifications, observations
+or receipts are refused before entering memory; complete pairs are preserved.
+The legacy object and receipt helpers keep their decoding behavior.
 
 The three answer forms read objects, numeric records with public ranges, and
 text. The board attaches the episode's observation number and declared words
@@ -41,9 +51,12 @@ are reported through `retire_notes(passed)`.
 
 The controller supplies request-fit callbacks and the earlier-turn summarizer
 to `compact`, and drops recalled rows when its actual context cannot hold them.
-Image payloads stay in answered-call records; text and JSON board sections show
-their descriptors. Complete mapped episodes still need the loop, the remaining
-kind, binding and advice integrations.
+It transfers an unexpected answer-reader `guard` to the call record and adds
+the called tool's name to the refusal. Registered QA and scripted ports share
+this memory through the declared episode driver. Image payloads stay in
+answered-call records and enter capable backends as image parts; text and JSON
+board sections show their descriptors. Complete mapped episodes still need the
+remaining kind, binding and advice integrations.
 The offline controls do not establish served-model quality or official matcher
 parity.
 
@@ -54,8 +67,10 @@ PATH=$PWD/.venv/bin:$PATH python -m pytest CausalDiagnosis/agents CausalDiagnosi
 ```
 
 Controls use different call arguments, new observations on every planning turn,
-unrelated note ties, refused opening calls and removal of summary entries from a
-copy. The existing agent's receipt and episode tests remain in place.
+unrelated note ties, refused opening calls, removal of summary entries from a
+copy, and an injected unexpected receipt-reader exception. The receipt identity
+test fails if the metering layer keeps a separate implementation. The existing
+agent's receipt and episode tests remain in place.
 
 These shared answer-form changes move every run identity. Label tables and fitted
 tables stay unchanged; no stored table or recorded run is regenerated here.

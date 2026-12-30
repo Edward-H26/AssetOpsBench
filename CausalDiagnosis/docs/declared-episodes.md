@@ -14,8 +14,9 @@ their interfaces. Declared runs are not pooled into those tables.
 ## Limits
 
 The runner judges no semantic quality of an answer, and its scripted replay is not shown
-to match the simulator of the source. The verifier and the viewer of the recorded-level
-runs do not read its runs, and the general agent plays them without an advice module.
+to match the simulator of the source. The verifier of the recorded-level runs does not
+read its runs, the explorer shows them only through `export`, and the general agent plays
+them without an advice module.
 
 ## Registration
 
@@ -157,6 +158,21 @@ the source case remains unchanged and stays selected.
 
 Keep real run folders under generated local storage, such as
 `CausalDiagnosis/results/runs/`, which Git ignores.
+
+## Export one episode for private review
+
+```bash
+python -m CausalDiagnosis episode_viewer explorer export \
+  CausalDiagnosis/results/runs/PILOT/episode_00000 --out /path/outside/repository/PAGE.html
+```
+
+Choose an output outside the repository, run and input datasets. The page includes the
+available reference, scores, saved decisions, tool records and final answer by default.
+With the original data on this machine, supply `--input release=PATH` for FaultArena
+or the three original QA inputs to include the verified reference answer.
+[Follow the complete examples](episode-explorer.md#review-a-declared-episode-offline).
+Keep the file local. The page can contain licensed case material and private results.
+The interactive server excludes declared runs, including its download routes.
 
 ## Checks and identities
 

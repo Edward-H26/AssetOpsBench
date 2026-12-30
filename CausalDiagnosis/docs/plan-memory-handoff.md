@@ -31,9 +31,11 @@ from this work.
 | Copied walk, standing clauses, defaults and scoped limits | `plan/plan_check.py`, `plan/rules.py`, `plan/preparation.py` | `plan/tests/test_check.py` |
 | Public check sentences reach the prompt before and after facts | Rule constants consumed by the prompt assembler | `plan/tests/test_prompt_contract.py`, with a removed-sentence control |
 | Public answer forms and retained call identity | `agents/utils/answer_forms.py`, `working_memory/board.py` | `working_memory/tests/test_memory.py` |
-| Malformed observation metadata cannot enter memory | `agents/utils/answer_forms.py`, `working_memory/board.py` | Generated row mutations in the memory tests |
+| Malformed observation metadata cannot enter memory | `agents/utils/answer_forms.py`, `working_memory/board.py` | Generated row mutations and normalized-answer controls in the memory tests |
+| Escaped Unicode cannot break memory or record encoding | `agents/utils/tool_answers.py` | Nested result, status, notification, observation and receipt controls in the memory tests, with a complete-pair control in `agents/utils/tests/test_answer_readers.py` |
 | Observation prerequisites survive compaction and reject unrelated references | `plan/plan_check.py` | Collapsed knowledge-read and empty-observation controls in the check tests |
 | Compaction, recall, tied notes and chronology | `working_memory/compaction.py`, `working_memory/board.py` | Memory tests with retirement, citation and no-progress controls |
+| One receipt reader and compatible legacy readers | `agents/utils/tool_answers.py` | `agents/utils/tests/test_answer_readers.py` and the existing metering tests |
 | Shared code names no asset, component or channel | `plan/`, `working_memory/` | `tests/test_shared_code_names_no_dataset.py`, with a planted-name control |
 
 Run the focused contracts from the prepared environment:

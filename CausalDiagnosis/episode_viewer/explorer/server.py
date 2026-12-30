@@ -13,9 +13,11 @@ The hidden side (data/hidden.json and data/hidden_files/) is sent only when the 
 it those routes answer 404, and the builder does not even write them. The downloads are built from the folders themselves,
 not from the page data (raw_download.py), and carry the hidden side under the same condition. A run or episode name must be a
 folder directly under the runs folder, an episode must hold trajectory.json, and every path is resolved and refused when it
-leaves its root.
+leaves its root. Declared episodes are for offline export alone, including when the server sends the hidden side.
 """
 import http.server
+import json
+import os
 import re
 import tempfile
 import threading
@@ -65,22 +67,65 @@ class Explorer:
         self._lock = threading.Lock()
 
     def episodes(self):
-        return [(r.name, e.name) for r in sorted(self.runs.iterdir()) if r.is_dir() and _name(r.name)
-                for e in sorted(r.iterdir()) if e.is_dir() and _name(e.name) and (e / "trajectory.json").is_file()]
+        from . import served_episode, served_run
+        return [(r.name, e.name) for r in sorted(self.runs.iterdir()) if _name(r.name) and served_run(r)
+                for e in sorted(r.iterdir()) if _name(e.name) and served_episode(e)]
 
     def episode_dir(self, run, episode):
+        from . import served_episode, served_run
         if not (_name(run) and _name(episode)):
             return None
-        folder = (self.runs / run / episode).resolve()
-        if folder.parent.parent != self.runs or not (folder / "trajectory.json").is_file():
+        folder = self.runs / run / episode
+        if not served_run(folder.parent) or not served_episode(folder) or folder.resolve() != folder:
             return None
         return folder
+
+    def page_index(self, target):
+        """A cache built by an earlier server can include the summary of a private sibling. Keep the cache itself intact."""
+        from . import served_run
+        try:
+            text = target.read_text(encoding="utf-8")
+            index = json.loads(text)
+        except (OSError, ValueError, RecursionError):
+            return 404, None, None
+        if not isinstance(index, dict) or not isinstance(index.get("runs", []), list):
+            return 404, None, None
+        if "runs" in index:
+            visible = {r.name for r in self.runs.iterdir() if _name(r.name) and served_run(r)}
+            index["runs"] = [row for row in index["runs"] if isinstance(row, dict) and isinstance(row.get("folder"), str)
+                             and row["folder"] in visible]
+            text = json.dumps(index)
+        return 200, text, TEXT_TYPES[".json"]
+
+    def visible_cache_file(self, out, target):
+        """A hard link has no preferred name. Account for every name inside this episode's visible cache."""
+        def visible(path):
+            first = out / path.relative_to(out).parts[0]
+            return self.hidden or not any((out / name).exists() and first.samefile(out / name) for name in HIDDEN_PARTS)
+
+        if not target.is_relative_to(out) or not target.is_file() or not visible(target):
+            return False
+        identity = target.stat()
+        if identity.st_nlink == 1:
+            return True
+        # Only reused caches can contain aliases. Count directory entries, never symbolic links.
+        names = (p for p in out.rglob("*") if os.path.samestat(identity, p.lstat()))
+        return sum(visible(p) for p in names) == identity.st_nlink
 
     def built(self, run, episode):
         from . import data  # here and not at module level, so the module also loads by its path alone, as a script does
         out = self.cache / run / episode
         with self._lock:
-            if not (out / "data.json").exists():
+            index = out / "data.json"
+            if out.parent.is_symlink() or out.is_symlink() or index.is_symlink():
+                return None
+            if not index.exists():
+                # A partial cache can predate this server. Never rebuild through links to other files.
+                if any((out / part).is_symlink() for part in ("files", "levels", *HIDDEN_PARTS)):
+                    return None
+                private = out / "hidden.json"
+                if self.hidden and private.exists() and (not private.is_file() or private.stat().st_nlink != 1):
+                    return None
                 data.build(self.runs / run / episode, out, hidden=self.hidden)
         return out
 
@@ -112,8 +157,15 @@ class Explorer:
         if rest[1] in HIDDEN_PARTS and not self.hidden:
             return 404, None, None
         out = self.built(run, episode)
-        target = out.joinpath(*rest[1:]).resolve()
-        if not target.is_relative_to(out) or not target.is_file():
+        if out is None:
+            return 404, None, None
+        try:
+            target = out.joinpath(*rest[1:]).resolve()
+            if not self.visible_cache_file(out, target):
+                return 404, None, None
+            if target.samefile(out / "data.json"):
+                return self.page_index(target)
+        except (OSError, RuntimeError):  # unreadable entries or a symbolic link loop
             return 404, None, None
         return 200, target, TEXT_TYPES.get(target.suffix, "application/octet-stream")
 

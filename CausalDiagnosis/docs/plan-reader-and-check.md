@@ -51,15 +51,19 @@ The controller must apply the notes returned by `inspect_plan`, use only its
 executable prefix, and recheck standing and step legality before a live call.
 It supplies controller fills and judges standing expectations against retained
 observations or the responsible module. It records a parser fault in the plan
-record and never dispatches a refusal. A cut prefix never resumes its unusable
-suffix after earlier answers arrive. The controller is the loop of task 7.
-Bindings, warrant fills, advice modules and complete recorded-kind episodes remain
-integration work.
+record and never dispatches a refusal. The controller supports standing
+expectations, evidence and fixed fills, closing summaries and backend-driven
+context compaction. A cut prefix never resumes its unusable suffix after earlier
+answers arrive. Registered QA and scripted episodes use the shared driver of
+`CausalDiagnosis/docs/declared-episodes.md`. Bindings, warrant fills, advice modules
+and complete recorded-kind episodes remain integration work.
 
 Kind implementations must supply the public `Ledger` and `Walk` interfaces.
 The doubles in `plan/tests/fakes.py` verify the check without replacing a real kind.
 Mapped tests that depend on those kinds or the controller remain integration
-work.
+work. The tests in `tests/test_controller_contracts.py` exercise no-call standing
+expectations and a facts-dependent cut whose suffix must not resume after the
+facts arrive.
 
 ## Checks and identity
 

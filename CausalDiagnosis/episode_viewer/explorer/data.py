@@ -36,6 +36,7 @@ from pathlib import Path
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.prompts import OBJECTIVE, PLANNING_HEADING
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.clock import wall_clock
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import EpisodeConfig, cost_unit
+from CausalDiagnosis.episode_viewer.explorer import served_episode, served_run
 from CausalDiagnosis.episode_viewer.walkthrough import call_placement, controller_walk, episode_files
 from CausalDiagnosis.evaluation.metrics import mcp_metrics
 from CausalDiagnosis.experiments.episode_runners.run_folder_layout import BOOKKEEPING, COLUMNS, class_of
@@ -201,7 +202,8 @@ def copy_files(folder, run_dir, out, with_hidden):
             left = [c for c in (reader[0].keys() if reader else []) if c not in PUBLIC_SCORE_COLUMNS]
             buf = io.StringIO()
             w = csv.DictWriter(buf, fieldnames=cols, extrasaction="ignore", lineterminator="\n")
-            w.writeheader(); w.writerows(reader)
+            w.writeheader()
+            w.writerows(reader)
             r = put_public(scores, out / "files" / "run" / "scores.public.csv", buf.getvalue())
             rows.append(r | {"reduced": True, "note": f"Only the score columns that hide no ground truth are shown. {len(left)} columns are left out ({', '.join(left)})."})
         ledger = run_dir / "ledger.json"
@@ -296,8 +298,8 @@ def think_carry(state):
 
 def episode_calls(folder, rules):
     trajectory = load(folder / "trajectory.json", [])
-    transcript = [json.loads(l) for l in (load(folder / "transcript.jsonl", "") or "").splitlines() if l.strip()]
-    lines = [l for l in transcript if l.get("kind") == "call"]
+    transcript = [json.loads(line) for line in (load(folder / "transcript.jsonl", "") or "").splitlines() if line.strip()]
+    lines = [record for record in transcript if record.get("kind") == "call"]
     tool_rows = {t["name"]: t for t in rules.get("tools", [])}
     state = load(folder / "episode.json", {}) or {}
     think_s, think_c = state.get("think_seconds") or [], state.get("think_cycles") or []
@@ -536,11 +538,17 @@ def order_events(released, calls, idle):
     return out
 
 
+def other_runs(run_dir):
+    """The same run list for an ordinary page served on this machine or exported as a file."""
+    return [run_row(r)[0] for r in sorted(run_dir.parent.iterdir())
+            if r != run_dir and not r.name.startswith(".") and served_run(r) and (r / "run.json").is_file()]
+
+
 def run_row(run_dir):
     run = load(run_dir / "run.json", {})
     scores = load(run_dir / "scores.csv", "")
     rows = list(csv.DictReader(io.StringIO(scores))) if scores else []
-    played = sorted(p.name for p in run_dir.iterdir() if p.is_dir() and (p / "trajectory.json").exists())
+    played = sorted(p.name for p in run_dir.iterdir() if served_episode(p))
     public_rows = [{k: v for k, v in r.items() if k in PUBLIC_SCORE_COLUMNS} for r in rows]
     keep = ("label", "config_name", "mode", "prices", "agent", "agent_label", "servers", "model", "model_id", "judge",
             "ranking_model", "clock_mode", "guidance_level", "diagnostics_server", "verifier_scope", "briefing",
@@ -725,8 +733,7 @@ def build(episode, out, hidden=False):
     # the tool answers stay whole for the Raw tab; the long assumptions lists are kept, nothing is cut
     data = {
         "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
-        "runs": [run_public] + [run_row(r)[0] for r in sorted(run_dir.parent.iterdir())
-                                if r != run_dir and r.is_dir() and not r.name.startswith(".") and (r / "run.json").exists()],
+        "runs": [run_public] + other_runs(run_dir),
         "start_states": start_states(rules, (run.get("config") or {}).get("fault_rule", {})),
         "episode": {
             "id": folder.name, "run": run_dir.name, "seed": (load(folder / "episode.json", {}) or {}).get("seed"),
