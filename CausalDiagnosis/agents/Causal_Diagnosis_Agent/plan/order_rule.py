@@ -33,8 +33,10 @@ NO_FOLLOWED = "name the candidate you follow, since a work order outside your di
 NO_FOLLOWED_DECLARED = ("name the candidate you follow, since a declaration names no faulty component and a work order needs a candidate that "
                         "holds {component} faulty")
 LISTED_BEFORE = "list your candidates again after the latest reading, since the candidate you follow was listed before it"
-CLOSED_ORDER = ("leave this step out, since your work order {order} on {component} has closed and no reading since its close holds {component} "
-                "faulty again")
+CLOSED_ORDER = ("leave this step out until a new observation is received after the diagnosis. "
+                "Order {order} on {component} closed. The original diagnosis alone cannot justify a repeat order.")
+REPEAT_FOLLOW = ("name the candidate by setting follow to its rank if it currently lists {component} as faulty. "
+                 "This plan selects no such candidate for the repeat order")
 PLANNED_ORDER = "leave this step out, since step {step} of this plan already orders {component}"
 STILL_UNORDERED = "; the components your diagnosis holds faulty that have no work order yet are {without}"
 
@@ -93,6 +95,7 @@ def order_answer(board, component, followed, walk=None):
     placed, planned = board.standing_orders(), walk.planned if walk is not None else {}
     diagnosed = board.faulty_set(stands[1]) if stands[0] == "diagnose" else []
     without = [c for c in diagnosed if c not in placed and c not in planned]
+    reason = None
     if needs_belief(board, component, walk):
         reason = _belief_reason(board, component, followed, stands[0], walk)
         if reason is None:
@@ -104,7 +107,12 @@ def order_answer(board, component, followed, walk=None):
     if component in planned:
         return Answer(REFUSED, PLANNED_ORDER.format(step=planned[component], component=component) + unordered)
     if component in placed:
-        return Answer(REFUSED, CLOSED_ORDER.format(order=placed[component], component=component) + unordered)
+        # A prior close is context, not evidence about what later readings show.
+        if reason is not None:
+            if followed is None:
+                reason = REPEAT_FOLLOW.format(component=component)
+            return Answer(REFUSED, f"{reason}. Previous order {placed[component]} on {component} closed.")
+        return Answer(REFUSED, CLOSED_ORDER.format(order=placed[component], component=component))
     return Answer(REFUSED, reason)
 
 

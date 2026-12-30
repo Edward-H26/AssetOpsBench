@@ -634,6 +634,32 @@ ASSETS = ["hyd_1", "tiny"]
 
 
 @pytest.mark.parametrize("asset", ASSETS)
+def test_repeat_order_explains_the_actual_gate_without_selecting_a_candidate(asset):
+    board = _board(asset)
+    part = board.profile["components"][0]
+    _orders_closed_on(_diagnosed(board, [part]), [part])
+    decision = order_rule.order_answer
+    assert "after the diagnosis" in decision(board, part, None).reason
+    board.observations += 1
+    missing = decision(board, part, None)
+    assert missing.verdict == order_rule.REFUSED
+    assert "follow" in missing.reason and "wo-1" in missing.reason and "no reading" not in missing.reason
+    plan = Plan(follow=None, why="", steps=[Step("create_work_order", {"component": part})])
+    assert any(missing.reason in reason for reason in check_plan(plan, board))
+    assert decision(board, part, None, order_rule.Walk(read_ahead=True)).verdict == order_rule.DEFERRED
+    healthy = decision(board, part, _candidate(board, [], rank=2))
+    assert healthy.verdict == order_rule.REFUSED and "rank 2" in healthy.reason
+    own = _candidate(board, [part], own=True)
+    board.candidates_seen = board.observations - 1
+    assert decision(board, part, own).reason.startswith("list your candidates")
+    board.candidates_seen = board.observations
+    assert decision(board, part, own).verdict == order_rule.WARRANTED
+    assert decision(board, part, _candidate(board, [part])).verdict == order_rule.WARRANTED
+    board.orders["wo-1"]["status"] = "open"
+    assert decision(board, part, own).verdict == order_rule.REFUSED
+
+
+@pytest.mark.parametrize("asset", ASSETS)
 def test_on_the_evidence_of_the_diagnosis_the_orders_accepted_are_the_diagnosis_less_what_holds_an_order(asset):
     """With no reading newer than the diagnosis, for every diagnosed set, every set of components that hold a closed work order and
     every component: an order is accepted exactly when the diagnosis holds the component faulty and it holds no work order, by the
