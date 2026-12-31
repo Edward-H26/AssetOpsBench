@@ -83,6 +83,9 @@ def _verification_problem(name, board, tail, repaired, verified_by, fits):
     its reads shows a cycle at or after the close only from the next cycle on (tail.first)."""
     if not tail.reads or (verified_by is not None and verified_by >= tail.first) or not fits:
         return None
+    if board.partial_repairs():
+        return (f"{name}: finish comes before a post-close sample on the work performed. "
+                f"Read {board.verification_group(repaired)} for 1 cycle at or after cycle {tail.first}.")
     return (f"{name}: finish comes before the reading that verifies the repair, so read {board.verification_group(repaired)} for 1 cycle "
             f"at or after cycle {tail.first}, after the last close, then finish")
 

@@ -937,7 +937,7 @@ class CausalLoopRunner:
         for key, verdict in verified:
             if verdict.get("consistent") is not False or not str(verdict.get("status", "")).startswith("verified"):
                 continue
-            components = sorted({o["component"] for o in board.orders.values() if o["prediction_id"] == key})
+            components = board.repair_check(key).components
             reason = ("the reading after the last close is inconsistent with the plan's prediction" if self.server else
                       f"the reading after the last close shows a channel {board.statistic} outside its normal range")
             board.record_refuted(components, reason)
@@ -992,6 +992,12 @@ class CausalLoopRunner:
         if tail is None:
             return None
         last, first, group = board.time + tail.to_close, tail.first, board.verification_group(board.repaired())
+        if board.partial_repairs():
+            if pending and "wait" in board.unserved:
+                return (f"finish before the close: read {group} for {max(1, tail.cycles // board.forward_read)} cycles "
+                        "to collect post-close evidence on the work performed")
+            wait = f"wait until cycle {first}, then " if first > board.time else ""
+            return f"finish before a post-close sample: {wait}read {group} at or after cycle {first} for the work performed"
         if pending and "wait" in board.unserved:
             return (f"finish before the close: the order on the {', '.join(o['component'] for o in pending)} closes at cycle {last}, so read "
                     f"{group} for {max(1, tail.cycles // board.forward_read)} cycles, whose window plays to the close and verifies the repair, then finish")
@@ -1061,10 +1067,10 @@ class CausalLoopRunner:
     def _verifying_reading(self, key, closed_t):
         """The first reading at or after the last close of the repair whose orders cite key, of a group that verifies the repaired
         components (Board.verifies), or None: the one reading that verifies a repair, with the server and without it."""
-        board = self.board
-        components = sorted({o["component"] for o in board.orders.values() if o["prediction_id"] == key})
-        return next((e for e in board.reads if e.get("t_last") is not None and e["t_last"] >= closed_t and board.verifies(e["sensor_group"], components)),
-                    None)
+        check = self.board.repair_check(key)
+        if check.incomplete or check.close != closed_t:
+            return None
+        return self.board.post_close_read(check)
 
     def _band_verdict(self, key, closed_t):
         """The verdict of a repair plan without the CausalDiagnosis MCP: its verifying reading (_verifying_reading), the cycles of it

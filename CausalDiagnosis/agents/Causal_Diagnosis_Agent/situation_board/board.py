@@ -90,6 +90,31 @@ def names(text, identifier):
 
 
 @dataclass
+class _RepairCheck:
+    """Public evidence for actual work, separate from the requirements of a multi-part forecast."""
+    key: str
+    orders: list
+    closed: tuple = ()
+    active: tuple = ()
+    missing: tuple = ()
+
+    @property
+    def incomplete(self):
+        return bool(self.active or self.missing)
+
+    @property
+    def components(self):
+        return sorted({o["component"] for o in self.orders})
+
+    @property
+    def close(self):
+        if any(o["status"] != "closed" for o in self.orders):
+            return None
+        times = [o["closed_t"] if o.get("closed_t") is not None else o.get("expected_close_t") for o in self.orders]
+        return max(times) if times and None not in times else None
+
+
+@dataclass
 class Board:
     show_branches: bool = True
     single_hypothesis: bool = False
@@ -106,6 +131,7 @@ class Board:
     # Public progress for the model only. The planner uses orders and begun_close unchanged.
     _repair_started: set = field(default_factory=set, init=False, repr=False)
     predictions: dict = field(default_factory=dict)
+    _close_boundaries: dict = field(default_factory=dict, init=False, repr=False)
     verifications: dict = field(default_factory=dict)
     diagnosis: dict = None
     declaration: dict = None
@@ -368,8 +394,8 @@ class Board:
     def repaired(self, new=()):
         """The components whose repair the next verifying read judges: those of the open orders, of the closed orders whose
         verification is pending, and the new ones."""
-        keys = {key for key, _closed_t in self.pending_verifications()}
-        return sorted({o["component"] for o in self.orders.values() if o["status"] != "closed" or o["prediction_id"] in keys} | set(new))
+        pending = {c for check in self._pending_checks() for c in check.components}
+        return sorted({o["component"] for o in self.open_orders()} | pending | set(new))
 
     def rules(self):
         """The public values of the rule of finishing a repair (CausalDiagnosis/utils/public_rules/repair_completion.py) on this board."""
@@ -464,7 +490,7 @@ class Board:
     def update_status(self, envelope):
         if envelope.get("static_visit_settled"):
             for order in self.open_orders():
-                order.update(status="closed", closed_t=self.time)
+                self._close_order(order, self.time)
         for key in ("time", "observation_timing", "recent_events", "budget_left", "steps_left", "open_work_orders", "episode_over", "recorded_from", "recorded_until", "unrecorded"):
             if key in envelope:
                 self.status[key] = copy.deepcopy(envelope[key])
@@ -479,7 +505,14 @@ class Board:
                 # a later order of the same visit with a smaller priority number moves the close (CausalDiagnosis/docs/environment.md)
                 order["expected_close_t"] = open_orders[order_id]["expected_close_t"]
             elif order["status"] != "closed":
-                order["status"] = "closed"
+                self._close_order(order, None)
+
+    def _close_order(self, order, cycle):
+        # The same close can arrive in status, a notification and a later summary.
+        self._close_boundaries.setdefault(order["id"], (len(self.reads), self.time))
+        order["status"] = "closed"
+        if cycle is not None:
+            order["closed_t"] = cycle
 
     def set_profile(self, result):
         self.profile = copy.deepcopy(result)
@@ -553,6 +586,13 @@ class Board:
                             "action": "replace:" + ("+".join(components) if prediction_id == troubleshooting_plan_fields.plan_prediction_id(branch) else component),
                             "component": None if prediction_id == troubleshooting_plan_fields.plan_prediction_id(branch) else component, "recovery": recovery,
                             "source": f"branch {branch.get('rank')}"})
+                # Freeze the scope and the boundary of the original forecast, even after a re-ranking.
+                key = troubleshooting_plan_fields.plan_prediction_id(branch)
+                steps = troubleshooting_plan_fields.repair_steps(branch)
+                targets = [s["component"] for s in steps if s.get("component")] or components
+                if key in self.predictions and len(targets) > 1:
+                    self.predictions[key].setdefault("targets", targets)
+                    self.predictions[key].setdefault("closed_before", [o["id"] for o in self.orders.values() if o["status"] == "closed"])
         self.ranking = ranking
         # the belief moves with the clock between readings (version 7), so the basis carries the cycle as well
         self.ranking_basis = (self.observations, len(self.closed_orders), self.time)
@@ -647,7 +687,7 @@ class Board:
                 self.closed_orders.append(dict(order))
                 closed_ids.add(order["id"])
             if order["id"] in self.orders:
-                self.orders[order["id"]].update(status="closed", closed_t=order.get("closed_t"))
+                self._close_order(self.orders[order["id"]], order.get("closed_t"))
 
     def add_notifications(self, items):
         """The public events a tool response carries since the previous step: work orders executed and
@@ -683,6 +723,8 @@ class Board:
         self.orders[order["id"]] = {"id": order["id"], "component": order["component"], "created_t": order["created_t"],
                                     "expected_close_t": order.get("expected_close_t"), "status": order["status"], "prediction_id": prediction_id,
                                     "closed_t": order.get("closed_t"), "visit": visit}
+        if order["status"] == "closed":
+            self._close_order(self.orders[order["id"]], order.get("closed_t"))
         if "open_work_orders" not in self.status:
             members = [o for o in self.orders.values() if o["visit"] == visit and o["status"] != "closed"]
             for component, close in asset_rules.visit_closes(self.profile, [(o["component"], o["created_t"], self.begun_close(o)) for o in members]).items():
@@ -835,24 +877,66 @@ class Board:
     def separating_test(self):
         return (self.earlier_rule() or self.ranking or {}).get("separating_test")
 
-    def pending_verifications(self):
-        """[(prediction identifier, cycle of the last close)] for the predictions the agent's orders cite whose every citing
-        order has closed and whose verdict is not final: a plan's prediction once the last order of the plan closed, an
-        estimate's once its order closed. A verdict that says not yet observable is retried after the next reading."""
-        orders_of = {}
+    def repair_check(self, key):
+        """Match the first close per target after the forecast, as verify_outcome does. A later
+        order can cite another prediction. Until the forecast is complete, only the actual
+        orders citing this key need a post-close sample of their own."""
+        prediction = self.predictions.get(key, {})
+        targets = prediction.get("targets") if self.server and self.clock_runs else None
+        if not targets:
+            return _RepairCheck(key, [o for o in self.orders.values() if o["prediction_id"] == key])
+        cited, closed, active = [], {}, set()
         for order in self.orders.values():
-            if order["prediction_id"]:
-                orders_of.setdefault(order["prediction_id"], []).append(order)
-        pending = []
-        for prediction_id, orders in orders_of.items():
-            if any(o["status"] != "closed" for o in orders):
+            if order["status"] == "closed" and order.get("closed_t") is None:
+                # When status is the only receipt, use the time first observed closed as
+                # an upper bound for sampling. Keep the actual close unknown in the log.
+                order = dict(order, closed_t=self._close_boundaries[order["id"]][1])
+            if order["prediction_id"] == key:
+                cited.append(order)
+            component = order["component"]
+            if component not in targets or order["id"] in prediction["closed_before"]:
                 continue
-            verdict = self.verifications.get(prediction_id)
-            if verdict is not None and not str(verdict.get("status", "")).startswith("not yet observable"):
+            if order["status"] == "closed":
+                if component not in closed or order["closed_t"] < closed[component]["closed_t"]:
+                    closed[component] = order
+            else:
+                active.add(component)
+        waiting = tuple(c for c in targets if c in active and c not in closed)
+        missing = tuple(c for c in targets if c not in closed and c not in active)
+        if not waiting and not missing:
+            cited.extend(o for o in closed.values() if o["prediction_id"] != key)
+        return _RepairCheck(key, cited, tuple(closed), waiting, missing)
+
+    def post_close_read(self, check):
+        """Check both release order and measurement time. A delayed sample can predate the close."""
+        close = check.close
+        if close is None:
+            return None
+        start = max(self._close_boundaries.get(o["id"], (0, None))[0] for o in check.orders)
+        return next((e for e in self.reads[start:] if e.get("t_last") is not None and e["t_last"] >= close
+                     and self.verifies(e["sensor_group"], check.components)), None)
+
+    def _checks(self):
+        for key in dict.fromkeys(o["prediction_id"] for o in self.orders.values() if o["prediction_id"]):
+            verdict = self.verifications.get(key)
+            if verdict is None or str(verdict.get("status", "")).startswith("not yet observable"):
+                yield self.repair_check(key)
+
+    def _pending_checks(self):
+        for check in self._checks():
+            if check.close is None:
                 continue
-            closes = [o["closed_t"] if o.get("closed_t") is not None else o["expected_close_t"] for o in orders]
-            pending.append((prediction_id, max(closes)))
-        return pending
+            if check.incomplete and self.post_close_read(check) is not None:
+                continue  # further reads cannot supply the missing interventions
+            yield check
+
+    def pending_verifications(self):
+        """Actual repairs awaiting evidence or a verdict. Never count an unplaced order as work."""
+        return [(check.key, check.close) for check in self._pending_checks()]
+
+    def partial_repairs(self):
+        # An ordinary visit with every target already ordered has its own schedule.
+        return [check for check in self._checks() if check.missing or (check.active and check.close is not None)]
 
     def _repair_closes(self):
         """{prediction identifier: cycle of the last close of its orders} over every order of the agent, an order that cites none under
@@ -863,6 +947,11 @@ class Board:
             close = order["closed_t"] if order.get("closed_t") is not None else order["expected_close_t"]
             if close is not None:
                 closes[order["prediction_id"]] = max(close, closes.get(order["prediction_id"], close))
+        for key in closes:
+            if self.predictions.get(key, {}).get("targets"):
+                close = self.repair_check(key).close
+                if close is not None:
+                    closes[key] = close
         return closes
 
     def unconfirmed_verifications(self):
@@ -1223,6 +1312,14 @@ class Board:
                         "settles it. No post-repair reading is available."]
             return ["No clock runs. The historical readings precede the closed orders. "
                     "No post-repair reading is available or required to finish."]
+        partial = []
+        for check in self.partial_repairs():
+            text = (f"Forecast {check.key} incomplete. Since that prediction, closed: {', '.join(check.closed) or 'none'}. "
+                    f"Open: {', '.join(check.active) or 'none'}. No order: {', '.join(check.missing) or 'none'}.")
+            sample = self.post_close_read(check)
+            if sample is not None:
+                text += f" Post-close sample for {', '.join(check.components)} received (cycle {sample['t_last']})."
+            partial.append(text + (" Readings alone cannot verify the full forecast." if check.missing else ""))
         if self.open_orders():
             line = self._on_schedule_line()
         elif self.pending_verifications():
@@ -1231,9 +1328,9 @@ class Board:
             timing = self.status.get("observation_timing")
             if timing and timing["last_deterioration"] is not None and (
                     timing["latest_sample"] is None or timing["latest_sample"] < timing["last_deterioration"]):
-                return []
+                return partial
             line = (ALL_CONFIRMED if self.server else ALL_VERIFIED) if self.all_verified() else ""
-        return [line] if line else []
+        return partial + ([line] if line else [])
 
     def _on_schedule_line(self):
         """The open orders whose close lies from the board's time on and before the horizon, with how time passes on the row by its
@@ -1269,6 +1366,8 @@ class Board:
             step = WAIT_THEN_READ.format(first=tail.first, group=group)
         else:
             step = FORWARD_READ.format(group=group, cycles=text_formatting.n_cycles(max(1, tail.cycles // self.forward_read)))
+        if any(check.key in keys for check in self.partial_repairs()):
+            return f"{orders} closed. For post-close evidence on the work performed, {step}."
         return REPAIR_UNVERIFIED.format(orders=orders, close=max(closed_t for _key, closed_t in pending), next=step)
 
     def all_verified(self):
