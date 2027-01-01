@@ -425,6 +425,8 @@ class HydraulicRigEnv:
             envelope["day"] = self.config.date_of(self.time)
         if self.config.budget is not None:
             envelope["budget_left"] = self.budget_left()
+            if self.config.incident_budget:
+                envelope["budget_total"] = self.budget_total()
         envelope["steps_left"] = self.config.max_steps - self.steps
         if self.config.time_reminder:
             envelope["cycles_left"] = self.config.horizon - self.time
@@ -433,9 +435,13 @@ class HydraulicRigEnv:
             envelope["result"] = copy.deepcopy(result)
         return envelope
 
+    def budget_total(self):
+        """Current spending limit, including only credits already issued."""
+        return self.config.budget + self._extra_budget
+
     def budget_left(self):
         """The budget less the prices paid, which never moves with the downtime or a penalty."""
-        return self.config.budget + self._extra_budget - self.prices_paid
+        return self.budget_total() - self.prices_paid
 
     def notifications(self):
         """The messages of the public events logged since the previous step, in log order, then the timeout of a wait that
@@ -601,7 +607,7 @@ class HydraulicRigEnv:
             before = self.budget_left()
             self._extra_budget += priced.INCIDENT_GRANT
             notice.update(event="budget_adjustment", amount=priced.INCIDENT_GRANT,
-                          budget_total=self.config.budget + self._extra_budget,
+                          budget_total=self.budget_total(),
                           previous_balance=before, remaining_budget=self.budget_left())
         # Once capped, the public degradation notice already covers this transition.
         if notice["event"] == "budget_adjustment" or not self.config.deterioration_alerts:
@@ -837,6 +843,8 @@ class HydraulicRigEnv:
             result["seconds_per_token"] = self.config.seconds_per_token
         if self.config.budget is not None:
             result["budget_left"] = self.budget_left()
+            if self.config.incident_budget:
+                result["budget_total"] = self.budget_total()
         if self.config.anchors is not None:
             result["day"] = self.config.date_of(self.time)
         self._entry("current_time", self.time, think, 0)

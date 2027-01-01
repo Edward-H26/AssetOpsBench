@@ -491,7 +491,7 @@ class Board:
         if envelope.get("static_visit_settled"):
             for order in self.open_orders():
                 self._close_order(order, self.time)
-        for key in ("time", "observation_timing", "recent_events", "budget_left", "steps_left", "open_work_orders", "episode_over", "recorded_from", "recorded_until", "unrecorded"):
+        for key in ("time", "observation_timing", "recent_events", "budget_total", "budget_left", "steps_left", "open_work_orders", "episode_over", "recorded_from", "recorded_until", "unrecorded"):
             if key in envelope:
                 self.status[key] = copy.deepcopy(envelope[key])
         for row in envelope.get("open_work_orders") or []:
@@ -1257,7 +1257,9 @@ class Board:
         listed = {t.get("name") for t in self.profile.get("tools") or [] if isinstance(t, dict)}
         if "get_current_time" in listed:  # the two time tools, listed on the clock rows only
             lines.append("Clock tools on this row: get_current_time reads the cycle without moving the clock, and wait_for_notification(timeout) "
-                         f"lets the {self.noun} run until the next notification or the timeout, so a wait step ends at the first notification.")
+                         f"lets the {self.noun} run until the next notification or the timeout. "
+                         "A planned wait may call the tool again after a notice to reach the requested duration. "
+                         "The plan check reserves the full wait.")
         return "# Situation board\n" + "\n".join(lines)
 
     def _render_status(self):

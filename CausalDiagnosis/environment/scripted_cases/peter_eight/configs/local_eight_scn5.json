@@ -44,6 +44,10 @@
       ],
       "interval": 10
     },
-    "time_tools": "on"
+    "time_tools": "on",
+    "budget": 300,
+    "rearm_alarms": "on",
+    "deterioration_alerts": "on",
+    "incident_budget": "on"
   }
 }

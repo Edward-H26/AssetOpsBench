@@ -245,6 +245,8 @@ class AobSurface(Surface):
             self.calls += 1
         data = {}
         if receipt is not None:
+            if "budget_total" in receipt:
+                data["budget_total"] = receipt["budget_total"]
             if "observation_timing" in receipt:
                 data["observation_timing"] = receipt["observation_timing"]
                 data["recent_events"] = receipt.get("recent_events", [])

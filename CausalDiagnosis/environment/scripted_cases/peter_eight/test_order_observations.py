@@ -84,9 +84,11 @@ def test_alert_timing_on_board(server):
     surface = AobSurface()
     board = Board(clock_runs=True, server=server)
     timing = dict(latest_sample=20, last_close=23, last_deterioration=21)
-    receipt = dict(cycle=23, steps_left=25, budget_left=100, price=10, open_work_orders=[], observation_timing=timing)
+    receipt = dict(cycle=23, steps_left=25, budget_left=100, budget_total=500, price=10, open_work_orders=[], observation_timing=timing)
     receipt["recent_events"] = ["t=21 deterioration alert", "t=23 wo-3 pump closed"]
     board.update_status(surface.parse("no_call", "no_call", "{}\n" + json.dumps(receipt), board))
+    assert board.status["budget_total"] == 500
+    assert "Budget left 100 of 500" in board._render_status()
     assert "\n".join(receipt["recent_events"]) in board._render_status()
     assert "No sample received yet" in board._render_status()
     board.update_status({"observation_timing": dict(timing, latest_sample=23)})

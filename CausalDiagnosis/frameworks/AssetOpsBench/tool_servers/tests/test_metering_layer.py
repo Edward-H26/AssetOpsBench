@@ -140,6 +140,24 @@ async def test_the_thinking_time_records_cycles_before_the_read():
     assert (body(latest)["timestamp"], body(latest)["age_seconds"]) == (fixture.timestamp(2), 60.0)
 
 
+async def test_clocked_receipt_carries_the_current_limit_and_public_timeline(monkeypatch):
+    meter, engine, store, _ = make("real_time", budget=300)
+    original = engine.envelope
+    timing = dict(latest_sample=2, last_close=None, last_deterioration=3)
+    events = ["t=3 env deterioration alert", "t=3 env budget +200"]
+
+    def after_credit(*args, **kwargs):
+        return dict(original(*args, **kwargs), budget_left=470, budget_total=500,
+                    recent_events=events, observation_timing=timing)
+
+    monkeypatch.setattr(engine, "envelope", after_credit)
+    with bound(store, NAMES):
+        reply = await meter.call("iot", "sites")
+    public = receipt(reply)
+    assert (public["budget_left"], public["budget_total"]) == (470, 500)
+    assert public["recent_events"] == events and public["observation_timing"] == timing
+
+
 async def test_row_three_plays_the_cycles_a_window_reaches_and_row_two_does_not():
     window = {**ASSET, "sensors": [CE], "start": fixture.timestamp(-2), "end": fixture.timestamp(5)}
     played = []

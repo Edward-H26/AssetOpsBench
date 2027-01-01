@@ -370,7 +370,7 @@ def test_every_call_keeps_its_wall_time_and_the_monotonic_gap_beside_the_wall_ga
 def test_the_briefing_grows_with_the_guidance_level_and_names_every_legal_value_at_level_two(tmp_path):
     env = episode.replay(episode.load_state(_anchored(tmp_path, anchors={"date0": "2022-07-01"})))
     profile, loop = env.public_profile(), env.readings_loop()
-    assert BRIEFING_VERSION == "v2.21-peter.v1"
+    assert BRIEFING_VERSION == "v2.21-peter.v2"
     one = briefing(profile, EpisodeConfig(guidance_level=1, anchors={"date0": "2022-07-01"}), loop)
     two = briefing(profile, EpisodeConfig(guidance_level=2), loop)
     three = briefing(profile, EpisodeConfig(guidance_level=3), loop)

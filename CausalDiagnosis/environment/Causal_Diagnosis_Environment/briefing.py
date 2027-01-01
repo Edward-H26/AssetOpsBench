@@ -23,7 +23,7 @@ from CausalDiagnosis.environment.Causal_Diagnosis_Environment import tool_contra
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import DEFAULT_ASSET, STOPPED
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.layers import layer_5_deterioration_and_failure as deterioration, layer_2_real_time as real_time, layer_4_repair_rules as repair_rules
 
-BRIEFING_VERSION = "v2.21-peter.v1"
+BRIEFING_VERSION = "v2.21-peter.v2"
 # the wall limit of the agent's part of an episode, which the driver enforces for every agent and both briefings state among the
 # ends of an episode (CausalDiagnosis/experiments/table_definitions/experiment_tables.py reads it from here, so the rule has one value)
 EPISODE_WALL_LIMIT_S = 1800
@@ -198,7 +198,7 @@ def readings_sentence(profile, noun, loop, with_history=False):
 
 
 def alarm_policy(config, original):
-    timing = (" Notices are delivered on the next response in event order. A wait wakes on a notice. "
+    timing = (" Notices are delivered on the next response in event order. A notice ends one wait_for_notification call. "
               "At an alert, open means queued and in_repair means work has started. The alert does not identify "
               "the affected part. A close reports completion only. observation_timing compares the newest sample "
               "returned so far with the latest close and deterioration. A sample before either event cannot show "
@@ -213,9 +213,12 @@ def alarm_policy(config, original):
             f"{real_time.REARM_NORMAL_SAMPLES} consecutive normal readings during operation before another excursion "
             "can raise a new alarm. Stopped cycles supply no readings. Alarm notices identify the channel and cycle, "
             "not the cause or measured value."
-            + (" Independent of sensor monitoring, a new component fault raises an incident notice immediately, even during repairs. "
-               "It adds 200 to the initial 300 once per newly affected component, at most twice (700 total). A component qualifies again "
-               "after the whole asset operates normally. Actual charges remain unchanged." if config.incident_budget else "") + timing)
+            + (" A newly affected component can add 200 to the initial 300 at the time of the fault, "
+               "even during repairs and without a sensor read. At most two grants are available (700 total). "
+               "Further decline of an existing fault, collateral damage and temporary repair expiry earn no grant. "
+               "A component can qualify again after the whole asset operates normally. "
+               "Each receipt shows the current limit (budget_total) and remaining funds (budget_left). "
+               "A budget_adjustment reports the balance at the event, before any later charges." if config.incident_budget else "") + timing)
 
 
 def alarm_once_sentence(shown_by):

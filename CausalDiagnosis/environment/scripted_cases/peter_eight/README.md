@@ -1,6 +1,6 @@
 # Eight hydraulic development scenarios
 
-These are the archived local development presets, not a new evaluation split. The controls use the recorded AOB engine and scripted actions. They inspect hidden events only for assertions. They do not benchmark a model or run an MCP transport.
+These eight development presets use the V2 public environment by default on S3–S6. S1, S2, S7 and S8 keep their archived settings. The controls use the recorded AOB engine and scripted actions. They inspect hidden events only for assertions. They do not benchmark a model or run an MCP transport.
 
 From the repository root in the project Linux environment, with the pinned hyd_1 files and scenarios installed, run
 
@@ -24,7 +24,7 @@ Static level-2 AOB briefs label the level catalog as reference data for all agen
 | S7 | 0 | off | Archived start [100,100,1,130] was greedy-inseparable but E18-separable in the prior run. Test the gate with explicit label fixtures. |
 | S8 | 0 | off | Healthy. A pump order closes inline and counts as unnecessary. |
 
-The idle tests toggle the diagnostic-server flag on the same engine. They check the public step receipts only. The dynamic tests check physical outcomes independently from diagnosis quality. No rule, prompt, clock or score is overridden by these presets beyond the original archived settings.
+The idle tests toggle the diagnostic-server flag on the same engine. They check the public step receipts only. The dynamic tests check physical outcomes independently from diagnosis quality. The starts, clocks, failure deadlines and scoring rules are unchanged. The V2 switches below control public feedback and incident funding.
 
 ## Static order feedback
 
@@ -32,56 +32,47 @@ The AOB adapter previously treated every order without a clock as closed immedia
 
 The board tests use scripted AOB response shapes and compare them with the recorded engine at each boundary (finish, a real history call, or the step cap). They exercise both diagnostic flags and check that finish is legal while a static visit remains open. They do not measure whether a model chooses to finish.
 
-## Peter V1 development comparison
+## V2 environment and budget controls
 
-Keep the archived presets, AOB questions, seeds, model settings and verifier fixed.
-Generate two separate config directories from the repository root. Use the same directory
-for all three agent configurations in each arm. Both commands require a new output path.
+The checked-in JSON files are directly runnable. Each clocked preset includes the following entries under `switches`.
 
-```sh
-python -m CausalDiagnosis.environment.scripted_cases.peter_eight.prepare_budget --dynamic-budget 300 --output /tmp/peter-v1-standard
-python -m CausalDiagnosis.environment.scripted_cases.peter_eight.prepare_budget --dynamic-budget 600 --output /tmp/peter-v1-expanded
+```json
+{
+  "budget": 300,
+  "rearm_alarms": "on",
+  "deterioration_alerts": "on",
+  "incident_budget": "on"
+}
 ```
 
-Compare V0 with V1 at the original budget first. Then compare V1 with itself on S3-S6
-at 300 and 600. The expanded arm only changes the budget switch on clocked presets.
-Keep each arm in a separate run directory and check label tables for each configuration.
-Static presets are identical across arms and their results can be reused.
+Set only `incident_budget` to `"off"` for a fixed 300 comparison. The clock, public timeline and deterioration notices remain active. All agent configurations in an arm should use the same files. The global defaults for other experiments stay unchanged.
 
-The order table shows public repair starts without updating controller scheduling.
-Closure does not confirm restoration. Scheduled deterioration uses fixed target levels.
-The default alarm policy remains in force. A channel in a group with released readings
-can notify once per episode. A later excursion may require a new reading.
+To generate separate directories from the repository root, use fresh output paths. The first command copies the checked-in grid. The second disables only additional funding. The third reproduces the V1 expanded budget and alarm settings. Use the original V1 commit for an exact historical comparison of the agent and its inputs.
 
-### Optional alarms after recovery
+```sh
+python -m CausalDiagnosis.environment.scripted_cases.peter_eight.prepare_budget --output runs/peter_v2
+python -m CausalDiagnosis.environment.scripted_cases.peter_eight.prepare_budget --no-incident-budget --output runs/peter_v2_fixed
+python -m CausalDiagnosis.environment.scripted_cases.peter_eight.prepare_budget --dynamic-budget 600 --no-incident-budget --no-deterioration-alerts --output runs/peter_v1_settings
+```
 
-Append `--rearm-alarms` to either command with a fresh output directory. The switch
-`rearm_alarms` applies only to clocked scenarios. Compare it at fixed budget first.
-Keep model settings, seeds, server access and the original AOB questions fixed.
+Only clocked rows accept the alarm switches. Grants require an initial budget of 300 and rearmed alarms. Selecting 600 or disabling rearming turns grants off unless an incompatible override is explicitly requested, in which case generation fails. To reproduce the earliest budget-only V2 configuration, use `--no-deterioration-alerts` with credits enabled.
 
-| Public event or action | Information available |
-| --- | --- |
-| Order accepted | Tool response and receipt with the outstanding orders |
-| Technician starts or closes an order | Public notification, without an effectiveness verdict |
-| Previously read sensor group | First excursion per channel, then a new excursion after three consecutive normal operating samples when enabled |
-| Failure or episode end | Public failure or end notification under the configured rules |
-| Measurement, history, diagnosis and repair verification | Agent requests evidence via tools under the existing prices |
-| Internal deterioration, true levels and future events | Hidden from the agent |
+### Public receipts
 
-A new group's history contributes its first alarm only. Stops supply no sample.
+- The original profile gives the initial limit. With incident funding enabled, each receipt and time query reports `budget_total` and `budget_left`. A grant notification records the balance at the event. A charge later in the same call can reduce the final balance. Additional funding never extends the time or step limits.
+- A single environment wait returns at a notification or timeout. A controller plan can issue multiple wait calls to reach its requested duration. The controller still checks the full requested duration.
+- `open` identifies a queued order. `in_repair` means work started. A close records completion. The agent checks the effect through observations.
+- The shared tool receipt includes the same public fields with or without diagnostic advice. Each agent decides how to retain these facts. Hidden levels, unobserved measurements, future events and intervention effectiveness stay private.
+- The budget and alarm fields change feedback only where configured. No repair action, candidate selection or extra tool call is introduced by these switches.
+
+### Channel alarms and incident funding
+
+A previously read channel can alert again after three consecutive normal operating samples. A new group's history contributes its first alarm only. Stops supply no sample.
 The next interaction delivers all channel notifications together, preserving each
 alarm/cycle/channel evidence ID. A wait can wake up early. No action is forced.
 An abnormal channel that continues outside its band does not trigger another alert.
 Three samples is a development parameter, not a calibrated threshold.
 
-
-## V2 development grid
-
-Run from the repository root with a fresh output directory.
-
-```sh
-python -m CausalDiagnosis.environment.scripted_cases.peter_eight.prepare_budget --dynamic-budget 300 --rearm-alarms --incident-budget --deterioration-alerts --output runs/peter_v2_presets
-```
 
 The existing budget stop, time limits and scoring remain in force.
 S1, S2, S7 and S8 retain their original configurations. In S3 through S6, a new component
@@ -94,15 +85,15 @@ shows the event cycle and the current balance. After two grants, new incidents
 still notify without adding funds. The notification reveals that a new fault
 occurred but omits its component and level. Sensor alarms remain independent.
 
-The optional --deterioration-alerts switch publishes a deterioration_alert
+The enabled `deterioration_alerts` switch publishes a deterioration_alert
 for every actual decline, including a relapse, further decline, or return
 to a faulty state when a temporary repair expires. A wait wakes on the event.
 The next response carries its cycle without the component or severity. A
 separate budget_adjustment appears only when the existing grant rule applies.
 This is a simulated condition monitor with perfect detection of declines.
-Omit the switch to reproduce the original V2 budget experiment.
+Use `--no-deterioration-alerts` to disable it.
 
-With --deterioration-alerts, notifications contain new events only.
+With `deterioration_alerts` enabled, notifications contain new events only.
 Each receipt also repeats recent_events in emission order, retaining the
 last 12 work order, deterioration and credit events, four reads and six other
 actions. The environment cycle t can stay fixed across multiple agent steps.

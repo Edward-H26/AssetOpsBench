@@ -15,7 +15,11 @@
       "patience": 10,
       "strict": true,
       "penalty": 50
-    }
+    },
+    "budget": 300,
+    "rearm_alarms": "on",
+    "deterioration_alerts": "on",
+    "incident_budget": "on"
   },
   "guidance_level": 2,
   "verifier_scope": "writes",

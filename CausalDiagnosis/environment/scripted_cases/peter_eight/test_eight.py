@@ -358,6 +358,7 @@ def test_budget_grid_changes_only_dynamic_budget(tmp_path, world, budget):
         else:
             assert initial.budget == 300
             initial.budget = budget
+            initial.incident_budget = False  # grants require the 300 starting limit
             assert vars(initial) == vars(cfg)
         if initial.has_clock():
             seed = int(n in (5, 6))
@@ -377,7 +378,7 @@ def test_alarm_grid_preserves_questions_and_static_presets(tmp_path, budget):
     from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.aob_briefing import _receipt_sentence
     from CausalDiagnosis.environment.Causal_Diagnosis_Environment.layers import row_of
 
-    prepare(tmp_path / "grid", budget, rearm=True)
+    prepare(tmp_path / "grid", budget, rearm=True, incident=False, alerts=False)
     for n in range(1, 9):
         name = f"local_eight_scn{n}.json"
         _, initial = load_config(str(CONFIGS / name))
@@ -386,6 +387,7 @@ def test_alarm_grid_preserves_questions_and_static_presets(tmp_path, budget):
             assert (tmp_path / "grid" / name).read_bytes() == (CONFIGS / name).read_bytes()
             assert "rearm_alarms" not in cfg.to_json()
         else:
+            initial.incident_budget = initial.deterioration_alerts = False
             assert cfg.to_json() == dict(initial.to_json(), budget=budget, rearm_alarms=True)
             assert EpisodeConfig.from_json(cfg.to_json()) == cfg
             text = _receipt_sentence(cfg, row_of(cfg))
@@ -397,6 +399,7 @@ def test_s3_recurrence_after_full_repair(world, rearm, incident):
     _, cfg = load_config(str(CONFIGS / "local_eight_scn3.json"))
     cfg.rearm_alarms = rearm
     cfg.incident_budget = incident
+    cfg.deterioration_alerts = False  # isolate channel rearming from the independent monitor
     [(_, _, _, config)] = episode_plan(cfg, [0], *world, None)
     env = RecordedRigEnv(*world, config)
     env.reset(0)
@@ -451,7 +454,7 @@ def test_alarm_rearming_requires_normal_samples_not_elapsed_time(world, monkeypa
 def test_incident_grid(tmp_path, world):
     from CausalDiagnosis.environment.scripted_cases.peter_eight.prepare_budget import prepare
 
-    prepare(tmp_path / "grid", 300, rearm=True, incident=True)
+    prepare(tmp_path / "grid", 300, rearm=True, incident=True, alerts=False)
     for n in range(1, 9):
         path = tmp_path / "grid" / f"local_eight_scn{n}.json"
         _, cfg = load_config(str(path))
@@ -496,15 +499,20 @@ def test_incident_wakes_wait_while_order_is_queued(world):
     assert not act(env, "no_call")["notifications"]
 
 
-def test_incident_grants_cap_does_not_silence_new_incidents(world):
+@pytest.mark.parametrize("alerts", [False, True])
+def test_incident_grants_cap_does_not_silence_new_incidents(world, alerts):
     env = start(world, 3)
-    env.config.incident_budget = env.config.rearm_alarms = True
+    env.config.deterioration_alerts = alerts
     # Synthetic transitions exercise the grant cap independently of the maintenance schedule.
     for t in (1, 5, 9):
         env._affected.discard("accumulator")
-        env._incident_notice(dict(event="scheduled_drop", component="accumulator", t=t, from_level=130, to_level=115))
-    assert len(events(env, "budget_adjustment")) == 2
-    assert [e["t_end"] for e in events(env, "incident_alert")] == [9]
+        env._record([dict(event="scheduled_drop", component="accumulator", t=t, from_level=130, to_level=115)])
+    assert [e["t_end"] for e in events(env, "budget_adjustment")] == [1, 5]
+    assert [e["t_end"] for e in events(env, "incident_alert")] == ([] if alerts else [9])
+    assert [e["t_end"] for e in events(env, "deterioration_alert")] == ([1, 5, 9] if alerts else [])
+    notices = [m["event"] for m in env.notifications() if m["t"] == 9]
+    assert notices == ["deterioration_alert" if alerts else "incident_alert"]
+    assert env.envelope()["budget_total"] == 700
     assert env.budget_left() == 700 - env.prices_paid
 
 
@@ -580,3 +588,45 @@ def test_alert_phase_survives_a_batch_of_cycles(world, drop, phase):
                    start=1, end=2, offset=0, limit=1)
     assert repeated["recent_events"][-1].endswith("newest sample t=1 (repeat)")
     assert repeated["observation_timing"]["latest_sample"] == 6
+
+
+def test_v2_defaults_and_fixed_budget_control(tmp_path):
+    from CausalDiagnosis.environment.scripted_cases.peter_eight.prepare_budget import prepare
+
+    prepare(tmp_path / "default")
+    prepare(tmp_path / "fixed", incident=False)
+    for number in range(1, 9):
+        name = f"local_eight_scn{number}.json"
+        _, original = load_config(str(CONFIGS / name))
+        _, fixed = load_config(str(tmp_path / "fixed" / name))
+        assert (tmp_path / "default" / name).read_bytes() == (CONFIGS / name).read_bytes()
+        if 3 <= number <= 6:
+            assert original.budget == 300
+            assert original.incident_budget and original.deterioration_alerts and original.rearm_alarms
+            assert vars(fixed) == dict(vars(original), incident_budget=False)
+        else:
+            assert not (original.incident_budget or original.deterioration_alerts or original.rearm_alarms)
+            assert (tmp_path / "fixed" / name).read_bytes() == (CONFIGS / name).read_bytes()
+
+
+@pytest.mark.parametrize("server", [False, True])
+def test_credits_reach_receipts_before_charges_and_persist_without_repeating(world, server):
+    env = start(world, 3, server)
+    assert env.envelope()["budget_total"] == 300
+    before = env.budget_left()
+    # Thinking crosses the cycle 1 incident before this follow-up read is charged.
+    reply = act(env, "read_recorded", think=3, tool="history", sensor_group="tier3",
+                fields=sorted(env._group_fields("tier3")), start=-5, end=0, offset=0, limit=5)
+    notices = [msg for msg in reply["notifications"] if msg["event"] in ("deterioration_alert", "budget_adjustment")]
+    assert [msg["event"] for msg in notices] == ["deterioration_alert", "budget_adjustment"]
+    assert all(msg["t"] == 1 for msg in notices)
+    assert notices[1]["remaining_budget"] == before + 200
+    assert reply["budget_total"] == 500
+    assert reply["budget_left"] == 500 - env.prices_paid < notices[1]["remaining_budget"]
+    followup = act(env, "get_current_time")
+    for field in ("budget_total", "budget_left"):
+        assert followup[field] == followup["result"][field] == reply[field]
+    assert not followup["notifications"]
+    assert followup["recent_events"].count("t=1 env budget +200") == 1
+    env.reset(0)
+    assert env.envelope()["budget_total"] == env.budget_left() == 300
