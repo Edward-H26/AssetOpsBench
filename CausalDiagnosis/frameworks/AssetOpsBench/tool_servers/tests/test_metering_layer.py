@@ -211,7 +211,20 @@ async def test_an_order_the_database_would_refuse_writes_nothing_and_costs_nothi
     error = json.loads(reply.text)["error"]
     assert reply.is_error and error.startswith("aob_source.agent must be one of ")
     assert "This field is optional." in error
+    assert "HTTP 403" in error
     assert sessions.actions[-1][0]["type"] == "aob_read" and store.all_docs(NAMES.workorder) == []
+
+
+async def test_existing_order_conflict_precedes_invalid_source(base):
+    meter, engine, store, sessions = base
+    engine.step({"type": "submit_diagnosis", "diagnosis": {}})
+    args = {"description": "x", "asset_num": "hyd_1_cooler", "site_id": "MAIN"}
+    created = await meter.call("wo", "generate_work_order", args)
+    number = json.loads(created.text)["work_order"]["wonum"]
+    before = store.all_docs(NAMES.workorder)
+    reply = await meter.call("wo", "generate_work_order", {**args, "wonum": number, "aob_source": {"agent": "invalid"}})
+    assert reply.is_error and "conflict" in reply.text.lower() and "must be one of" not in reply.text
+    assert store.all_docs(NAMES.workorder) == before and sessions.tool_calls[-1]["price"] == 0
 
 
 async def test_plan_execute_order_with_invalid_provenance_reports_the_argument(base):

@@ -343,11 +343,19 @@ class Meter:
         problem = _order_problem(parsed) if parsed is not None else None
         rejected_call = {"type": "aob_read", "server": "wo", "tool": "generate_work_order"}
         if problem in ("aob_source.agent", "aob_source.trigger_type"):
-            allowed = SOURCE_AGENTS if problem == "aob_source.agent" else SOURCE_TRIGGERS
             envelope, refusal = await self._step(session, rejected_call)
-            reason = refusal or (f"{problem} must be one of {', '.join(sorted(allowed))} "
-                                 "when supplied. This field is optional.")
-            return self._close(session, "wo", "generate_work_order", arguments, before, envelope, None, 0, {}, reason)
+            if refusal:
+                return self._close(session, "wo", "generate_work_order", arguments, before, envelope, None, 0, {}, refusal)
+            # Preserve the WO server's error precedence. A stale revision wins over field validation.
+            with self._cycle_clock(session.engine.time):
+                reply = await self._aob("wo", "generate_work_order", arguments)
+            if reply.is_error and "HTTP 403" in reply.text:
+                allowed = SOURCE_AGENTS if problem == "aob_source.agent" else SOURCE_TRIGGERS
+                # A 403 may also arise during number allocation. Report both facts without guessing its cause.
+                reason = (f"{problem} must be one of {', '.join(sorted(allowed))} "
+                          f"when supplied. This field is optional. The server reported {reply.text}")
+                reply = Reply(json.dumps({"error": reason}), True)
+            return self._close(session, "wo", "generate_work_order", arguments, before, envelope, reply, 0, _count_summary(reply))
         if parsed is None or problem:
             return await self._free(session, "wo", "generate_work_order", arguments, before, rejected_call)
         source = parsed.get("aob_source") or {}
