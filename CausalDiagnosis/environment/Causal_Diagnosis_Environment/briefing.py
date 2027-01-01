@@ -198,6 +198,22 @@ def readings_sentence(profile, noun, loop, with_history=False):
 
 
 def alarm_policy(config, original):
+    if config.snapshot_alarms:
+        channels = ", ".join(config.snapshot_alarms["channels"])
+        return (f"Automatic monitoring covers {channels} during operation, including before any tool read. "
+                "A free alarm reports the cycle, channel, measured value and crossed limit on the next response. "
+                "A continuing excursion is silent unless it crosses a configured critical limit or changes direction. "
+                "Further changes can go undetected. Silence does not establish recovery. "
+                + (f"Rearming takes {real_time.REARM_NORMAL_SAMPLES} consecutive normal operating samples. "
+                   if config.rearm_alarms else "After an excursion the channel stays latched. ")
+                + "Stopped cycles have no samples. An alarm ends one wait call and can be cited by its alarm ID. "
+                "A declaration still requires a reading from a tool. A channel alarm does not establish the cause. "
+                + ("For funding, a channel normal at startup must cross its limit for the first time and remain outside "
+                   "on the same side at the next operating sample. At the crossing, two different measured quantities "
+                   "(one for a one-channel panel) must each change by more than their normal range width since the prior "
+                   "operating sample. Simultaneous confirmations share one grant of 200, at most twice "
+                   "per episode. Receipts show the current limit and balance. " if config.incident_budget else "")
+                + "Recent events retain their original cycles. The latest tool sample and the latest alarm are tracked separately.")
     timing = (" Notices are delivered on the next response in event order. A notice ends one wait_for_notification call. "
               "At an alert, open means queued and in_repair means work has started. The alert does not identify "
               "the affected part. A close reports completion only. observation_timing compares the newest sample "
@@ -289,6 +305,8 @@ def briefing(profile, config, loop):
     """Compose the question from the asset profile and the episode configuration at config.guidance_level, with loop the
     lengths of the loop of the readings of the environment that plays the episode (readings_sentence)."""
     parts = [_level1(profile, config, loop)]
+    if config.snapshot_alarms and config.guidance_level < 2:
+        parts.append(alarm_policy(config, ALARM_ONCE))
     if config.guidance_level >= 2:
         parts.append(_level2(profile, config))
     if config.guidance_level >= 3:
@@ -316,6 +334,8 @@ def _level2(profile, config):
     groups = "\n".join(f"  - {g} costs {prices['read'][g]} per cycle and returns {', '.join(fields)}" for g, fields in profile["sensor_groups"].items())
     rates = "; ".join(f"{c}: " + ", ".join(f"level {lv} {r}" for lv, r in rate[c].items()) for c in profile["components"])
     statistics, plain = listed(profile["statistics"]), profile["statistics"][0]
+    summary = ("the alarm snapshots issued since that cycle" if config.snapshot_alarms else
+               f"the channel {plain}s of the sensor groups already read in this episode that left their normal range since that cycle with the first such cycle")
     text = f"""{level_line(profile)}
 
 Tools of the action server (class, duration in cycles, price):
@@ -324,7 +344,7 @@ Tools of the action server (class, duration in cycles, price):
 {groups}
 - get_current_time() (read, 0, free) returns the cycle, the horizon{', the budget left' if config.budget is not None else ''}, {time_values(config)} without moving the clock.
 - wait_for_notification(timeout) (read, the cycles waited, free) lets the {noun} run until the next notification or for timeout cycles, a positive integer, and returns what ended the wait{', while the downtime accrues' if config.downtime_on() else ''}.
-- summarize_changes_since(cycle) (read, 0, free) returns the cycles elapsed, the channel {plain}s of the sensor groups already read in this episode that left their normal range since that cycle with the first such cycle, and the work orders closed since then.
+- summarize_changes_since(cycle) (read, 0, free) returns the cycles elapsed, {summary}, and the work orders closed since then.
 - get_failure_modes(component) (read, 0, free) returns the failure mode codes of a component, or of all components for an empty string, with the channels that indicate the component.
 - get_fix_history() (read, 0, free) returns the work orders on this {noun} before the episode started, oldest first, each with its identifier hist/<n>, component, closing cycle (negative, before the start), mode and outcome.
 - {_lookup_line(prices, config)}
@@ -386,6 +406,8 @@ def _notified_events(config):
     the failure only when its card is on."""
     events = ["the work orders executed and closed", "the alarms of the sensor groups already read"] + \
              (["the failures"] if config.failure_on() else [])
+    if config.snapshot_alarms:
+        events[1] = "the monitored channel alarms"
     if config.deterioration_alerts:
         events.append("each worsening of equipment condition, including during repairs, without component or level")
     return listed(events)

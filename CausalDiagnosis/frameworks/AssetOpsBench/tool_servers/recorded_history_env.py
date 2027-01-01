@@ -87,8 +87,8 @@ class RecordedRigEnv(HydraulicRigEnv):
         index, _repeated = self._recorded[cycle]
         return self.source.served_values(index, tuple(self.profile.channels))
 
-    def _advance(self, cycles):
-        advanced = super()._advance(cycles)
+    def _advance(self, cycles, *, settling=False):
+        advanced = super()._advance(cycles, settling=settling)
         for t, played in advanced:
             if played is not None:
                 self._recorded[t] = played
@@ -120,7 +120,9 @@ class RecordedRigEnv(HydraulicRigEnv):
             priced._play_window(start, end, offset, limit, per_cycle)
         else:
             priced._advance(moves)
-        price = self.config.read_price(group, len(self._unpaid(priced._page(tool, start, end, offset, limit), fields)))
+        # Use coverage at request time, never the future alarms on the pricing copy.
+        paid = self._unpaid(priced._page(tool, start, end, offset, limit), fields)
+        price = self.config.read_price(group, len(paid))
         if not self._charge(action, price, think):
             return None, "budget"
         t_start, stopped = self.time, 0
@@ -129,7 +131,6 @@ class RecordedRigEnv(HydraulicRigEnv):
         else:
             self._advance(moves)
         page = self._page(tool, start, end, offset, limit)
-        paid = self._unpaid(page, fields)
         for c in paid:
             self._paid.setdefault(c, set()).update(granted)
         served = []
@@ -139,7 +140,7 @@ class RecordedRigEnv(HydraulicRigEnv):
                 served.append(self._recorded_observation(c, new))
                 self._released.setdefault(c, set()).update(new)
         entry = self._entry("read", t_start, think, price, tool=tool, sensor_group=group, cycles=len(page), stopped=stopped, served=served)
-        if self.config.deterioration_alerts:
+        if self.config.deterioration_alerts or self._monitor:
             # The page includes repeated measurements. served contains newly disclosed fields only.
             entry["latest_returned_t"] = max(page, default=None)
         return {"tool": tool, "sensor_group": group, "cycles": page, "paid": paid, "price": price,
@@ -187,7 +188,8 @@ class RecordedRigEnv(HydraulicRigEnv):
 
     def _unpaid(self, page, fields):
         """The cycles of a page that no group paid earlier for that cycle covers with the fields asked for."""
-        return [c for c in page if not set(fields) <= self._paid.get(c, set())]
+        wanted = set(fields)
+        return [c for c in page if wanted.difference(self._paid.get(c, ()), self._alarm_fields.get(c, ()))]
 
     def _group_fields(self, group):
         return {f"{self.profile.field_name(s)}_{statistic}" for s in self.config.sensor_groups[group]

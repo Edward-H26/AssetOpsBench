@@ -14,6 +14,7 @@ from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tool_surfaces import (DIAGNOS
                                                                  WAIT_TOOL, Surface, _write, bind, not_json)
 from CausalDiagnosis.agents.utils.declaration import Declaration, ToolRow, Vocabulary
 from CausalDiagnosis.agents.utils.tool_answers import json_object
+from CausalDiagnosis.utils.public_rules.alarm import alarm_record
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.tool_contract import DIAGNOSTICS_SERVER
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import aob_tool_contract
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.metering_receipts import ended, split_receipt
@@ -190,7 +191,7 @@ class AobSurface(Surface):
         and the closed orders since the cycle."""
         if kind != "changes":
             raise KeyError(f"{kind} has no local answer")
-        alarms = [{"channel": n["channel"], "first_t": n.get("first_t", n.get("t"))} for n in self.events
+        alarms = [alarm_record(n) for n in self.events
                   if n.get("event") == "alarm" and n.get("channel")]
         closed = []
         for n in self.events:

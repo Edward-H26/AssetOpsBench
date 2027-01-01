@@ -119,6 +119,38 @@ def window(first, end):
     return {**ASSET, "sensors": [CE], "start": fixture.timestamp(first), "end": fixture.timestamp(end)}
 
 
+@pytest.mark.parametrize("server", [False, True])
+async def test_snapshot_receipt_and_history_agree_without_unlocking_a_group(world, server):
+    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.situation_board import Board
+    from CausalDiagnosis.frameworks.AssetOpsBench.agents.causal_diagnosis_agent_surface import AobSurface
+    from CausalDiagnosis.environment.scripted_cases.peter_eight.prepare_budget import CONFIGS
+    from CausalDiagnosis.experiments.episode_runners.run_configuration import load_config
+
+    _, config = load_config(str(CONFIGS / "local_eight_scn6.json"))
+    config.diagnostics_server = server
+    config.deterioration_alerts = False
+    config.snapshot_alarms = {"channels": ["CE"], "critical_low": {}, "critical_high": {}}
+    meter, engine, store, _ = make(world, "deterioration", thinks=[5, 0, 0], seed=1, **config.to_json())
+    with bound(store, NAMES):
+        reply = await meter.call("iot", "sites")
+        free = await meter.call("iot", "history", window(3, 4))
+        paid = await meter.call("iot", "history", window(4, 5))
+    assert [receipt(x)["price"] for x in (reply, free, paid)] == [0, 0, 1]
+    assert cycles_of(free) == [3] and cycles_of(paid) == [4]
+    alarm, credit = receipt(reply)["notifications"]
+    assert alarm["value"] == engine.record_values(3)[CE + "_mean"]
+    assert credit["alarm_ids"] == [alarm["evidence_id"]]
+    surface, board = AobSurface(), Board(clock_runs=True, server=server)
+    envelope = surface.parse("no_call", "sites", reply.text, board)
+    board.update_status(envelope)
+    board.add_notifications(envelope["notifications"])
+    board.add_changes(surface.local("changes", board, 0)["result"])
+    assert len(board.alarms) == 1
+    assert str(alarm["value"]) in board._render_timeline()
+    assert "Last alarm: 3" in board._render_status()
+    assert "Budget left 500 of 500" in board._render_status()
+
+
 async def test_the_base_row_serves_the_prehistory_with_the_engines_values(world):
     meter, engine, store, sessions = make(world, "base")
     arguments = {**ASSET, "sensors": [CE]}

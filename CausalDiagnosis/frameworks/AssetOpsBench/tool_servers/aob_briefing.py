@@ -83,6 +83,8 @@ def briefing(profile, config, loop):
     config.guidance_level, with loop the lengths of the loop of the readings of the engine (readings_sentence)."""
     row = layer_contract.row_of(config)
     parts = [_level1(profile, config, loop)]
+    if config.snapshot_alarms and config.guidance_level < 2:
+        parts.append(alarm_policy(config, ALARM_ONCE))
     if config.guidance_level >= 2:
         parts.append(_level2(profile, config, row))
     if config.guidance_level >= 3:
@@ -179,6 +181,11 @@ def _telemetry_paragraph(profile, config):
     if priced:
         intro = ("history and latest_reading charge every cycle they return at the price per cycle of the cheapest sensor group whose "
                  "fields cover the fields returned, unless a group paid earlier for that cycle covers them, so reading a paid row again is free:")
+        if config.snapshot_alarms:
+            intro = ("For each cycle, history and latest_reading are free when prior payments and free alarm snapshots "
+                     "cover every requested field at that cycle. Each snapshot covers only its channel mean. "
+                     "New alarms during a requested window do not change the price of that call. "
+                     "Otherwise the cheapest group covering the requested fields is charged:")
         groups = [f"  - {g} costs {prices[g]} per cycle and returns {returned}" for g, returned in _group_fields(profile["sensor_groups"]).items()]
     else:
         intro = "Every read is free in this episode. The sensor groups, which a declaration of insufficient evidence names, are:"
@@ -298,9 +305,11 @@ def _task_lines(profile, config):
     if "lookup_fix" in listed:
         lines.append(f"  {_lookup_line(profile['prices'], config)}")
     if "summarize_changes_since" in listed:
-        lines.append(f"  summarize_changes_since(cycle) (read, 0, free) returns the cycles elapsed since a past cycle, the channel "
-                     f"{profile['statistics'][0]}s of the sensor groups already read in this episode that left their normal range, "
-                     "with the first such cycle, and the work orders closed since then.")
+        alarms = ("the alarm snapshots issued since that cycle" if config.snapshot_alarms else
+                  f"the channel {profile['statistics'][0]}s of the sensor groups already read in this episode that left their normal range, "
+                  "with the first such cycle")
+        lines.append(f"  summarize_changes_since(cycle) (read, 0, free) returns the cycles elapsed since a past cycle, {alarms}, "
+                     "and the work orders closed since then.")
     diagnosis = " ".join(part for part in (f"submit_diagnosis({components}, evidence_ids) (write, 0, free) records one condition level "
                                            "per component, accepted once and never after a declaration.",
                                            misdiagnosis_sentence(profile["prices"]), *revision_sentences(config)) if part)

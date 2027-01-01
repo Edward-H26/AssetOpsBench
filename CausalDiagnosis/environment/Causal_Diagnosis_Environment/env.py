@@ -27,6 +27,8 @@ import copy
 import random
 import re
 
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment.snapshot_monitor import SnapshotMonitor
+from CausalDiagnosis.utils.public_rules.alarm import alarm_record
 from CausalDiagnosis.datasets.dataset_loader import evidence_source as evidence, evidence_kinds as kinds
 from CausalDiagnosis.datasets.dataset_loader.evidence_source import BAND_QUANTILES, RecordingSource  # noqa: F401  (served under their former names)
 from CausalDiagnosis.datasets.dataset_loader.profile_registry import get_profile
@@ -88,7 +90,9 @@ def clock_block(config):
     every other configuration keeps its bytes."""
     block = copy.deepcopy(contract.clock(config.asset_id))
     if config.incident_budget:
-        block["notifying_events"].extend(INCIDENT_EVENTS)
+        block["notifying_events"].extend(["budget_adjustment"] if config.snapshot_alarms else INCIDENT_EVENTS)
+    if config.snapshot_alarms:
+        block["snapshot_alarms"] = copy.deepcopy(config.snapshot_alarms)
     if config.deterioration_alerts:
         block["notifying_events"].append("deterioration_alert")
     block.update(mode=config.clock_mode, seconds_per_cycle=config.seconds_per_cycle, think_seconds_per_cycle=config.think_seconds_per_cycle,
@@ -197,7 +201,10 @@ class HydraulicRigEnv:
         self._run_visit = None  # the visit of the run of orders: the last step was an accepted standard order of it
         self._extra_budget = 0
         self._affected = {c for c, v in self.clock.levels.items() if v != self.config.healthy[c]}
+        self._monitor = (SnapshotMonitor(self.profile, self.normal_ranges, self.config.snapshot_alarms, self.config.rearm_alarms)
+                         if self.config.snapshot_alarms else None)
         self._alarmed = set()
+        self._alarm_fields = {}  # Free snapshot coverage by cycle, never a whole group.
         self._normal_runs = {}  # notified channel -> consecutive normal operating samples
         self._paid_groups = set()  # the sensor groups of the reads that served a reading, which _entry keeps
         self._alarm_checked, self._alarm_paid = 0, ()  # the played cycles and the paid channels of the last alarm check
@@ -388,6 +395,8 @@ class HydraulicRigEnv:
                 detail = f"{row['id']} in_repair"
             elif kind == "work_order_closed":
                 detail = f"{row['id']} {row['component']} closed"
+            elif kind == "alarm" and self._monitor:
+                detail = f"{row['severity']} {row['channel']}={row['value']} ({row['direction']})"
             elif kind == "deterioration_alert":
                 detail = "deterioration alert"
             elif kind == "budget_adjustment":
@@ -400,7 +409,7 @@ class HydraulicRigEnv:
 
     def _observation_timing(self):
         """Only samples actually returned to this agent count, including historical reads."""
-        latest = close = alert = None
+        latest = close = alert = last_alarm = None
         for row in self.log:
             if row["event"] == "read":
                 for sample in row["served"]:
@@ -410,6 +419,10 @@ class HydraulicRigEnv:
                 close = row["t_end"]
             elif row["event"] == "deterioration_alert":
                 alert = row["t_end"]
+            elif row["event"] == "alarm":
+                last_alarm = row["t_end"]
+        if self._monitor:
+            return {"latest_sample": latest, "last_close": close, "last_alarm": last_alarm}
         return {"latest_sample": latest, "last_close": close, "last_deterioration": alert}
 
     def envelope(self, result=None, refused=None, notifications=()):
@@ -418,7 +431,7 @@ class HydraulicRigEnv:
         is on, cycles_left, the cycles before the horizon, follows steps_left."""
         envelope = {} if refused is None else {"refused": refused}
         envelope["time"] = self.time
-        if self.config.deterioration_alerts:
+        if self.config.deterioration_alerts or self._monitor:
             envelope["observation_timing"] = self._observation_timing()
             envelope["recent_events"] = self._recent_events()
         if self.config.anchors is not None:
@@ -463,6 +476,12 @@ class HydraulicRigEnv:
             prior = f" Last prior close: {closed['id']} at cycle {closed['cycle']}." if closed else ""
             return (f"Equipment condition worsened at cycle {entry['t_end']}. "
                     f"Orders at that instant: {active or 'none'}.{prior}")
+        def alarm_message():
+            if "value" in public:
+                return (f"{public['evidence_id']} {public['severity']} ({public['trigger']}): "
+                        f"{public['channel']}={public['value']}, {public['direction']} limit {public['threshold']}.")
+            return f"The channel {public['channel']} left its normal range at cycle {entry['t_end']}."
+
         text = {
             "work_order_executed": lambda: (f"The technician began the repair of work order {public['id']}, and the "
                                             f"{self.profile.text['short_noun']} is stopped until it closes."),
@@ -472,9 +491,10 @@ class HydraulicRigEnv:
             "failure": lambda: "A component failed.",
             "deterioration_alert": alert_message,
             "incident_alert": lambda: "New equipment incident. No further budget grants are available.",
-            "budget_adjustment": lambda: (f"New equipment incident. Budget increased by {public['amount']}. "
+            "budget_adjustment": lambda: (("Sustained alarm after a measured shift. " if "alarm_ids" in public else "New equipment incident. ")
+                                          + f"Budget increased by {public['amount']}. "
                                           f"Balance at adjustment: {public['remaining_budget']} of {public['budget_total']}."),
-            "alarm": lambda: f"The channel {public['channel']} left its normal range at cycle {entry['t_end']}.",
+            "alarm": alarm_message,
         }[entry["event"]]()
         return Message(MessageType.ENVIRONMENT_NOTIFICATION, text, entry["t_end"]).as_dict(event=entry["event"], **fields)
 
@@ -539,7 +559,7 @@ class HydraulicRigEnv:
     def _cut_short(self):
         return self._strict_failure or self.time >= self.config.horizon
 
-    def _advance(self, cycles):
+    def _advance(self, cycles, *, settling=False):
         """Move the clock by `cycles`, stopping at the horizon or at a failure under the strict rule. Returns the list of
         (t, played) of the advanced cycles, where played is (recording index, repeated) or None for a stopped cycle."""
         advanced = []
@@ -552,7 +572,9 @@ class HydraulicRigEnv:
             self.cost += charge
             self.ledger["downtime"] += charge
             self._record(events)
-            if self.config.incident_budget and played is not None and not self.clock.temporary:
+            if self._monitor and played is not None and not settling:
+                self._record_snapshots(t, played[0])
+            if self.config.incident_budget and not self._monitor and played is not None and not self.clock.temporary:
                 # A close at t+1 must not count as a healthy operating sample at t.
                 if self.clock.levels == self.config.healthy and not any(
                         e["event"] == "work_order_closed" and e["t"] > t for e in events):
@@ -581,7 +603,7 @@ class HydraulicRigEnv:
                     if levels.index(e["to_level"]) > levels.index(previous):
                         self.log.append({"event": "deterioration_alert", "step": None, "class": "system",
                                          "t_start": e["t"], "t_end": e["t"], "cost": 0, **self._alert_context()})
-                if self.config.incident_budget and e["event"] != "emergency_expired":
+                if self.config.incident_budget and not self._monitor and e["event"] != "emergency_expired":
                     self._incident_notice(e)
 
     def _charge_misdiagnosis(self, t, price):
@@ -591,6 +613,24 @@ class HydraulicRigEnv:
         self.cost += price
         self.ledger["penalties"] += price
         self.log.append({"event": MISDIAGNOSIS_EVENT, "step": None, "t_start": t, "t_end": t, "class": "system", "cost": price})
+
+    def _record_snapshots(self, t, index):
+        values = self.source.served_values(index, self._monitor.channels)
+        alerts = self._monitor.sample(t, values)
+        for alarm in alerts:
+            self._alarm_fields.setdefault(t, set()).add(alarm["channel"])
+            self.log.append({"event": "alarm", "class": "system", "step": None, "t_start": t, "t_end": t, "cost": 0, **alarm})
+        # Simultaneous confirmations share one grant. No hidden condition is consulted.
+        new = self._monitor.confirmed
+        if new and self.config.incident_budget and self._extra_budget < priced.MAX_INCIDENT_GRANTS * priced.INCIDENT_GRANT:
+            self.log.append(self._grant(t, alarm_ids=new))
+
+    def _grant(self, t, **fields):
+        before = self.budget_left()
+        self._extra_budget += priced.INCIDENT_GRANT
+        return {"event": "budget_adjustment", "step": None, "class": "system", "cost": 0, "t_start": t, "t_end": t,
+                "amount": priced.INCIDENT_GRANT, "budget_total": self.budget_total(), "previous_balance": before,
+                "remaining_budget": self.budget_left(), **fields}
 
     def _incident_notice(self, drop):
         """Publish once at the actual transition, independent of reads, sampling and work order progress."""
@@ -604,11 +644,7 @@ class HydraulicRigEnv:
         t = drop["t"]
         notice = {"event": "incident_alert", "step": None, "class": "system", "cost": 0, "t_start": t, "t_end": t}
         if self._extra_budget < priced.MAX_INCIDENT_GRANTS * priced.INCIDENT_GRANT:
-            before = self.budget_left()
-            self._extra_budget += priced.INCIDENT_GRANT
-            notice.update(event="budget_adjustment", amount=priced.INCIDENT_GRANT,
-                          budget_total=self.budget_total(),
-                          previous_balance=before, remaining_budget=self.budget_left())
+            notice = self._grant(t)
         # Once capped, the public degradation notice already covers this transition.
         if notice["event"] == "budget_adjustment" or not self.config.deterioration_alerts:
             self.log.append(notice)
@@ -646,6 +682,8 @@ class HydraulicRigEnv:
         episode running. Under the paid channels of the last check only the cycles played since are checked, since a paid
         channel that stood outside its normal range in a checked cycle was alarmed then, while new paid channels check every cycle,
         and a source without outside() is asked over the whole history."""
+        if self._monitor:  # already sampled once per running cycle, independent of read calls
+            return
         paid = self._paid_sensors()
         if self.config.rearm_alarms:
             alarms = self._monitored_alarms(paid)
@@ -719,7 +757,7 @@ class HydraulicRigEnv:
         without a clock keeps its own rule, the visit that _end settles."""
         if not self.config.has_clock():
             return
-        self._advance(max((o.close_t for o in self.clock.open_orders()), default=self.time) - self.time)
+        self._advance(max((o.close_t for o in self.clock.open_orders()), default=self.time) - self.time, settling=True)
         if not self._cut_short():
             self._record(self.clock.settle_due_orders())
 
@@ -889,6 +927,8 @@ class HydraulicRigEnv:
         `since`, with the first such cycle; computed from the recording the rig played, never from a label. A free summary
         of a channel nobody paid for would replace its priced reading, so only the channels of a group that a charged read
         named in this episode can alarm."""
+        if self._monitor:
+            return [alarm_record(e) for e in self.log if e["event"] == "alarm" and e["t_end"] >= since]
         return self.source.alarms(self.clock.played, since, self._paid_sensors())
 
     def _paid_sensors(self):

@@ -49,6 +49,7 @@ def test_interrupted_plan_requires_a_sample_but_cannot_be_verified_by_more_reads
     status = board._render_status()
     assert "No order: cooler, pump" in status and "sample for valve received (cycle 15)" in status
     assert "read tier3 now" not in status
+    assert "Readings alone" not in status
 
 
 def test_first_matching_close_can_cite_a_later_prediction():

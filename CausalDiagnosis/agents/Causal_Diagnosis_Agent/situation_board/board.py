@@ -3,6 +3,7 @@ import re
 from dataclasses import dataclass, field
 from CausalDiagnosis.utils.public_rules.repair_completion import Rules, completion, schedule, verifies, visit_moments, wait_calls
 from CausalDiagnosis.utils.public_rules.visits import joins, keeps_run
+from CausalDiagnosis.utils.public_rules.alarm import alarm_record
 from CausalDiagnosis.agents.utils import core_texts
 from . import asset_rules, text_formatting, troubleshooting_plan_fields
 
@@ -676,11 +677,14 @@ class Board:
     def add_changes(self, result):
         """Alarms and closed orders of a change summary, merged into the timeline; a closed order of the agent is marked
         closed with its closing cycle."""
-        known = {a["channel"] for a in self.alarms}
+        def alarm_key(a):
+            return a.get("evidence_id", a["channel"])
+
+        known = {alarm_key(a) for a in self.alarms}
         for alarm in result.get("alarms", []):
-            if alarm["channel"] not in known:
+            if alarm_key(alarm) not in known:
                 self.alarms.append(dict(alarm))
-                known.add(alarm["channel"])
+                known.add(alarm_key(alarm))
         closed_ids = {o["id"] for o in self.closed_orders}
         for order in result.get("work_orders_closed", []):
             if order["id"] not in closed_ids:
@@ -709,7 +713,7 @@ class Board:
                 # Summaries can repeat a continuous excursion. Only actual notifications establish a new alarm.
                 first = item.get("first_t", t)
                 if not any(a["channel"] == item["channel"] and a["first_t"] == first for a in self.alarms):
-                    self.alarms.append({"channel": item["channel"], "first_t": first})
+                    self.alarms.append(alarm_record(item))
             detail = item.get("message") or ", ".join(f"{k} {text_formatting.fmt(v)}" for k, v in item.items()
                                                        if k not in ("event", "kind", "t", "t_end", "t_start", "class", "step", "cost", "message_type"))
             self.notifications.append({"t": t, "event": kind, "detail": detail})
@@ -1283,11 +1287,14 @@ class Board:
                 lines.append("Recent history (t = environment cycle, step = interaction, oldest first)")
                 lines.extend(self.status["recent_events"])
             latest = timing["latest_sample"]
-            times = [t for t in (timing["last_close"], timing["last_deterioration"]) if t is not None]
-            lines.append(f"Newest sample received: {latest}. Last close: {timing['last_close']}. "
-                         f"Last deterioration: {timing['last_deterioration']}.")
-            if times and (latest is None or latest < max(times)):
-                lines.append("No sample received yet from the latest change or later.")
+            if "last_alarm" in timing:
+                lines.append(f"Newest tool sample: {latest}. Last close: {timing['last_close']}. Last alarm: {timing['last_alarm']}.")
+            else:
+                times = [t for t in (timing["last_close"], timing["last_deterioration"]) if t is not None]
+                lines.append(f"Newest sample received: {latest}. Last close: {timing['last_close']}. "
+                             f"Last deterioration: {timing['last_deterioration']}.")
+                if times and (latest is None or latest < max(times)):
+                    lines.append("No sample received yet from the latest change or later.")
         lines += self._order_lines()
         lines += self._held_lines()
         no_progress = self._no_progress_line()
@@ -1321,15 +1328,15 @@ class Board:
             sample = self.post_close_read(check)
             if sample is not None:
                 text += f" Post-close sample for {', '.join(check.components)} received (cycle {sample['t_last']})."
-            partial.append(text + (" Readings alone cannot verify the full forecast." if check.missing else ""))
+            partial.append(text)
         if self.open_orders():
             line = self._on_schedule_line()
         elif self.pending_verifications():
             line = self._unverified_line()
         else:
             timing = self.status.get("observation_timing")
-            if timing and timing["last_deterioration"] is not None and (
-                    timing["latest_sample"] is None or timing["latest_sample"] < timing["last_deterioration"]):
+            change = timing.get("last_alarm", timing.get("last_deterioration")) if timing else None
+            if change is not None and (timing["latest_sample"] is None or timing["latest_sample"] < change):
                 return partial
             line = (ALL_CONFIRMED if self.server else ALL_VERIFIED) if self.all_verified() else ""
         return partial + ([line] if line else [])
@@ -1632,7 +1639,9 @@ class Board:
         return "" if order is None else STANDING_ORDER_MARK.format(id=order["id"], status=order["status"])
 
     def _render_timeline(self):
-        events = [(a["first_t"], f"alarm alarm/{a['first_t']}/{a['channel']}: the channel {self.statistic} left its normal range") for a in self.alarms]
+        events = [(a["first_t"], f"{a['evidence_id']} {a['severity']} {a['value']} ({a['direction']} limit {a['threshold']})"
+                   if "value" in a else f"alarm alarm/{a['first_t']}/{a['channel']}: the channel {self.statistic} left its normal range")
+                  for a in self.alarms]
         events += [(o.get("closed_t", o.get("t")), f"work order wo/{o['id']} on the {o['component']} closed, source {o.get('source')}")
                    for o in self.closed_orders]
         if self.timeline_hidden:  # the events a summary of earlier turns replaced, by their identifiers

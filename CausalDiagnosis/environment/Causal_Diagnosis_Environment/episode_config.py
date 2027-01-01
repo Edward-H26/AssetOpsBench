@@ -14,6 +14,7 @@ refuses.
 """
 import copy
 import datetime
+import math
 from dataclasses import dataclass, field, fields
 
 from CausalDiagnosis.datasets.dataset_loader import evidence_kinds as kinds
@@ -37,7 +38,7 @@ DEFAULT_ASSET = "hyd_1"  # the asset whose profile gives the defaults of Episode
 OMITTED_AT_NONE = ("seconds_per_token", "agent_design")
 # the fields that the JSON of a configuration leaves out while they are off: the time reminder and the revision after repair, each
 # off in every registered preset but its arm, so that the configuration of every other preset keeps its bytes
-OMITTED_AT_OFF = ("deterioration_alerts", "incident_budget", "rearm_alarms", "time_reminder", "revise_after_repair")
+OMITTED_AT_OFF = ("snapshot_alarms", "deterioration_alerts", "incident_budget", "rearm_alarms", "time_reminder", "revise_after_repair")
 
 
 def asset_channels(asset_id):
@@ -114,6 +115,7 @@ class EpisodeConfig:
     time_tools: bool = True
     time_reminder: bool = False
     deterioration_alerts: bool = False
+    snapshot_alarms: dict | bool = False
     incident_budget: bool = False
     rearm_alarms: bool = False
     guidance_level: int = 1
@@ -486,6 +488,24 @@ class EpisodeConfig:
             problems.append("time_tools must be a boolean")
         if not isinstance(self.deterioration_alerts, bool) or (self.deterioration_alerts and not self._clock_runs()):
             problems.append("deterioration_alerts must be a boolean and needs a clock when enabled")
+        if self.snapshot_alarms is not False:
+            if not self._clock_runs() or self.deterioration_alerts:
+                problems.append("snapshot_alarms needs a clock and replaces deterioration_alerts")
+            panel = self.snapshot_alarms
+            if not isinstance(panel, dict) or set(panel) != {"channels", "critical_low", "critical_high"}:
+                problems.append("snapshot_alarms requires channels, critical_low and critical_high")
+            else:
+                channels = panel["channels"]
+                known = asset_channels(self.asset_id) or ()
+                if (not isinstance(channels, list) or not channels or
+                        not all(isinstance(c, str) and c in known for c in channels) or len(set(channels)) != len(channels)):
+                    problems.append("snapshot_alarms requires distinct channels from the asset")
+                else:
+                    for name in ("critical_low", "critical_high"):
+                        limits = panel[name]
+                        if not isinstance(limits, dict) or any(c not in channels or not is_number(v) or not math.isfinite(v)
+                                                               for c, v in limits.items()):
+                            problems.append(f"snapshot_alarms {name} must map monitored channels to finite limits")
         if not isinstance(self.incident_budget, bool):
             problems.append("incident_budget must be a boolean")
         elif self.incident_budget and (not self.rearm_alarms or self.budget != 300):

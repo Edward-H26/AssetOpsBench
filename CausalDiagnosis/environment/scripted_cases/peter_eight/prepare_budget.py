@@ -8,12 +8,16 @@ from CausalDiagnosis.experiments.episode_runners.run_configuration import load_c
 CONFIGS = Path(__file__).parent / "configs"
 
 
-def prepare(output, dynamic_budget=None, *, rearm=None, incident=None, alerts=None):
+def prepare(output, dynamic_budget=None, *, rearm=None, incident=None, alerts=None, snapshots=False):
     """Generate the V2 grid or explicit controls without changing the source files."""
     if dynamic_budget not in (None, 300, 600):
         raise ValueError("choose 300 or 600 for this comparison")
     if incident and (dynamic_budget == 600 or rearm is False):
         raise ValueError("incident mode needs --dynamic-budget 300 --rearm-alarms")
+    if snapshots:
+        if alerts:
+            raise ValueError("snapshot alarms replace deterioration alerts")
+        alerts = False
     output.mkdir(parents=True, exist_ok=False)
     for n in range(1, 9):
         source = CONFIGS / f"local_eight_scn{n}.json"
@@ -32,9 +36,12 @@ def prepare(output, dynamic_budget=None, *, rearm=None, incident=None, alerts=No
                                     if incident is None else incident)
         for key, enabled in flags.items():
             switches[key] = "on" if enabled else "off"
+        if snapshots:
+            switches["snapshot_alarms"] = "on"
         target.write_bytes((json.dumps(preset, indent=2) + "\n").encode("utf-8"))
         _, actual = load_config(str(target))
-        if actual.budget != budget or any(getattr(actual, key) != flag for key, flag in flags.items()):
+        if (actual.budget != budget or bool(actual.snapshot_alarms) != snapshots
+                or any(getattr(actual, key) != flag for key, flag in flags.items())):
             raise ValueError(f"unexpected environment switches for {target}")
 
 
@@ -47,5 +54,8 @@ if __name__ == "__main__":
     parser.add_argument("--incident-budget", action=argparse.BooleanOptionalAction,
                         help="Defaults to on with 300 and rearmed alarms. Disable for fixed-budget comparisons.")
     parser.add_argument("--deterioration-alerts", action=argparse.BooleanOptionalAction)
+    parser.add_argument("--snapshot-alarms", action="store_true",
+                        help="Use monitored telemetry in place of direct notices about hidden deterioration.")
     args = parser.parse_args()
-    prepare(args.output, args.dynamic_budget, rearm=args.rearm_alarms, incident=args.incident_budget, alerts=args.deterioration_alerts)
+    prepare(args.output, args.dynamic_budget, rearm=args.rearm_alarms, incident=args.incident_budget,
+            alerts=args.deterioration_alerts, snapshots=args.snapshot_alarms)
